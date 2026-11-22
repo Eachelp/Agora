@@ -9,7 +9,7 @@ const path = require("node:path");
 const vm = require("node:vm");
 const questionCard = require("../src/question-card");
 const { FakeNode, makeDocument } = require("./question-fake-dom.cjs");
-const { rendererSection: section } = require("./source-helpers.cjs");
+const { rendererSection: section, rendererDeclarations } = require("./source-helpers.cjs");
 
 const ROOT = path.join(__dirname, "..");
 const html = fs.readFileSync(path.join(ROOT, "src", "chat.html"), "utf8");
@@ -167,7 +167,7 @@ test("질문 카드가 떠 있는 동안은 방이 바쁘다: 실행 중 표시�
 
 test("카드가 떠 있어도 입력창은 잠기지 않는다(승인 카드와 다르다)", () => {
   const lockComposer = section("function lockComposer(", "// 승인 카드는 그 요청이");
-  const syncComposerLock = section("function syncComposerLock(", "function doctorStatus(");
+  const syncComposerLock = rendererDeclarations("syncComposerLock");
   assert.doesNotMatch(lockComposer + syncComposerLock, /question/i);
 });
 

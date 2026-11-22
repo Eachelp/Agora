@@ -35,7 +35,7 @@ function load(sections, globals) {
     ...globals,
   };
   vm.createContext(context);
-  vm.runInContext([section("async function call(", "// --- 세션 사이드바 ---"), ...sections].join("\n"), context);
+  vm.runInContext([rendererDeclarations("call"), ...sections].join("\n"), context);
   return context;
 }
 

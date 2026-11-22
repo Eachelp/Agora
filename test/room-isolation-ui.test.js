@@ -153,7 +153,11 @@ test("채팅 창의 확인은 운영체제 확인창 대신 창 안에서 받는
     document: { activeElement: trigger },
   };
   vm.createContext(context);
-  vm.runInContext(section("function confirmInApp(", "// 모델 팝오버는 바깥 클릭이"), context);
+  // 확인 창 함수와, 그 단추를 잇는 chat.js의 문장들
+  vm.runInContext([
+    rendererDeclarations("confirmInApp", "settleConfirm"),
+    section('confirmOk.addEventListener("click"', "// 모델 팝오버는 바깥 클릭이"),
+  ].join("\n"), context);
 
   const first = context.confirmInApp("삭제할까요?");
   assert.equal(context.confirmBackdrop.hidden, false);
