@@ -6,6 +6,7 @@ const path = require("node:path");
 
 const {
   runAgentProcess,
+  killTree,
   quoteArgForShell,
   compactArgvPrompt,
   createTailBuffer,
@@ -690,3 +691,45 @@ test("스트리밍된 조각이 있으면 오류 이벤트의 본문보다 그 �
   assert.equal(result.ok, false);
   assert.equal(result.partialText, "화면에 보인 조각");
 });
+
+const { EventEmitter } = require("node:events");
+
+// 끝나지 않는 taskkill을 흉내 낸다(Codex 샌드박스에서 실제로 그랬다).
+function fakeTaskkill() {
+  const killer = new EventEmitter();
+  killer.unrefCalls = 0;
+  killer.unref = () => {
+    killer.unrefCalls += 1;
+  };
+  return killer;
+}
+
+function fakeChild(pid) {
+  return { pid, killed: false, exitCode: null, killCalls: 0, kill() { this.killCalls += 1; } };
+}
+
+test("taskkill이 끝나지 않으면 정해 둔 시간 뒤에 직계 프로세스를 직접 끄고 taskkill은 놓아 준다", async () => {
+  const killer = fakeTaskkill();
+  const child = fakeChild(4242);
+  killTree(child, "win32", { timeoutMs: 20, spawnTaskkill: () => killer });
+  // taskkill이 트리를 훑기 전에 부모를 먼저 끄면 자손이 고아가 되므로, 시간이 되기 전에는 끄지 않는다.
+  assert.equal(child.killCalls, 0);
+  await new Promise((resolve) => setTimeout(resolve, 80));
+  assert.equal(child.killCalls, 1);
+  assert.equal(killer.unrefCalls, 1);
+  // taskkill이 늦게 끝나도 두 번 끄지 않는다.
+  killer.emit("close");
+  assert.equal(child.killCalls, 1);
+});
+
+test("taskkill이 제때 끝나면 그때 직계 프로세스를 닫고 시간 제한은 끼어들지 않는다", async () => {
+  const killer = fakeTaskkill();
+  const child = fakeChild(4243);
+  killTree(child, "win32", { timeoutMs: 40, spawnTaskkill: () => killer });
+  killer.emit("close");
+  assert.equal(child.killCalls, 1);
+  await new Promise((resolve) => setTimeout(resolve, 80));
+  assert.equal(child.killCalls, 1);
+  assert.equal(killer.unrefCalls, 0);
+});
+

@@ -8,8 +8,9 @@ const assert = require("node:assert/strict");
 const { spawn } = require("node:child_process");
 const { killTree } = require("../src/chat/chat-agent-runner");
 const { createChatFeature } = require("../src/chat/chat-ipc");
+const { treeKillSkipReason } = require("./process-tree-helpers.cjs");
 
-const win = process.platform === "win32";
+const TREE_KILL_SKIP = treeKillSkipReason();
 const alive = (pid) => {
   try { process.kill(pid, 0); return true; } catch { return false; }
 };
@@ -33,7 +34,7 @@ async function startTree() {
   return { child, grand };
 }
 
-test("shutdown 뒤의 killTree는 돌아오기 전에 자식 트리를 모두 끝낸다", { skip: !win }, async (t) => {
+test("shutdown 뒤의 killTree는 돌아오기 전에 자식 트리를 모두 끝낸다", { skip: TREE_KILL_SKIP }, async (t) => {
   const feature = createChatFeature({
     electron: { ipcMain: { handle() {}, on() {}, send() {} }, dialog: {}, BrowserWindow: class {}, shell: {} },
     storeRoot: require("node:fs").mkdtempSync(require("node:path").join(require("node:os").tmpdir(), "agora-quitkill-")),

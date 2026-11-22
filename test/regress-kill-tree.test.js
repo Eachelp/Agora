@@ -8,8 +8,9 @@ const path = require("node:path");
 
 const { runAgentProcess } = require("../src/chat/chat-agent-runner");
 const { createCliLoginRunner } = require("../src/agora/cli-login");
+const { treeKillSkipReason } = require("./process-tree-helpers.cjs");
 
-const WIN = process.platform === "win32";
+const TREE_KILL_SKIP = treeKillSkipReason();
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const alive = (pid) => {
   try {
@@ -51,7 +52,7 @@ async function waitDead(pid, ms = 5000) {
   return !alive(pid);
 }
 
-test("중지하면 .cmd 셈 뒤의 CLI 손자까지 끝나고 실행도 곧 끝난다", { skip: !WIN }, async () => {
+test("중지하면 .cmd 셈 뒤의 CLI 손자까지 끝나고 실행도 곧 끝난다", { skip: TREE_KILL_SKIP }, async () => {
   const { dir, pidFile, shim } = makeShim();
   let grandchild = null;
   try {
@@ -77,7 +78,7 @@ test("중지하면 .cmd 셈 뒤의 CLI 손자까지 끝나고 실행도 곧 끝�
   }
 });
 
-test("로그인 취소도 .cmd 셈 뒤의 CLI 손자까지 끝낸다", { skip: !WIN }, async () => {
+test("로그인 취소도 .cmd 셈 뒤의 CLI 손자까지 끝낸다", { skip: TREE_KILL_SKIP }, async () => {
   const { dir, pidFile, shim } = makeShim();
   let grandchild = null;
   try {

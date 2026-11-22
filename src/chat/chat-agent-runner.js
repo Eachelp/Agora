@@ -206,6 +206,10 @@ function compactToLength(text, limit) {
 // taskkill이 끝나기 전에 같은 자식을 다시 죽이려는 호출(출력 폭주 중 반복 등)은 무시합니다.
 const treeKillStarted = new WeakSet();
 
+// taskkill이 이 시간 안에 끝나지 않으면 더 기다리지 않고 직계 프로세스를 직접 끕니다. taskkill이 끝나지 않는
+// 환경(Codex 샌드박스 등)에서는 기다리기만 하면 CLI가 남고 실행도 끝나지 않았습니다. 이때 손자 프로세스는 남을 수 있습니다.
+const TREE_KILL_TIMEOUT_MS = 5000;
+
 // 앱 종료 경로 전용. 비동기 taskkill은 앱이 먼저 사라지면 함께 죽어(자식 프로세스 묶음) CLI가 남으므로,
 // 종료가 시작된 뒤에는 taskkill이 끝날 때까지 기다린다. 앱이 곧 끝나므로 되돌리지 않는다.
 let killTreeSynchronously = false;
@@ -213,7 +217,8 @@ function useSynchronousTreeKill() {
   killTreeSynchronously = true;
 }
 
-function killTree(child, platform = process.platform) {
+// timeoutMs·spawnTaskkill은 시험에서 끝나지 않는 taskkill을 흉내 낼 때만 넘깁니다.
+function killTree(child, platform = process.platform, { timeoutMs = TREE_KILL_TIMEOUT_MS, spawnTaskkill = spawn } = {}) {
   if (!child || child.killed || child.exitCode != null) return;
   if (platform === "win32") {
     // 이미 비동기 taskkill이 걸린 자식도 종료 경로에서는 끝까지 기다려 다시 죽인다.
@@ -233,15 +238,31 @@ function killTree(child, platform = process.platform) {
     // taskkill이 끝난 뒤(또는 실행 자체가 막혔을 때)에만 직계 프로세스를 닫습니다.
     try {
       if (killTreeSynchronously) {
-        spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true, timeout: 5000 });
+        spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true, timeout: timeoutMs });
         killSelf();
         return;
       }
-      const killer = spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], {
+      const killer = spawnTaskkill("taskkill", ["/pid", String(child.pid), "/T", "/F"], {
         windowsHide: true,
+        stdio: "ignore",
       });
-      killer.on("error", killSelf);
-      killer.on("close", killSelf);
+      let finished = false;
+      const finish = () => {
+        if (finished) return;
+        finished = true;
+        clearTimeout(guard);
+        killSelf();
+      };
+      // 시간 안에 끝나지 않은 taskkill은 그대로 두되(늦게라도 끝나면 남은 자손을 정리한다) 앱이나 시험이
+      // 끝나는 것을 붙잡지 않게 놓아 준다. 출력을 받지 않으므로(stdio ignore) 열린 파이프도 없다.
+      const guard = setTimeout(() => {
+        try {
+          killer.unref();
+        } catch {}
+        finish();
+      }, timeoutMs);
+      killer.on("error", finish);
+      killer.on("close", finish);
     } catch {
       killSelf();
     }
