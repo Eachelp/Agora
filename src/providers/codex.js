@@ -145,6 +145,43 @@ function codexArgv({ permissionMode, workspace, model, effort, outputFile, image
   return argv;
 }
 
+// 첨부 하나를 어떻게 넘길지. 이미지는 --image로, 작은 텍스트는 프롬프트에 인라인한다.
+// codex 샌드박스는 읽기 전용이라 그 밖의 파일은 어떤 모드에서든 첨부 사본 경로로 읽을 수 있다.
+function codexAttachmentMethod({ kind, inline }) {
+  if (kind === "image") return "native-image";
+  if (inline) return "inline";
+  return "path";
+}
+
+// JSON 기본 문자열 이스케이프는 TOML 기본 문자열의 부분집합이다. TOML이 날것으로 받지 않는 DEL만 더 막는다.
+function tomlString(value) {
+  return JSON.stringify(String(value)).replace(/\x7f/g, "\\u007F");
+}
+
+// 실행 중 질문 도구(MCP)를 이 실행에만 붙이는 인자(-c 설정 덮어쓰기). 사용자의 CLI 설정 파일은 건드리지 않는다.
+// 기본 도구 시간 제한(60초)이면 사용자가 1분만 고민해도 질문이 취소되므로 toolTimeoutSec(chat-argv.js의 QUESTION_TOOL_TIMEOUT_SEC)로 늘린다.
+function codexQuestionToolArgs({ server, serverKey }, toolTimeoutSec) {
+  const env = server.env || {};
+  const prefix = `mcp_servers.${serverKey}`;
+  const envEntries = Object.entries(env).map(([key, value]) => `${tomlString(key)} = ${tomlString(value)}`);
+  return [
+    "-c", `${prefix}.command=${tomlString(server.command)}`,
+    "-c", `${prefix}.args=[${server.args.map(tomlString).join(", ")}]`,
+    ...(envEntries.length > 0 ? ["-c", `${prefix}.env={ ${envEntries.join(", ")} }`] : []),
+    "-c", `${prefix}.enabled=true`,
+    "-c", `${prefix}.startup_timeout_sec=30`,
+    "-c", `${prefix}.tool_timeout_sec=${toolTimeoutSec}`,
+  ];
+}
+
+// 명령 조립(chat/chat-argv.js)이 쓰는 설명: 명령 인자, 첨부 전달 방식, 질문 도구 인자, 프롬프트 전달 방식(stdin).
+const invocation = Object.freeze({
+  argv: codexArgv,
+  attachmentMethod: codexAttachmentMethod,
+  questionToolArgs: codexQuestionToolArgs,
+  promptTransport: "stdin",
+});
+
 // --- 출력 해석 ---
 
 function parseCodexLine(line) {
@@ -216,6 +253,7 @@ module.exports = {
   cliCandidates,
   probeCodexModelCatalog,
   codexArgv,
+  invocation,
   parseCodexLine,
   outputParser,
 };

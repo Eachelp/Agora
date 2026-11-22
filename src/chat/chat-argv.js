@@ -1,13 +1,12 @@
-// 실행 인자를 만드는 순수 모듈입니다. 공급자별 인자(claudeArgv·codexArgv·agyArgv)는 src/providers/의 공급자 파일이 만듭니다.
-// - 사용자 프롬프트는 절대 argv에 싣지 않습니다(항상 stdin).
+// 실행 인자를 만드는 순수 모듈입니다. 공급자마다 다른 것(명령 인자, 첨부 전달 방식, 질문 도구 인자, 프롬프트 전달 방식,
+// AGY의 모델·노력 변환)은 src/providers/의 공급자 파일이 invocation 설명으로 내놓고, 여기서는 공통 검사와 조립만 합니다.
+// - 사용자 프롬프트는 여기서 만드는 argv에 싣지 않습니다(stdin으로 넘기거나, AGY는 runner가 모든 옵션 뒤에 붙입니다).
 // - 위험 플래그는 사용자가 에이전트별 자동 승인을 명시한 workspace-write에서만 허용합니다.
 // - 모델/노력 문자열은 허용 문자만 통과시켜 .cmd 셸 경유 시 주입을 차단합니다.
 
 const path = require("node:path");
 const { processProviderPolicy } = require("./chat-provider-policy");
-const { claudeArgv } = require("../providers/claude");
-const { codexArgv } = require("../providers/codex");
-const { agyArgv, agyModelForEffort, agyEffortForModel } = require("../providers/agy");
+const { providerModule } = require("../providers/registry");
 
 const PERMISSION_MODES = Object.freeze(["chat", "workspace-read", "workspace-write"]);
 const PERMISSION_RANK = Object.freeze({
@@ -71,20 +70,13 @@ function canInline(attachment) {
   return attachmentKind(attachment) === "text" && Number(attachment.size) <= INLINE_TEXT_LIMIT;
 }
 
-// 실행 중 질문 도구(MCP)를 이 실행에만 붙이는 인자. 사용자의 CLI 설정 파일은 건드리지 않는다.
-// - Claude: --allowedTools가 없으면 -p에서 도구가 거부되어 모델이 권한만 요청한다.
-//   (--strict-mcp-config는 권한 모드별 argv에 이미 들어 있다.)
-// - Codex: 기본 도구 시간 제한(60초)이면 사용자가 1분만 고민해도 질문이 취소되므로 35분으로 늘린다.
-//   질문 중계소는 30분을 기다린 뒤 "시간 초과, 더 묻지 마세요" 결과를 직접 돌려준다. CLI 쪽 제한이 같거나 짧으면
-//   CLI가 먼저 포기해 그 결과가 모델에 닿지 않고 같은 질문이 되풀이될 수 있으므로, 중계소보다 늘 5분 길게 둔다.
+// 실행 중 질문 도구(MCP). 공급자별 인자는 공급자 파일의 questionToolArgs가 만든다.
+// 도구 호출 시간 제한(QUESTION_TOOL_TIMEOUT_SEC): 질문 중계소는 30분을 기다린 뒤 "시간 초과, 더 묻지 마세요" 결과를 직접 돌려준다.
+// CLI 쪽 제한이 같거나 짧으면 CLI가 먼저 포기해 그 결과가 모델에 닿지 않고 같은 질문이 되풀이될 수 있으므로, 중계소보다 늘 5분 길게
+// 둔다. Codex는 질문 도구 인자로, Claude는 실행기(ipc/run-agent.js)가 더하는 환경 변수로 이 값을 받는다.
 const QUESTION_KEY_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 const QUESTION_TOOL_PATTERN = /^mcp__[A-Za-z0-9_-]{1,64}__[A-Za-z0-9_-]{1,64}$/;
 const QUESTION_TOOL_TIMEOUT_SEC = 35 * 60;
-
-// JSON 기본 문자열 이스케이프는 TOML 기본 문자열의 부분집합이다. TOML이 날것으로 받지 않는 DEL만 더 막는다.
-function tomlString(value) {
-  return JSON.stringify(String(value)).replace(/\x7f/g, "\\u007F");
-}
 
 function validQuestionTool(userQuestion) {
   const server = userQuestion?.server;
@@ -97,57 +89,15 @@ function validQuestionTool(userQuestion) {
   );
 }
 
-function questionToolArgs(providerId, { server, serverKey, toolName }) {
-  const env = server.env || {};
-  if (providerId === "claude") {
-    return [
-      "--mcp-config",
-      JSON.stringify({ mcpServers: { [serverKey]: { command: server.command, args: server.args, env, alwaysLoad: true } } }),
-      "--allowedTools",
-      toolName,
-    ];
-  }
-  const prefix = `mcp_servers.${serverKey}`;
-  const envEntries = Object.entries(env).map(([key, value]) => `${tomlString(key)} = ${tomlString(value)}`);
-  return [
-    "-c", `${prefix}.command=${tomlString(server.command)}`,
-    "-c", `${prefix}.args=[${server.args.map(tomlString).join(", ")}]`,
-    ...(envEntries.length > 0 ? ["-c", `${prefix}.env={ ${envEntries.join(", ")} }`] : []),
-    "-c", `${prefix}.enabled=true`,
-    "-c", `${prefix}.startup_timeout_sec=30`,
-    "-c", `${prefix}.tool_timeout_sec=${QUESTION_TOOL_TIMEOUT_SEC}`,
-  ];
-}
-
-function buildDeliveries({ providerId, permissionMode, attachments }) {
-  return attachments.map((attachment) => {
-    const kind = attachmentKind(attachment);
-    if (providerId === "codex") {
-      if (kind === "image") return { id: attachment.id, method: "native-image" };
-      if (canInline(attachment)) return { id: attachment.id, method: "inline" };
-      // codex 샌드박스는 읽기 전용이라 어떤 모드든 첨부 사본 경로를 읽을 수 있습니다.
-      return { id: attachment.id, method: "path" };
-    }
-    if (providerId === "claude") {
-      if (permissionMode === "chat") {
-        // 도구가 없어 파일을 열 수 없습니다. 작은 텍스트만 프롬프트에 인라인합니다.
-        if (canInline(attachment)) return { id: attachment.id, method: "inline" };
-        return { id: attachment.id, method: "unsupported" };
-      }
-      return { id: attachment.id, method: "path" };
-    }
-    if (providerId === "agy") {
-      // 이미지 전달 플래그가 없어 이미지는 전달 불가. 파일은 add-dir가 있는
-      // workspace 모드에서만 경로로 전달할 수 있습니다.
-      if (kind === "image") return { id: attachment.id, method: "unsupported" };
-      if (permissionMode === "chat") {
-        if (canInline(attachment)) return { id: attachment.id, method: "inline" };
-        return { id: attachment.id, method: "unsupported" };
-      }
-      return { id: attachment.id, method: "path" };
-    }
-    return { id: attachment.id, method: "unsupported" };
-  });
+// 첨부마다 전달 방식(inline·path·native-image·unsupported)을 정한다. 규칙은 공급자 파일의 attachmentMethod에 있고,
+// 모르는 공급자는 모두 unsupported다.
+function buildDeliveries({ attachmentMethod, permissionMode, attachments }) {
+  return attachments.map((attachment) => ({
+    id: attachment.id,
+    method: attachmentMethod
+      ? attachmentMethod({ kind: attachmentKind(attachment), inline: canInline(attachment), permissionMode })
+      : "unsupported",
+  }));
 }
 
 function buildAgentInvocation(input = {}) {
@@ -206,15 +156,15 @@ function buildAgentInvocation(input = {}) {
   if (normalizedModel === undefined) return { ok: false, error: "모델 이름 형식이 올바르지 않습니다." };
   const normalizedEffort = normalizeChoice(effort);
   if (normalizedEffort === undefined) return { ok: false, error: "속도/노력 값 형식이 올바르지 않습니다." };
-  const invocationEffort = provider.id === "agy"
-    ? agyEffortForModel(provider, normalizedModel, normalizedEffort)
-    : normalizedEffort;
-  const invocationModel = provider.id === "agy"
-    ? agyModelForEffort(provider, normalizedModel, normalizedEffort)
-    : normalizedModel;
+  // 공급자 파일의 명령 조립 설명. processProviderPolicy()를 지난 공급자는 모두 있다.
+  const invocation = providerModule(provider.id)?.invocation || null;
+  // 화면의 (모델, 노력)을 CLI에 넘길 값으로 바꾼다(지금은 AGY만 변형 id로 바꾼다).
+  const choice = invocation?.modelAndEffort
+    ? invocation.modelAndEffort(provider, normalizedModel, normalizedEffort)
+    : { model: normalizedModel, effort: normalizedEffort };
 
   const deliveries = buildDeliveries({
-    providerId: provider.id,
+    attachmentMethod: invocation?.attachmentMethod || null,
     permissionMode,
     attachments,
   });
@@ -223,64 +173,43 @@ function buildAgentInvocation(input = {}) {
     .map((attachment) => attachment.path);
   const hasPathDeliveries = deliveries.some((delivery) => delivery.method === "path");
 
-  let argv;
   const cwd = permissionMode === "chat" ? chatCwd : workspace;
-  if (provider.id === "claude") {
-    argv = claudeArgv({
-      permissionMode,
-      workspace,
-      model: normalizedModel,
-      effort: invocationEffort,
-      attachmentsDir,
-      hasPathDeliveries,
-      autoApprove,
-      extraDirs: grantedDirs,
-    });
-  } else if (provider.id === "codex") {
-    argv = codexArgv({
-      permissionMode,
-      workspace,
-      model: normalizedModel,
-      effort: invocationEffort,
-      outputFile,
-      imagePaths,
-      autoApprove,
-      extraDirs: grantedDirs,
-    });
-  } else if (provider.id === "agy") {
-    argv = agyArgv({
-      permissionMode,
-      workspace,
-      model: invocationModel,
-      effort: invocationEffort,
-      attachmentsDir,
-      hasPathDeliveries,
-      autoApprove,
-      extraDirs: grantedDirs,
-    });
-  } else {
+  if (!invocation) {
     // processProviderPolicy()가 위에서 차단하므로 도달할 수 없습니다.
     return { ok: false, error: "지원되지 않는 Agent Harness입니다.", stopReason: "UNSUPPORTED_PROCESS_PROVIDER" };
   }
+  // 공급자마다 쓰는 값만 읽는다(Codex는 출력 파일과 이미지, Claude·AGY는 첨부 사본 폴더).
+  const argv = invocation.argv({
+    permissionMode,
+    workspace,
+    model: choice.model,
+    effort: choice.effort,
+    attachmentsDir,
+    hasPathDeliveries,
+    outputFile,
+    imagePaths,
+    autoApprove,
+    extraDirs: grantedDirs,
+  });
 
-  // 질문 도구는 Claude·Codex를 직접 실행할 때만 붙인다. 셸 래퍼(.cmd)로는 JSON·TOML 인자를 안전하게
-  // 넘길 수 없고 AGY에는 실행 단위 MCP 설정 수단이 없다. 이 조건에 안 맞으면 조용히 붙이지 않고,
+  // 질문 도구는 공급자 파일에 질문 도구 인자가 있고(Claude·Codex. AGY에는 실행 단위 MCP 설정 수단이 없다) CLI를 직접
+  // 실행할 때만 붙인다. 셸 래퍼(.cmd)로는 JSON·TOML 인자를 안전하게 넘길 수 없다. 이 조건에 안 맞으면 조용히 붙이지 않고,
   // 호출자는 결과의 questionToolAttached로 알아 끝에서 던지는 질문(ASK_USER)으로 대신한다.
   // 안전 검사는 질문 인자(경로 등)에 오탐하지 않도록 붙이기 전의 argv에만 건다.
   const safeArgv = assertSafeArgv(argv, { autoApprove });
   const attachQuestion = Boolean(userQuestion)
-    && (provider.id === "claude" || provider.id === "codex")
+    && typeof invocation.questionToolArgs === "function"
     && !provider.needsShell
     && validQuestionTool(userQuestion);
-  if (attachQuestion) safeArgv.push(...questionToolArgs(provider.id, userQuestion));
+  if (attachQuestion) safeArgv.push(...invocation.questionToolArgs(userQuestion, QUESTION_TOOL_TIMEOUT_SEC));
 
   return {
     ok: true,
     argv: safeArgv,
     questionToolAttached: attachQuestion,
     cwd,
-    stdinPrompt: provider.id !== "agy",
-    promptTransport: provider.id === "agy" ? "argv" : "stdin",
+    stdinPrompt: invocation.promptTransport === "stdin",
+    promptTransport: invocation.promptTransport,
     deliveries,
     enforcement: permissionInfo.enforcement,
   };

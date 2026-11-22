@@ -287,6 +287,34 @@ function claudeArgv({ permissionMode, workspace, model, effort, attachmentsDir, 
   return argv;
 }
 
+// 첨부 하나를 어떻게 넘길지. 읽기·쓰기 방은 첨부 사본 폴더를 --add-dir로 열어 경로로 넘긴다.
+// 대화 전용은 도구가 없어 파일을 열 수 없으므로 작은 텍스트만 프롬프트에 인라인한다.
+function claudeAttachmentMethod({ inline, permissionMode }) {
+  if (permissionMode === "chat") return inline ? "inline" : "unsupported";
+  return "path";
+}
+
+// 실행 중 질문 도구(MCP)를 이 실행에만 붙이는 인자. 사용자의 CLI 설정 파일은 건드리지 않는다.
+// --allowedTools가 없으면 -p에서 도구가 거부되어 모델이 권한만 요청한다(--strict-mcp-config는 권한 모드별 argv에 이미 들어 있다).
+// 도구 호출 시간 제한은 인자가 아니라 환경 변수(MCP_TOOL_TIMEOUT)로 정하므로 실행기(chat/ipc/run-agent.js)가 더한다.
+function claudeQuestionToolArgs({ server, serverKey, toolName }) {
+  const env = server.env || {};
+  return [
+    "--mcp-config",
+    JSON.stringify({ mcpServers: { [serverKey]: { command: server.command, args: server.args, env, alwaysLoad: true } } }),
+    "--allowedTools",
+    toolName,
+  ];
+}
+
+// 명령 조립(chat/chat-argv.js)이 쓰는 설명: 명령 인자, 첨부 전달 방식, 질문 도구 인자, 프롬프트 전달 방식(stdin).
+const invocation = Object.freeze({
+  argv: claudeArgv,
+  attachmentMethod: claudeAttachmentMethod,
+  questionToolArgs: claudeQuestionToolArgs,
+  promptTransport: "stdin",
+});
+
 // --- 출력 해석 ---
 
 // CLI가 보고한 모델 id만 통과시킵니다(argv 안전 문자와 같은 범위).
@@ -419,6 +447,7 @@ module.exports = {
   parseClaudeHelpModels,
   claudeAliasDisplayLabel,
   claudeArgv,
+  invocation,
   parseClaudeLine,
   createClaudeLineParser,
   extractClaudeSessionId,

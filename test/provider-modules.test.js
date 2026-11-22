@@ -54,6 +54,20 @@ test("출력 해석기는 공급자 파일의 outputParser로 만들고, native 
   assert.deepEqual(seen, [["session", "s-1"], ["conversation", "c-1"]]);
 });
 
+test("명령 조립 설명(invocation)은 공급자 파일마다 있고, 질문 도구 인자는 Claude·Codex만, argv 프롬프트는 AGY만 쓴다", () => {
+  for (const def of PROVIDER_DEFS) {
+    const invocation = MODULES[def.id].invocation;
+    assert.ok(Object.isFrozen(invocation), def.id);
+    assert.equal(typeof invocation.argv, "function", def.id);
+    assert.equal(typeof invocation.attachmentMethod, "function", def.id);
+    assert.ok(["stdin", "argv"].includes(invocation.promptTransport), def.id);
+  }
+  const ids = (pick) => PROVIDER_DEFS.filter((def) => pick(MODULES[def.id].invocation)).map((def) => def.id);
+  assert.deepEqual(ids((invocation) => typeof invocation.questionToolArgs === "function"), ["claude", "codex"]);
+  assert.deepEqual(ids((invocation) => invocation.promptTransport === "argv"), ["agy"]);
+  assert.deepEqual(ids((invocation) => typeof invocation.modelAndEffort === "function"), ["agy"]);
+});
+
 test("CLI 후보 경로는 공급자 파일이 정하고, 모르는 공급자는 후보가 없다", () => {
   assert.deepEqual(cliCandidates("claude", "win32", WIN_ENV, WIN_HOME), [path.win32.join(WIN_HOME, ".local", "bin", "claude.exe")]);
   assert.deepEqual(cliCandidates("codex", "win32", WIN_ENV, WIN_HOME), []);

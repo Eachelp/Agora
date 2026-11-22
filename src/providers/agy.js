@@ -353,6 +353,31 @@ function agyArgv({ permissionMode, workspace, model, effort, attachmentsDir, has
   return argv;
 }
 
+// 첨부 하나를 어떻게 넘길지. 이미지 전달 플래그가 없어 이미지는 넘기지 못한다. 파일은 --add-dir가 있는
+// 읽기·쓰기 방에서만 경로로 넘기고, 대화 전용은 작은 텍스트만 프롬프트에 인라인한다.
+function agyAttachmentMethod({ kind, inline, permissionMode }) {
+  if (kind === "image") return "unsupported";
+  if (permissionMode === "chat") return inline ? "inline" : "unsupported";
+  return "path";
+}
+
+// 화면의 (모델, 노력)을 CLI가 아는 변형 id와 --effort 값으로 바꾼다.
+function agyModelAndEffort(provider, model, effort) {
+  return {
+    model: agyModelForEffort(provider, model, effort),
+    effort: agyEffortForModel(provider, model, effort),
+  };
+}
+
+// 명령 조립(chat/chat-argv.js)이 쓰는 설명. AGY에는 실행 단위 MCP 설정 수단이 없어 질문 도구 인자가 없고,
+// --print가 프롬프트를 argv로 받는다(runner가 모든 옵션 뒤에 붙인다).
+const invocation = Object.freeze({
+  argv: agyArgv,
+  attachmentMethod: agyAttachmentMethod,
+  modelAndEffort: agyModelAndEffort,
+  promptTransport: "argv",
+});
+
 // --- 출력 해석 ---
 
 // AGY 도구 오류가 "사용자 승인이 필요하다"는 뜻인지 판별한다.
@@ -526,6 +551,7 @@ module.exports = {
   agyModelForEffort,
   agyEffortForModel,
   agyArgv,
+  invocation,
   isInternalToolError,
   parseAgyLine,
   extractAgyConversationId,
