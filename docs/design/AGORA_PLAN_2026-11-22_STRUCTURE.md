@@ -1,7 +1,8 @@
 # Agora 구조 개선 실행 계획
 
 - 작성일: 2026-11-22
-- 상태: **진행 중.** 단위를 마칠 때마다 8절의 진행 표를 고칩니다.
+- 상태: **완료(2026-11-22).** 단위별 결과는 8절의 진행 표에, 작업 중 알게 된 것과 남긴 일은 9절에 있습니다.
+- 결과: `npm test` 1,442개(통과 1,433, 건너뜀 9), `npm run lint` 문제 0. push와 `main` 합치기는 하지 않았습니다.
 - 기준: `main` `f9b078e`(v1.6.0 뒤 커밋 2개), `npm test` 1,415개(통과 1,410, 건너뜀 5)
 - 브랜치: `codex/structure-safety-net`(0단계). 1단계부터는 이 브랜치 위에 이어서 만듭니다.
 - 범위 밖: API 직접 호출은 사용자 결정으로 아주 나중에 합니다(2026-11-22).
@@ -131,7 +132,7 @@
 | 4-3 | 완료(2026-11-22) | `main.js`의 사용량 조회(Codex 게이지 변환, 공급자별 계정·사용량 읽기, `loadProviderSnapshots`·`getUsageData`)를 `provider-usage.js`로 옮김. 계산만 하는 Codex 게이지 변환 두 함수는 최상위에 두고, 계정 전환기·Claude 로그인 확인·CLI 버전이 필요한 조회 다섯 개는 새 팩토리 `createProviderSnapshots` 안에 둠. `main.js`는 계정 전환기를 만든 직후 이 팩토리에 넘김. `main.js` 779→642줄, `provider-usage.js` 365→522줄. 확인: 옛 `main.js` 함수와 새 팩토리를 같은 가짜 의존성으로 돌려 실패 조합 4,608가지에서 결과와 호출 기록이 같음. 소스에서 두 함수를 찾던 `agora-ui` 시험은 새 위치를 보게 고침 |
 | 5-1 | 완료(2026-11-22) | (기능 추가) 방 폴더의 `runs.jsonl`에 실행 1건당 JSON 한 줄을 덧붙임: 참가자, 모델·노력·CLI가 보고한 실제 모델, 오케스트레이션 역할·라운드·단계, 시작·끝 시각과 걸린 시간, 사용자 대기(질문 도구), 토큰, 성공 여부와 종료 사유. 값은 지표 파일과 같은 정규화를 거침. 원본 로그(최근 20회)·지표 파일(최근 100회)과 달리 정리하지 않고, 방을 지우면 방 폴더와 함께 휴지통으로 감. 방은 지휘·작업자 차례의 실행 요청에만 `orchestration`(`{ id, role, round, stage, stageTotal }`)을 싣고(보통 차례의 요청 모양은 그대로), 늘 null이던 지표 파일의 `stage` 칸도 `lead r2`·`worker r2 1/3`으로 채움. 요약 쓰기가 실패해도 실행과 지표 저장에는 영향 없음. 시험: 기존 지표 시험에 요약 줄 모양 확인을 더하고, 새 시험 4개(지휘·작업자 차례의 단계·토큰·대기·실제 모델, 지표 파일이 100개로 정리돼도 요약은 모두 남음, 요약 쓰기 실패, 실행 요청의 단계 정보). README 저장 위치 표에 `runs.jsonl`과 로그·지표의 보존 개수를 적음 |
 | 5-2 | 완료(2026-11-22) | (동작 변경) 채팅 창과 설정 창을 `sandbox: true`로 바꾸고, 두 HTML에 CSP를 둠: `default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'`. 두 preload는 `electron` 모듈만 쓰므로 그대로 돎. `style-src`의 `'unsafe-inline'`은 HTML의 `style` 속성, `img-src`의 `data:`는 첨부 미리보기, `font-src`는 KaTeX 글꼴 때문. 시험 `window-security`: 두 창의 webPreferences, preload가 `electron`만 require, CSP 지시문, HTML에 인라인 스크립트·이벤트 속성 없음(일부러 어긴 네 경우를 모두 잡음). 확인: 오프스크린 캡처(실제 `createChatFeature`·preload·HTML. 채팅 창 8장에 수식과 이미지 첨부 미리보기를 더하고 설정 창 세 탭)를 적용 전과 비교해 11장 중 10장이 바이트까지 같음. 설정 창 첫 탭 1장은 카드 모서리 124픽셀이 색 한 단계씩 다름: CSP 줄을 넣기만 해도(`script-src`만 둬도) 매번 같게 나고 sandbox만 켰을 때는 없어 첫 그리기 경로 차이로 봄(글자·이미지·배치 차이 없음). CSP 위반 기록은 없고, 개발 모드의 Electron 보안 경고(Insecure Content-Security-Policy)가 사라짐. 실제 CLI 대화, 파일 끌어다 놓기, 설치본 확인은 남음 |
-| 5-3 | 시작 전 | |
+| 5-3 | 완료(2026-11-22) | 확인 결과 planner 필터는 지금도 필요해 남김: 이 PC의 `workflow.json` 작업 71개 중 47개가 옛 Planner 카드(`origin: "planner"`)이고 45개가 진행 중 상태라, 필터를 지우면 매 프롬프트의 진행 중 작업에 섞임. 저장소가 읽을 때 `planner`를 그대로 두는 것도 같은 이유로 필요해(`manual`로 바뀌면 필터를 지나침) 이유를 주석으로 남기고, 쓰이지 않던 조건 분기를 지움. `CODEPET_EMOTE` 제거는 옛 기록을 읽는 길에는 쓰이지 않고 새 응답에만 적용됨. 이 PC의 대화 10개·휴지통 30개와 전역 CLI 지시 파일에는 그 표기가 없지만 팀원 환경은 확인할 수 없어, 몇 줄짜리 보호 장치는 동작 그대로 두고 설명만 바로잡음(낡은 파일 위치를 가리키던 주석 포함). 사용자 데이터는 개수만 읽었고 고치지 않음 |
 
 ## 9. 작업 중 알게 된 것
 
@@ -153,3 +154,4 @@
 - 4-2에서 옮기지 않은 공급자 분기(다음에 손볼 후보): 탐지 서비스(`createCapabilityService`)의 로그인 확인(Claude의 JSON 응답), 별칭 표시명 기록, 모델 카탈로그 조회 분기(Codex app-server, AGY 조회와 캐시 버전), `chat-argv.js`의 첨부 전달 방식(`buildDeliveries`)·질문 도구 인자(`questionToolArgs`)·AGY 프롬프트 전달 방식, `chat-usage.js`의 공급자별 사용량 읽기, `chat-agents.js`의 모델 해석. 탐지 서비스와 첨부·질문 규칙은 여러 공급자를 견주어 정한 규칙이라 이번에는 그대로 두었습니다. 탐지 시간 제한(`PROBE_TIMEOUT_MS`·`MODEL_PROBE_TIMEOUT_MS`)은 4-2 검수 뒤 `probe-limits.js` 한 곳으로 모았습니다.
 - 4-3으로 사용량 조회(`createProviderSnapshots`)를 가짜 계정 전환기로 시험할 수 있게 됐습니다. 지금은 이 경로를 직접 보는 시험이 없으므로, 실패할 때 화면에 보이는 문구(로그인 필요·조회 불가·토큰 만료)와 공급자 순서를 지키는 시험을 붙일 만합니다.
 - 4-2 독립 검수(2026-11-22): 막을 문제는 없었고 높음 0건, 중간 1건, 낮음 6건이었습니다. 검수는 다시 쓴 셋(`PROVIDER_DEFS`·`cliCandidates`·`guiEvidencePaths`)을 이상한 id와 env까지 넣은 20,160개 조합에서, `buildAgentInvocation`을 89,856개 조합에서, 출력 해석을 합성 JSONL 494,283줄에서 옛 모듈과 견줘 차이 0을 확인했고, require 순환도 없었습니다. 반영한 것: 중간 1건(다시 쓴 조립·분배를 지키는 시험이 거의 없음)에 계약 시험 `provider-modules`를 더함(목록 순서와 정의 동일성, 플랫폼별 후보 경로, 모르는 id는 빈 목록, GUI 흔적, 공급자 명령 인자는 workspace-write에서만 위험 우회 플래그). 같은 값이 두 곳에 있던 탐지 시간 제한을 `probe-limits.js`로 모음. 정의를 설명하던 플래그 주석을 각 정의 위로 옮김. 남긴 것: 러너의 stderr 휴리스틱이 AGY 판정(`isInternalToolError`)을 세 공급자 모두에 씀(옮기기 전부터). `LOCALAPPDATA`가 비면 AGY 후보 경로가 상대 경로가 되어 작업 폴더 기준으로 찾음(옮기기 전부터 있던 버그 후보). 다음에 옮길 만한 분기: `createLineParser`의 if 사다리(공급자 파일이 파서·id 추출기를 내보내면 표 하나가 됨), `chat-argv.js`의 인자·전달 방식 분기, 탐지 서비스의 `claude` 분기, `chat-agents.js`와 `agy.js`에 겹쳐 있는 AGY 고정 모델 정규식.
+- 5-3에서 본 것: 진행 중 상태의 옛 Planner 카드 45개는 프롬프트에는 들어가지 않지만 작업 탭 목록에는 계속 보입니다. 완료로 바꾸거나 숨기는 정리는 데이터를 바꾸는 일이라 사용자가 정합니다. `control-output.js`가 HANDOFF 줄에서 읽는 `targetRole`(planner 등 옛 역할 별칭)은 시험만 쓰고 앱 코드는 쓰지 않습니다(다음에 지울 후보). 이모티콘 표기 제거를 아예 지우려면 팀원들의 CLI 지시 파일에 그 표기가 없는지 먼저 확인합니다.

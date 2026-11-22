@@ -301,7 +301,7 @@ ${memoryFull.slice(-budget)}`
   }
   if (anchorMemoryRemember && !isSimplify && !isDiscussionSummary) lines.push(...ANCHOR_REMEMBER_LINES);
   // 캐릭터 이모티콘 지시는 작업용 사용에 불필요해 프롬프트에서 제외합니다.
-  // 예전 대화에 남은 [[CODEPET_EMOTE:...]] 태그는 chat-room.js에서 화면 노출 전에 제거합니다.
+  // 그래도 에이전트가 [[CODEPET_EMOTE:...]] 표기를 남기면 room/response-turn.js가 새 응답에서 지웁니다.
   if (broadcast && broadcast.position > 1) {
     lines.push(
       `- 사용자 메시지에 참가자 ${broadcast.total}명이 차례로 답하는 중이고, 당신은 ${broadcast.position}번째입니다. 앞선 참가자의 답변을 읽고, 겹치는 내용은 반복하지 말고 보완하거나 다른 관점만 더하세요.`

@@ -100,7 +100,9 @@ function normalizeTask(input = {}, now = Date.now()) {
   const role = ROLE_IDS.includes(input.role) ? input.role : "implementation";
   const status = TASK_STATUSES.includes(input.status) ? input.status : "todo";
   const contentSource = input.contentSource === "file" ? "file" : "inline";
-  const origin = ["manual", "planner", "recorder"].includes(input.origin) ? input.origin : (input.origin === "recorder" ? "recorder" : "manual");
+  // planner는 옛 Planner 기능이 만든 카드다. 이제 새로 만들지 않지만, 읽을 때 그대로 두어야 프롬프트의
+  // 진행 중 작업에서 뺄 수 있다(ipc/workflow-context.js). manual로 바꾸면 옛 카드가 매 프롬프트에 섞인다.
+  const origin = ["manual", "planner", "recorder"].includes(input.origin) ? input.origin : "manual";
   const syncState = SYNC_STATES.includes(input.syncState) ? input.syncState : "ok";
   return {
     id: cleanId(input.id, 160) || newId("t", now),
