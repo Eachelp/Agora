@@ -376,7 +376,7 @@ test("앱이 만든 실행 인자로 띄운 진짜 MCP 서버를 거쳐 답이 �
       t.after(() => child.kill());
       const replies = new Map();
       readline.createInterface({ input: child.stdout }).on("line", (line) => {
-        try { const message = JSON.parse(line); replies.set(message.id, message); } catch {}
+        try { const message = JSON.parse(line); replies.set(message.id, message); } catch { /* JSON이 아닌 줄은 건너뛴다. */ }
       });
       const send = (message) => child.stdin.write(`${JSON.stringify(message)}\n`);
       const promise = (async () => {

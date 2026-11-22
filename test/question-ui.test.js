@@ -131,7 +131,7 @@ test("방을 고르면 그 방의 질문만 보인다(다른 방 카드는 사�
 });
 
 test("실시간 알림: 지금 방 것만 받고, 처리됨 알림이 오면 카드가 거두어진다", () => {
-  const { ui, handlers, questionRow } = loadUi();
+  const { handlers, questionRow } = loadUi();
   handlers.userQuestion({ sessionId: "room-b", question: pendingQuestion({ sessionId: "room-b" }) });
   assert.equal(questionRow.children.length, 0, "다른 방 알림은 무시한다");
   handlers.userQuestion({ sessionId: "room-a", question: pendingQuestion() });
@@ -141,7 +141,7 @@ test("실시간 알림: 지금 방 것만 받고, 처리됨 알림이 오면 카
 });
 
 test("카드의 보내기·건너뛰기는 그 질문이 속한 방과 질문 id로 IPC를 부른다", async () => {
-  const { ui, calls, handlers, questionRow } = loadUi();
+  const { calls, handlers, questionRow } = loadUi();
   handlers.userQuestion({ sessionId: "room-a", question: pendingQuestion() });
   const radio = questionRow.find((node) => node.type === "radio" && node.value === "나");
   radio.click();

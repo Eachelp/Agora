@@ -184,7 +184,9 @@ function createAnchorMind({
     if (path.isAbsolute(folder)) {
       try {
         env = util.parseEnv(fs.readFileSync(path.join(folder, ".env"), "utf8").replace(/^\uFEFF/, ""));
-      } catch {}
+      } catch {
+        // .env를 읽지 못하면 접속 키가 없는 것으로 보고 바로 아래에서 인증 오류로 알린다.
+      }
     }
     if (!env?.MEMENTO_ACCESS_KEY) throw failure("auth");
     const port = Number(env.PORT);
@@ -235,7 +237,7 @@ function createAnchorMind({
     });
     if (reply.status !== 200) throw failure(HTTP_FAILURES[reply.status] || "other");
     let message = null;
-    try { message = JSON.parse(reply.text); } catch {}
+    try { message = JSON.parse(reply.text); } catch { /* JSON이 아닌 응답은 아래에서 오류로 다룬다. */ }
     // JSON-RPC 오류(없는 도구 -32601, 권한 -32001, 인자 -32602)는 result 없이 error로 온다.
     if (!message?.result || typeof message.result !== "object") throw failure("other");
     return { headers: reply.headers, result: message.result };
@@ -312,7 +314,7 @@ function createAnchorMind({
       throw error;
     }
     let value = null;
-    try { value = JSON.parse(result.content[0].text); } catch {}
+    try { value = JSON.parse(result.content[0].text); } catch { /* JSON이 아닌 결과는 아래에서 오류로 다룬다. */ }
     if (result.isError === true || !value || typeof value !== "object") throw failure("other");
     return value;
   }

@@ -447,7 +447,6 @@ test("disableProxyInConfig는 마커가 없으면 파일을 건드리지 않는�
   const cfg = path.join(dir, "config.toml");
   try {
     fs.writeFileSync(cfg, 'model = "gpt-5"\n');
-    const before = fs.statSync(cfg).mtimeMs;
     disableProxyInConfig(cfg);
     // 마커가 없으므로 재기록되지 않아야 함 (내용 동일)
     assert.equal(fs.readFileSync(cfg, "utf8"), 'model = "gpt-5"\n');

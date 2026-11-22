@@ -20,7 +20,9 @@ function pruneMetricFiles(store, sessionId, keepPath = null) {
         let mtimeMs = 0;
         try {
           mtimeMs = fs.statSync(full).mtimeMs;
-        } catch {}
+        } catch {
+          // 사이에 지워진 파일은 가장 오래된 것으로 본다.
+        }
         return { full, mtimeMs };
       })
       .filter((entry) => entry.full !== keepPath)
@@ -29,9 +31,13 @@ function pruneMetricFiles(store, sessionId, keepPath = null) {
     for (const entry of entries.slice(keepCount)) {
       try {
         fs.rmSync(entry.full, { force: true });
-      } catch {}
+      } catch {
+        // 못 지운 지표 파일은 다음 저장 때 다시 지운다.
+      }
     }
-  } catch {}
+  } catch {
+    // 지표 폴더가 없으면 정리할 것이 없다.
+  }
 }
 
 function persistRunMetrics({

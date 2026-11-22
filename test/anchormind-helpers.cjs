@@ -41,7 +41,7 @@ async function startFakeAnchorMind(t, { version = "6.7.1", model, provider, tool
         res.end(body === undefined ? "" : JSON.stringify(body));
       };
       let message = null;
-      try { message = JSON.parse(Buffer.concat(chunks).toString("utf8")); } catch {}
+      try { message = JSON.parse(Buffer.concat(chunks).toString("utf8")); } catch { /* JSON이 아닌 본문은 message를 비운 채 아래에서 다룬다. */ }
       const call = {
         path: req.url, method: message?.method ?? null, tool: message?.params?.name ?? null,
         args: message?.params?.arguments ?? null, params: message?.params ?? null, headers: req.headers,

@@ -751,7 +751,9 @@ class ChatRoom extends EventEmitter {
     if (!entry) return;
     try {
       entry.run?.cancel();
-    } catch {}
+    } catch {
+      // 이미 끝난 실행이면 취소할 것이 없다.
+    }
     this.appendSystem(
       `@${entry.agentId}가 ${info.reason === "budget" ? "질문 횟수 한도를 넘겨" : "답하지 않기로 한 질문을 계속 던져"} 이번 실행을 멈췄습니다. 필요하면 다시 말을 걸어 주세요.`
     );
@@ -1938,7 +1940,9 @@ class ChatRoom extends EventEmitter {
         this.questionShellNoticed.add(agent.id);
         this.appendSystem(`@${agent.id}는 설치 방식 때문에 작업 중 질문 기능을 쓸 수 없습니다. 결정이 필요하면 답변 끝에서 선택지로 묻습니다.`);
       }
-    } catch {}
+    } catch {
+      // 질문 도구를 붙일 수 있는지 알 수 없으면 붙이지 않고 진행한다.
+    }
     // AnchorMind 기억을 쓰는 차례만 여기서 최대 3초 기다린다. 쓰지 않는 차례(null)는 await 없이 지나가 지금과 같은 순간에 시작한다.
     let anchorMemoryContext = "";
     const memoryPending = this.anchorMemoryFor(context);
@@ -2786,7 +2790,9 @@ class ChatRoom extends EventEmitter {
     for (const cancel of this.cancels) {
       try {
         cancel();
-      } catch {}
+      } catch {
+        // 이미 끝난 실행이면 취소할 것이 없다.
+      }
     }
     this.cancels.clear();
     // 답을 기다리던 질문도 함께 끝낸다. 프로세스는 위에서 이미 끊었다.

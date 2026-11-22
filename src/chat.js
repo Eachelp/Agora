@@ -1725,7 +1725,9 @@ function answerAwaitingAgent(agentId, option = "") {
   const caret = composerInput.value.length;
   try {
     composerInput.setSelectionRange(caret, caret);
-  } catch {}
+  } catch {
+    // 입력창이 선택 범위를 받지 못하는 상태여도 커서 위치만 못 옮길 뿐이다.
+  }
   autoresize();
 }
 
@@ -3466,7 +3468,9 @@ function renderMathIfAvailable(container) {
       throwOnError: false,
       ignoredTags: ["script", "noscript", "style", "textarea", "pre", "code", "option"],
     });
-  } catch {}
+  } catch {
+    // 수식을 그리지 못하면 원문 그대로 둔다.
+  }
 }
 
 function renderRichText(container, text) {
@@ -3495,7 +3499,9 @@ function renderRichText(container, text) {
           setTimeout(() => {
             copyBtn.textContent = "복사";
           }, 1500);
-        } catch {}
+        } catch {
+          // 클립보드에 쓰지 못하면 버튼 글자를 바꾸지 않는다.
+        }
       });
       bar.append(lang, copyBtn);
       const pre = document.createElement("pre");

@@ -54,7 +54,9 @@ function findWindowsPathMatches(command, env = process.env, existsSync = () => f
       const full = pathApi.join(dir, candidate);
       try {
         if (existsSync(full)) found.push(full);
-      } catch {}
+      } catch {
+        // 확인할 수 없는 경로는 후보에서 뺀다.
+      }
     }
   }
   return found;

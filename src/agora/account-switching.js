@@ -1029,7 +1029,9 @@ ${error.message}`;
         codexProxyLastError = error;
         try {
           disableProxyInConfig();
-        } catch {}
+        } catch {
+          // 설정을 되돌리지 못해도 아래에서 프록시를 멈추고 원래 오류를 알린다.
+        }
         codexProxy.stop();
         throw new Error(`Codex 로컬 프록시 복구 실패: ${error?.message || String(error)}`);
       }

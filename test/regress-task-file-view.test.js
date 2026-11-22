@@ -117,7 +117,9 @@ test("심볼릭 링크·정션으로 TASK 폴더 밖을 가리키면 거절한�
   try {
     fs.symlinkSync(path.join(outside, "secret.md"), path.join(tasksDir, "link.md"), "file");
     fileLink = true;
-  } catch {}
+  } catch {
+    // 심볼릭 링크를 만들 수 없는 환경이면 그 경우는 건너뛴다.
+  }
   if (fileLink) {
     const result = await readFile(".project-memory/tasks/link.md");
     assert.equal(result.ok, false, "밖을 가리키는 파일 링크는 거절");
@@ -129,7 +131,9 @@ test("심볼릭 링크·정션으로 TASK 폴더 밖을 가리키면 거절한�
   try {
     fs.symlinkSync(outside, path.join(ws2, ".project-memory", "tasks"), "junction");
     dirLink = true;
-  } catch {}
+  } catch {
+    // 심볼릭 링크를 만들 수 없는 환경이면 그 경우는 건너뛴다.
+  }
   if (dirLink) {
     const feature = makeFeature(tmp("agora-taskfile-root2-"));
     const pid = await createProject(feature, "링크", ws2);

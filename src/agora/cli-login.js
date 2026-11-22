@@ -143,7 +143,9 @@ function createCliLoginRunner(options = {}) {
       session.timedOut = true;
       try {
         killTree(child);
-      } catch {}
+      } catch {
+        // 이미 끝난 로그인 프로세스면 끌 것이 없다.
+      }
     }, timeoutMs);
     if (typeof session.timer.unref === "function") session.timer.unref();
 
@@ -170,7 +172,9 @@ function createCliLoginRunner(options = {}) {
     session.cancelled = true;
     try {
       killTree(session.child);
-    } catch {}
+    } catch {
+      // 이미 끝난 로그인 프로세스면 끌 것이 없다.
+    }
     return true;
   }
 

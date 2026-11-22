@@ -12,6 +12,9 @@ const { persistRunMetrics } = require("../src/chat/chat-run-metrics-store");
 const { buildRunMetrics } = require("../src/chat/chat-run-metrics");
 
 const SLOW_CHILD = "setTimeout(() => process.stdout.write('끝'), 800)";
+// 기다림(아래 시험의 1,000ms)이 끝난 뒤에 답을 내는 자식. 시험이 함께 돌아 자식이 늦게 떠도(600ms까지)
+// 시간 제한에 걸리지 않게 여유를 둔다. 예전 값(800ms·제한 500ms)은 여유가 200ms뿐이라 전체 시험 중에 자주 실패했다.
+const WAITED_CHILD = "setTimeout(() => process.stdout.write('끝'), 1300)";
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function runSlow(options = {}) {
@@ -37,7 +40,8 @@ test("답을 기다리는 동안은 시간 제한이 멈추고 무음 경고가 
   let waiting = false;
   const violations = [];
   const run = runSlow({
-    timeoutMs: 500,
+    argv: ["-e", WAITED_CHILD],
+    timeoutMs: 900,
     silenceWarningMs: 100,
     onEvent: (event) => {
       if (waiting && event.kind === "status" && /분째 응답 없음/.test(event.label)) violations.push(event.label);
@@ -46,14 +50,14 @@ test("답을 기다리는 동안은 시간 제한이 멈추고 무음 경고가 
   await sleep(100);
   waiting = true;
   run.setWaitingUser(true);
-  await sleep(500); // 총 경과 600ms > timeoutMs(500)지만 이 시간은 세지 않는다.
+  await sleep(1000); // 총 경과 1,100ms > timeoutMs(900)지만 이 시간은 세지 않는다.
   waiting = false;
   run.setWaitingUser(false);
   const result = await run.promise;
   assert.equal(result.ok, true, "시간 제한으로 죽지 않았다");
   assert.equal(result.text, "끝");
   assert.deepEqual(violations, [], "기다리는 동안 무음 경고가 없다");
-  assert.ok(result.runMetrics.userWaitingMs >= 450, `대기 시간이 따로 남는다: ${result.runMetrics.userWaitingMs}`);
+  assert.ok(result.runMetrics.userWaitingMs >= 950, `대기 시간이 따로 남는다: ${result.runMetrics.userWaitingMs}`);
   assert.equal(
     result.runMetrics.modelDurationMs,
     result.runMetrics.durationMs - result.runMetrics.userWaitingMs,

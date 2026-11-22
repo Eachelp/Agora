@@ -4,8 +4,6 @@
 // 위로 올려 읽던 사람은 움직이지 않는다. chat.js의 실제 코드를 가짜 스크롤러로 돌린다.
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const path = require("node:path");
 const vm = require("node:vm");
 const { chatRendererSource } = require("./source-helpers.cjs");
 

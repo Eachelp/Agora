@@ -434,7 +434,7 @@ function instrumentParser(baseParser, { onNativeId = null, extractNativeId = nul
       if (raw) {
         const id = extract(raw);
         if (typeof id === "string" && id) {
-          try { notifyNativeId(id); } catch {}
+          try { notifyNativeId(id); } catch { /* 세션 id를 알리는 콜백의 오류가 줄 해석을 멈추게 하지 않는다. */ }
         }
       }
     }

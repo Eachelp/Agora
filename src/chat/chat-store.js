@@ -1,5 +1,4 @@
 const fs = require("node:fs");
-const os = require("node:os");
 const path = require("node:path");
 const { defaultAgoraHome } = require("../app-paths");
 
@@ -41,15 +40,19 @@ function rmTreeForce(dir) {
   try {
     fs.rmSync(dir, { recursive: true, force: true });
     return;
-  } catch {}
+  } catch {
+    // 읽기 전용 속성 때문에 실패하면 아래에서 속성을 풀고 다시 지운다.
+  }
   try {
     for (const rel of fs.readdirSync(dir, { recursive: true })) {
       // 폴더는 x(탐색) 비트를 지키고 쓰기만 열어 둔다. 0o666이면 POSIX에서 폴더에 못 들어가 다시 실패한다.
       // (Windows에서는 두 모드 모두 읽기 전용 속성만 푼다.)
       const entry = path.join(dir, rel);
-      try { fs.chmodSync(entry, fs.lstatSync(entry).isDirectory() ? 0o777 : 0o666); } catch {}
+      try { fs.chmodSync(entry, fs.lstatSync(entry).isDirectory() ? 0o777 : 0o666); } catch { /* 속성을 못 푼 항목도 아래에서 한 번 더 지워 본다. */ }
     }
-  } catch {}
+  } catch {
+    // 폴더를 훑지 못해도 아래에서 한 번 더 지워 보고, 실패는 호출한 쪽이 다룬다.
+  }
   fs.rmSync(dir, { recursive: true, force: true });
 }
 
@@ -70,7 +73,9 @@ function restoreMissingFiles(from, to) {
         fs.mkdirSync(path.dirname(dst), { recursive: true });
         fs.copyFileSync(src, dst);
       }
-    } catch {}
+    } catch {
+      // 옮기지 못한 파일은 건너뛰고 나머지를 계속 옮긴다.
+    }
   }
 }
 
@@ -94,7 +99,9 @@ function readJsonlTolerant(file) {
       if (tail > 0) {
         try {
           events.push(JSON.parse(trimmed.slice(tail)));
-        } catch {}
+        } catch {
+          // 뒤쪽도 온전하지 않으면 이 줄은 건너뛴다.
+        }
       }
       // 그 밖의 손상 라인은 건너뜁니다.
     }
@@ -120,7 +127,9 @@ function appendJsonlLine(file, text) {
     } finally {
       fs.closeSync(fd);
     }
-  } catch {}
+  } catch {
+    // 파일이 아직 없으면 앞에 줄바꿈 없이 새로 쓴다.
+  }
   fs.appendFileSync(file, `${prefix}${text}\n`, "utf8");
 }
 
@@ -234,7 +243,9 @@ class ChatStore {
     if (this.readOnly) return;
     try {
       writeJsonAtomic(this.configPath(), this.config);
-    } catch {}
+    } catch {
+      // 설정 저장에 실패해도 메모리의 값으로 계속하고 다음 저장 때 다시 쓴다.
+    }
   }
 
   getConfig() {
@@ -297,7 +308,9 @@ class ChatStore {
     if (this.readOnly) return;
     try {
       writeJsonAtomic(this.indexPath(), this.index);
-    } catch {}
+    } catch {
+      // 색인 저장에 실패해도 다음 저장 때 다시 쓴다(색인은 세션 폴더에서 다시 만들 수 있다).
+    }
   }
 
   listSessions() {
@@ -513,8 +526,8 @@ class ChatStore {
     } catch (error) {
       // 전부 아니면 전혀: 절반만 지워진 원본을 사본으로 되살리고 휴지통 사본은 치웁니다.
       restoreMissingFiles(target, source);
-      try { fs.rmSync(path.join(source, "trash.json"), { force: true }); } catch {}
-      try { rmTreeForce(target); } catch {}
+      try { fs.rmSync(path.join(source, "trash.json"), { force: true }); } catch { /* 휴지통 표시 파일이 남아도 원본은 이미 되살렸다. */ }
+      try { rmTreeForce(target); } catch { /* 지우다 만 휴지통 사본이 남아도 원본은 이미 되살렸다. */ }
       throw error;
     }
     this.index.sessions = this.index.sessions.filter((entry) => entry.id !== id);
@@ -589,7 +602,9 @@ class ChatStore {
       try {
         const stat = fs.statSync(path.join(this.attachmentsDir(id), name));
         if (stat.isFile()) total += stat.size;
-      } catch {}
+      } catch {
+        // 사이에 지워진 첨부는 크기에 넣지 않는다.
+      }
     }
     return total;
   }

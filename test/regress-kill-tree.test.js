@@ -41,7 +41,9 @@ async function waitForPid(pidFile) {
     try {
       const pid = Number(fs.readFileSync(pidFile, "utf8"));
       if (pid) return pid;
-    } catch {}
+    } catch {
+      // pid 파일이 아직 없으면 잠시 뒤 다시 본다.
+    }
     await sleep(50);
   }
   throw new Error("손자 프로세스가 시작되지 않았습니다.");
@@ -74,7 +76,9 @@ test("중지하면 .cmd 셈 뒤의 CLI 손자까지 끝나고 실행도 곧 끝�
     if (grandchild && alive(grandchild)) process.kill(grandchild);
     try {
       fs.rmSync(dir, { recursive: true, force: true });
-    } catch {}
+    } catch {
+      // 정리 실패는 시험 결과와 상관없다.
+    }
   }
 });
 
@@ -94,6 +98,8 @@ test("로그인 취소도 .cmd 셈 뒤의 CLI 손자까지 끝낸다", { skip: T
     if (grandchild && alive(grandchild)) process.kill(grandchild);
     try {
       fs.rmSync(dir, { recursive: true, force: true });
-    } catch {}
+    } catch {
+      // 정리 실패는 시험 결과와 상관없다.
+    }
   }
 });

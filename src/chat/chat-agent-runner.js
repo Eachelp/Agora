@@ -227,7 +227,9 @@ function killTree(child, platform = process.platform, { timeoutMs = TREE_KILL_TI
     const killSelf = () => {
       try {
         child.kill();
-      } catch {}
+      } catch {
+        // 이미 끝난 프로세스면 끌 것이 없다.
+      }
     };
     if (!child.pid) {
       killSelf();
@@ -258,7 +260,9 @@ function killTree(child, platform = process.platform, { timeoutMs = TREE_KILL_TI
       const guard = setTimeout(() => {
         try {
           killer.unref();
-        } catch {}
+        } catch {
+          // 놓아 주지 못해도 직계 프로세스는 바로 아래에서 끈다.
+        }
         finish();
       }, timeoutMs);
       killer.on("error", finish);
@@ -343,7 +347,9 @@ function runAgentProcess({
     if (outputFile) {
       try {
         fs.rmSync(outputFile, { force: true });
-      } catch {}
+      } catch {
+        // 임시 출력 파일을 못 지워도 실행 결과에는 영향이 없다.
+      }
     }
   };
 
@@ -394,7 +400,9 @@ function runAgentProcess({
       if (typeof onEvent === "function") {
         try {
           onEvent({ kind: "run-metrics", metrics: runMetrics });
-        } catch {}
+        } catch {
+          // 화면에 알리는 콜백의 오류가 실행을 멈추게 하지 않는다.
+        }
       }
       resolve({ ...baseResult, runMetrics });
     };
@@ -475,7 +483,9 @@ function runAgentProcess({
             reason: exploration.reason || null,
           },
         });
-      } catch {}
+      } catch {
+        // 화면에 알리는 콜백의 오류가 실행을 멈추게 하지 않는다.
+      }
     };
 
     if (Number.isFinite(silenceWarningMs) && silenceWarningMs > 0) {
@@ -507,7 +517,7 @@ function runAgentProcess({
         if (limit) {
           rateLimitInfo = limit;
           if (typeof onEvent === "function") {
-            try { onEvent({ kind: "status", label: "사용 한도 도달 — 실행을 멈춥니다" }); } catch {}
+            try { onEvent({ kind: "status", label: "사용 한도 도달 — 실행을 멈춥니다" }); } catch { /* 화면에 알리는 콜백의 오류가 실행을 멈추게 하지 않는다. */ }
           }
           killTree(child, platform);
           finish({
@@ -574,7 +584,9 @@ function runAgentProcess({
       if (typeof onEvent === "function") {
         try {
           onEvent(event);
-        } catch {}
+        } catch {
+          // 화면에 알리는 콜백의 오류가 실행을 멈추게 하지 않는다.
+        }
       }
       if (event.kind === "tool-started" || event.kind === "tool-finished") {
         notifyExplorationStatus();
@@ -617,7 +629,9 @@ function runAgentProcess({
       if (typeof onRawChunk === "function" && text) {
         try {
           onRawChunk(text);
-        } catch {}
+        } catch {
+          // 원본 로그를 못 남겨도 실행은 계속한다.
+        }
       }
 
       // 출력이 길다는 사실만으로 실행을 끝내지 않습니다. 보존량이 넘치면

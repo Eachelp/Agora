@@ -41,7 +41,7 @@ test("shutdown 뒤의 killTree는 돌아오기 전에 자식 트리를 모두 �
     capabilities: { defs: [], getRecord: () => null, discover: async () => [] },
   });
   const trees = await Promise.all([startTree(), startTree(), startTree()]);
-  t.after(() => { for (const { child, grand } of trees) { try { child.kill(); } catch {} try { process.kill(grand); } catch {} } });
+  t.after(() => { for (const { child, grand } of trees) { try { child.kill(); } catch { /* 이미 끝났으면 할 일이 없다. */ } try { process.kill(grand); } catch { /* 이미 끝났으면 할 일이 없다. */ } } });
   feature.shutdown();
   for (const { child } of trees) killTree(child);
   // 기다리지 않고 바로 본다: 비동기 taskkill이면 아직 살아 있다.

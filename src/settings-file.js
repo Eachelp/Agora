@@ -30,11 +30,11 @@ function writeSettingsFile(file, patch, { fs: fsApi = fs, warn = console.warn } 
   try {
     fsApi.writeFileSync(tmp, JSON.stringify(next, null, 2));
     // 본문이 정상일 때만 사본을 갱신한다. 깨진 파일이 정상 사본을 덮으면 안 된다.
-    if (good) try { fsApi.copyFileSync(file, `${file}.bak`); } catch {}
+    if (good) try { fsApi.copyFileSync(file, `${file}.bak`); } catch { /* 사본을 못 만들어도 설정 저장은 계속한다. */ }
     fsApi.renameSync(tmp, file);
   } catch (error) {
     warn("[agora] Failed to save settings.", error.message);
-    try { fsApi.unlinkSync(tmp); } catch {}
+    try { fsApi.unlinkSync(tmp); } catch { /* 임시 파일이 남아도 다음 저장 때 덮어쓴다. */ }
   }
 }
 

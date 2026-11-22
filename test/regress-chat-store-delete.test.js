@@ -57,7 +57,7 @@ function tempRoot() {
 }
 
 function cleanup(root) {
-  try { fs.rmSync(root, { recursive: true, force: true }); } catch {}
+  try { fs.rmSync(root, { recursive: true, force: true }); } catch { /* 정리 실패는 시험 결과와 상관없다. */ }
 }
 
 function hasReadOnlyFile(dir) {
@@ -65,7 +65,9 @@ function hasReadOnlyFile(dir) {
     try {
       const stat = fs.statSync(path.join(dir, rel));
       if (stat.isFile() && (stat.mode & 0o200) === 0) return true;
-    } catch {}
+    } catch {
+      // 사이에 지워진 항목은 건너뛴다.
+    }
   }
   return false;
 }
@@ -274,7 +276,7 @@ test("R3: 쓰기 불가 하위 폴더가 든 오래된 휴지통 항목도 정�
       new ChatStore({ root }).init();
       assert.equal(fs.existsSync(dir), false, "속성을 푼 뒤 다시 시도해 실제로 지워져야 한다");
     } finally {
-      try { for (const p of fs.readdirSync(root, { recursive: true })) { try { fs.chmodSync(path.join(root, p), 0o777); } catch {} } } catch {}
+      try { for (const p of fs.readdirSync(root, { recursive: true })) { try { fs.chmodSync(path.join(root, p), 0o777); } catch { /* 정리 실패는 시험 결과와 상관없다. */ } } } catch { /* 정리 실패는 시험 결과와 상관없다. */ }
       cleanup(root);
     }
   });

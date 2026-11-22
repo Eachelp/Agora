@@ -380,6 +380,7 @@ test("오케스트레이터 속성 시험: 300개 시드, 시드마다 걸음마
     await drain(world, `seed ${seed} 마무리`);
   }
   assert.ok(sawDelegation, "사건열이 위임을 실제로 만든다");
+  assert.ok(sawDirectWhileOrchestrating, "사건열이 오케스트레이션 도중의 보통 메시지·작업자 끝남도 실제로 만든다");
   assert.ok(ceilingHits > 0, `작은 안전선(round=2, exec=3)이 적어도 한 시드에서는 실제로 걸려야 한다(걸린 시드 ${ceilingHits}/300)`);
 });
 

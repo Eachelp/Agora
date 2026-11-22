@@ -131,7 +131,9 @@ function createRunLogWriter(store, sessionId, runId) {
           stream.end(() => pruneRunLogs(store, sessionId, closedPath));
           closingRunLogs.add(closed);
           closed.then(() => closingRunLogs.delete(closed));
-        } catch {}
+        } catch {
+          // 로그를 닫고 정리하다 실패해도 실행 결과에는 영향이 없다.
+        }
       } else if (closedPath) {
         pruneRunLogs(store, sessionId, closedPath);
       }
@@ -201,7 +203,9 @@ function maxRunSeq(store, sessionId, messages = []) {
   for (const message of messages) max = Math.max(max, seqOf(message?.runId));
   try {
     for (const name of fs.readdirSync(store.runLogsDir(sessionId))) max = Math.max(max, seqOf(name));
-  } catch {}
+  } catch {
+    // 로그 폴더가 아직 없으면 메시지에서 찾은 번호만 쓴다.
+  }
   return max;
 }
 
@@ -220,7 +224,9 @@ function pruneRunLogs(store, sessionId, keepPath = null) {
           let mtimeMs = 0;
           try {
             mtimeMs = fs.statSync(full).mtimeMs;
-          } catch {}
+          } catch {
+            // 사이에 지워진 파일은 가장 오래된 것으로 본다.
+          }
           return { full, mtimeMs };
         })
         .filter((entry) => entry.full !== keepPath)
@@ -232,10 +238,14 @@ function pruneRunLogs(store, sessionId, keepPath = null) {
       for (const entry of entries.slice(keepCount)) {
         try {
           fs.rmSync(entry.full, { force: true });
-        } catch {}
+        } catch {
+          // 못 지운 로그는 다음 정리 때 다시 지운다.
+        }
       }
     }
-  } catch {}
+  } catch {
+    // 로그 폴더가 없으면 정리할 것이 없다.
+  }
 }
 
 function publicMeta(meta) {
@@ -644,7 +654,6 @@ function createChatFeature(options) {
   // 되돌립니다(해제 전에 workspace 권한으로 실행 중이던 세션 보호).
   function syncProjectWorkspaceToSessions(projectId, workspace) {
     if (!ensureStore() || !projectId) return;
-    const project = ensureProjectStore()?.getProject(projectId);
     for (const entry of listSessionsForProject(projectId)) {
       const patch = { workspace };
       if (workspace == null) {
@@ -1128,7 +1137,9 @@ function roomMeta(meta) {
     setPendingDiscussionRecord(sessionId, null);
     try {
       room.appendSystem("토론 자동 기록을 만들지 못했습니다. 필요하면 토론의 '결론 종합하기'로 요약을 받아 메모리에 직접 남겨 주세요.");
-    } catch {}
+    } catch {
+      // 안내를 남기지 못해도 기록 실패 처리는 그대로 끝낸다.
+    }
     return { ok: false, error: "기록관이 요약을 만들지 못했습니다." };
   }
 
@@ -1823,7 +1834,9 @@ function roomMeta(meta) {
         // 순서를 바꾸면 삭제가 실패했을 때 기록만 사라질 수 있습니다.
         try {
           ensureMemoryStore()?.deleteProject(project.id);
-        } catch {}
+        } catch {
+          // 기억 파일을 못 지워도 프로젝트 삭제는 계속한다.
+        }
         const nextProjectId = deletingActive ? UNCATEGORIZED_PROJECT_ID : getActiveProjectId();
         setActiveProjectId(nextProjectId);
         let sessionId = getActiveSessionId(nextProjectId);
@@ -2600,7 +2613,9 @@ function roomMeta(meta) {
       // 답을 기다리던 질문은 '중단됨'으로 남기고(다시 켜도 같은 상태), 그다음 실행을 끊는다.
       try {
         room.interruptQuestions();
-      } catch {}
+      } catch {
+        // 앱을 끄는 중이라 한 방의 정리 실패가 다른 방의 정리를 막지 않게 한다.
+      }
       try {
         // 오케스트레이션이 떠 있으면 앱 종료로 조용히 사라지지 않게 한 줄 남긴다(저장되어 다시 열어도
         // 보인다). stopAllSilently가 바로 뒤에서 this.orchestration을 null로 되돌린다.
@@ -2618,7 +2633,9 @@ function roomMeta(meta) {
           if (meta && meta.status === "running") store.setSessionStatus(sessionId, "idle");
         }
         room.stopAllSilently();
-      } catch {}
+      } catch {
+        // 앱을 끄는 중이라 한 방의 정리 실패가 다른 방의 정리를 막지 않게 한다.
+      }
     }
     // 중계소는 질문 연결이 모두 정리된 뒤 멈춘다. 멈추는 중 오류는 종료를 막지 않는다.
     if (questionBroker) questionBroker.stop().catch((error) => console.warn("[agora] 질문 중계소 종료 실패:", error?.message || error));

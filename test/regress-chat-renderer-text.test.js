@@ -4,8 +4,6 @@
 // F20 파일 칩, F23 링크 가운데 클릭. chat.js의 실제 함수를 격리된 컨텍스트에서 돌린다.
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const path = require("node:path");
 const vm = require("node:vm");
 const chatMarkdown = require("../src/chat-markdown");
 const { UiNode, makeUiDocument } = require("./regress-ui-dom.cjs");

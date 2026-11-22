@@ -48,7 +48,7 @@ function probeCodexModelCatalog(commandPath, needsShell, timeoutMs = 8000, deps 
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      try { child?.kill(); } catch {}
+      try { child?.kill(); } catch { /* 이미 끝난 프로세스면 끌 것이 없다. */ }
       resolve(value);
     };
     const timer = setTimeout(() => finish(null), timeoutMs);
@@ -140,7 +140,7 @@ function probeAgyModelCatalog(commandPath, needsShell, timeoutMs = MODEL_PROBE_T
       settled = true;
       clearTimeout(hardTimer);
       if (quietTimer) clearTimeout(quietTimer);
-      try { child?.kill(); } catch {}
+      try { child?.kill(); } catch { /* 이미 끝난 프로세스면 끌 것이 없다. */ }
       const models = parseModelListing(output);
       resolve(models.length > 0 ? ["default", ...models] : null);
     };
@@ -754,7 +754,9 @@ function createCapabilityService(options = {}) {
         }
         const provider = typeof parsed.apiProvider === "string" ? parsed.apiProvider.trim() : "";
         if (/^[A-Za-z0-9._-]{1,40}$/.test(provider)) authApiProvider = provider;
-      } catch {}
+      } catch {
+        // JSON이 아니면(예전 CLI) 로그인 여부는 종료 코드로만 보고 API 공급자는 비운다.
+      }
     }
     return {
       authStatus: "authenticated",
@@ -1005,7 +1007,9 @@ function createCapabilityService(options = {}) {
     if (Object.keys(patches).length > 0) {
       try {
         cache.set(pruneCache({ ...(cache.get() || {}), ...patches }));
-      } catch {}
+      } catch {
+        // 캐시를 저장하지 못해도 이번 결과는 그대로 쓰고 다음 탐지 때 다시 저장한다.
+      }
     }
   }
 
@@ -1023,7 +1027,9 @@ function createCapabilityService(options = {}) {
       // 탐지만 기다리므로 여기서 기다려도 서로 맞물리지 않는다.
       try {
         await refreshing;
-      } catch {}
+      } catch {
+        // 배경 갱신이 실패해도 바로 아래에서 새로 탐지한다.
+      }
       return discover({ force, recheck });
     }
     // 강제 새로고침이라도 이미 도는 탐지와 겹치게 두지 않는다. 겹치면 두 탐지가
@@ -1035,12 +1041,16 @@ function createCapabilityService(options = {}) {
       if (previous) {
         try {
           await previous;
-        } catch {}
+        } catch {
+          // 앞선 탐지가 실패해도 이번 탐지는 따로 돈다.
+        }
       }
       let persistedCache = null;
       try {
         persistedCache = cache.get() || null;
-      } catch {}
+      } catch {
+        // 캐시를 읽지 못하면 캐시 없이 탐지한다.
+      }
       // Windows에서는 여러 CLI를 동시에 프로브하면 .cmd 실행이 간헐적으로
       // EPERM을 내는 환경이 있어 순차 탐지합니다. 시작 시 한 번뿐이라 체감
       // 지연보다 안정성이 중요합니다.

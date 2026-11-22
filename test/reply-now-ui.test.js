@@ -4,8 +4,6 @@
 // 실제 chat.js 구간을 격리된 컨텍스트에서 돌리고 DOM·IPC만 대체한다(question-ui.test.js와 같은 방식).
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const path = require("node:path");
 const vm = require("node:vm");
 const { FakeNode, makeDocument } = require("./question-fake-dom.cjs");
 const { chatRendererSource } = require("./source-helpers.cjs");

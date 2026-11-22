@@ -4,8 +4,6 @@
 // chat.js의 실제 함수를 격리된 컨텍스트에서 돌리고 DOM·IPC만 대체한다.
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const path = require("node:path");
 const vm = require("node:vm");
 const { UiNode, makeUiDocument } = require("./regress-ui-dom.cjs");
 const { chatRendererSource } = require("./source-helpers.cjs");
