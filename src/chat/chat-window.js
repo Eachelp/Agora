@@ -17,7 +17,8 @@ function createChatWindow({ BrowserWindow, onReady, onClosed }) {
       preload: path.join(__dirname, "..", "chat-preload.js"),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false,
+      // preload는 electron 모듈(contextBridge·ipcRenderer·webUtils)만 쓰므로 샌드박스에서 돈다.
+      sandbox: true,
     },
   });
 

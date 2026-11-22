@@ -2,6 +2,9 @@
 <html lang="ko">
   <head>
     <meta charset="UTF-8" />
+    <!-- 앱 폴더의 스크립트만 실행한다(인라인 스크립트·eval 금지). style-src의 'unsafe-inline'은 HTML의 style 속성 때문이고,
+         img-src의 data:는 첨부 미리보기, font-src는 KaTeX 글꼴이다. 바꾸면 test/window-security.test.js도 함께 본다. -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Ἀγορά 설정</title>
     <link rel="stylesheet" href="./settings.css" />

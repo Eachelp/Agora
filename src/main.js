@@ -612,7 +612,8 @@ function openSettingsWindow(section = "general") {
       preload: path.join(__dirname, "settings-preload.js"),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false,
+      // preload는 electron 모듈(contextBridge·ipcRenderer)만 쓰므로 샌드박스에서 돈다.
+      sandbox: true,
     },
   });
 
