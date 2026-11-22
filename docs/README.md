@@ -53,7 +53,7 @@
 | [개정 기록 2026-10-20 오케스트레이터 단계 실행](design/AGORA_REVISION_2026-10-20_ORCHESTRATOR_STAGES.md) | `STAGE`·`DONE` 제어 줄과 단계 실행, 자동 재촉, 지휘 모델·읽기 전용, 보고 보존, 실행별 토큰 기록, 불변식 18~24, 실제 환경 확인 목록(현재 기능, 앞 문서의 일부 절을 바꿈) |
 | [AnchorMind 기억 애드온 설계안](design/AGORA_PROPOSAL_2026-10-23_ANCHORMIND_ADDON.md) | AnchorMind 연결 방식, 기억 읽기·쓰기·보기, 켜고 끄기, 실패 처리, 알려진 제약(현재 기능) |
 | [AnchorMind 기억 애드온 실행 계획](design/AGORA_PLAN_2026-10-23_ANCHORMIND_ADDON.md) | 결정 현황, 단계별 할 일과 진행 표, 시험 계획, 임베딩 비교 근거, AnchorMind 운영 절차 |
-| [구조 개선 실행 계획](design/AGORA_PLAN_2026-11-22_STRUCTURE.md) | (완료, 10절 후속 작업 진행 중) 큰 파일 나누기·공급자 지식 모으기·실행 요약·창 샌드박스의 단계별 할 일, 진행 표와 결과, 작업 중 알게 된 것과 남긴 일 |
+| [구조 개선 실행 계획](design/AGORA_PLAN_2026-11-22_STRUCTURE.md) | (완료, 10절 후속 작업까지) 큰 파일 나누기·공급자 지식 모으기·실행 요약·창 샌드박스의 단계별 할 일, 진행 표와 결과, 작업 중 알게 된 것과 남긴 일 |
 | [남은 버그 수정 A](design/AGORA_REVISION_2026-10-11_REMAINING_BUGS_A.md) | (작업 기록) 8a 단계 — 계정·로그인·프록시·설정·저장·첨부 묶음별 수정 내역 |
 | [남은 버그 정리 B](design/AGORA_REVISION_2026-10-11_REMAINING_BUGS_B.md) | (작업 기록) 8b 단계 — 채팅 화면·IPC·저장소·토론 프롬프트·실행기 묶음별 수정 내역 |
 | [D-0 결정 기록](design/AGORA_STAGE_D0_WORKSPACE_LEASE_DECISIONS.md) | (제거됨·역사 기록) 워크스페이스 변경 소유권의 결정·검수 이력. 2026-10-11 stage 4에서 lease 제거 — 개정 기록 §4a |

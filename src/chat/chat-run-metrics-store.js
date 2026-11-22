@@ -115,7 +115,8 @@ function runSummaryLine({ metrics, agentId = null, resolvedModel = null, orchest
     schemaVersion: RUN_SUMMARY_SCHEMA_VERSION,
     runId: metrics.invocationId,
     // 승인 뒤 다시 실행한 실행이면 승인을 요청한 앞 실행의 runId. 한 차례가 남긴 두 줄을 잇는다(아니면 null).
-    retryOf: typeof retryOf === "string" && retryOf ? retryOf.slice(0, 120) : null,
+    // runId(invocationId)와 같은 길이에서 자른다. 이 칸이 생기기 전에 쌓인 줄에는 칸이 없으니 읽는 쪽은 없으면 null로 본다.
+    retryOf: typeof retryOf === "string" && retryOf ? retryOf.slice(0, 128) : null,
     agentId: agentId ? String(agentId).slice(0, 80) : null,
     model: metrics.model,
     effort: metrics.effort,

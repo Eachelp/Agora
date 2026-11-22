@@ -7,7 +7,7 @@ const os = require("node:os");
 const path = require("node:path");
 
 const { persistInvocationMetrics } = require("../src/chat/chat-ipc");
-const { MAX_RUN_METRIC_FILES } = require("../src/chat/chat-run-metrics-store");
+const { MAX_RUN_METRIC_FILES, runSummaryLine } = require("../src/chat/chat-run-metrics-store");
 const { ChatStore } = require("../src/chat/chat-store");
 const { createRunAgent } = require("../src/chat/ipc/run-agent");
 
@@ -197,6 +197,13 @@ test("metrics 저장 실패는 실행 결과를 던지지 않고 false로만 보
 });
 
 // 실제 연결: 방이 실행 요청에 실은 orchestration이 run-agent를 지나 실제 ChatStore의 runs.jsonl(방 폴더)까지 간다.
+test("실행 요약의 retryOf는 문자열 runId만 남기고 runId와 같은 128자에서 자른다", () => {
+  const retryOfIn = (retryOf) => runSummaryLine({ metrics: { invocationId: "r-2" }, retryOf }).retryOf;
+  assert.equal(retryOfIn("r-1"), "r-1");
+  for (const value of [null, undefined, "", 42, {}, ["r-1"]]) assert.equal(retryOfIn(value), null, String(value));
+  assert.equal(retryOfIn("x".repeat(200)), "x".repeat(128));
+});
+
 // 위의 시험들은 가짜 저장소를 쓰므로, 저장소 경로나 run-agent의 전달이 끊겨도 통과할 수 있다.
 test("run-agent는 방이 실은 오케스트레이션 값과 승인 재시도 연결을 실제 저장소의 runs.jsonl까지 넘긴다", async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "agora-run-summary-"));
