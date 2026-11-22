@@ -14,6 +14,20 @@ function makeRoot() {
   return fs.realpathSync(dir);
 }
 
+// 옛 Planner 카드(origin "planner")는 읽을 때 그대로 두어야 프롬프트의 진행 중 작업에서 뺄 수 있다(ipc/workflow-context.js).
+// 모르는 출처는 manual로 둔다.
+test("작업의 출처는 manual·planner·recorder만 그대로 두고 모르는 값은 manual로 둔다", () => {
+  const root = makeRoot();
+  try {
+    const store = new WorkflowStore({ root }).init();
+    const originOf = (origin) => store.createTask({ projectId: "project-a", title: "출처 " + String(origin), origin }).origin;
+    for (const origin of ["manual", "planner", "recorder"]) assert.equal(originOf(origin), origin);
+    for (const origin of [undefined, "", "planner ", "PLANNER", "other"]) assert.equal(originOf(origin), "manual", String(origin));
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("결정과 작업은 안정적인 id로 저장하고 다시 읽을 수 있다", () => {
   const root = makeRoot();
   let clock = 100;

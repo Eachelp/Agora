@@ -9,6 +9,7 @@ const claude = require("../src/providers/claude");
 const codex = require("../src/providers/codex");
 const agy = require("../src/providers/agy");
 const { PROVIDER_DEFS, cliCandidates, guiEvidencePaths } = require("../src/providers/provider-capabilities");
+const { jsFilesUnder, readSource } = require("./source-helpers.cjs");
 
 const MODULES = { claude, codex, agy };
 const WIN_HOME = "C:\\Users\\u";
@@ -60,14 +61,23 @@ test("GUI 설치 흔적은 AGY만 알고, 플랫폼마다 정해진 자리를 �
 });
 
 // 공급자 파일의 명령 인자 함수는 chat-argv.js의 검사(assertSafeArgv)를 거치지 않고도 부를 수 있다.
-// 함수 자체가 workspace-write에서만 위험 우회 플래그를 붙이는지 본다.
-test("공급자 명령 인자는 autoApprove여도 workspace-write가 아니면 위험 우회 플래그를 붙이지 않는다", () => {
+// 함수 자체가 workspace-write에서 autoApprove일 때만 위험 우회 플래그를 붙이는지 본다.
+test("공급자 명령 인자는 workspace-write에서 autoApprove일 때만 위험 우회 플래그를 붙인다", () => {
   const builders = { claude: claude.claudeArgv, codex: codex.codexArgv, agy: agy.agyArgv };
   for (const [id, build] of Object.entries(builders)) {
     for (const permissionMode of ["chat", "workspace-read", "workspace-write"]) {
-      const argv = build({ permissionMode, workspace: "D:\\work", autoApprove: true, imagePaths: [], attachmentsDir: null, hasPathDeliveries: false });
-      const flags = argv.filter((arg) => /dangerously/i.test(arg));
-      assert.equal(flags.length, permissionMode === "workspace-write" ? 1 : 0, id + " " + permissionMode + ": " + flags.join(" "));
+      for (const autoApprove of [false, true]) {
+        const argv = build({ permissionMode, workspace: "D:\\work", autoApprove, imagePaths: [], attachmentsDir: null, hasPathDeliveries: false });
+        const flags = argv.filter((arg) => /dangerously/i.test(arg));
+        const expected = permissionMode === "workspace-write" && autoApprove ? 1 : 0;
+        assert.equal(flags.length, expected, id + " " + permissionMode + " autoApprove=" + autoApprove + ": " + flags.join(" "));
+      }
     }
   }
+});
+
+// 탐지 서비스와 AGY 모델 조회가 같은 시간 제한을 쓰도록 한 곳(probe-limits.js)에서만 정한다(4-2 검수).
+test("탐지 시간 제한은 probe-limits.js 한 곳에서만 정한다", () => {
+  const declared = jsFilesUnder("src").filter((file) => /\b(?:const|let|var)\s+(?:MODEL_)?PROBE_TIMEOUT_MS\s*=\s*\d/.test(readSource(file)));
+  assert.deepEqual(declared, ["src/providers/probe-limits.js"]);
 });

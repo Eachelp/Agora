@@ -18,7 +18,7 @@ const { MAX_ORCHESTRATION_STAGES } = require("./orchestration");
 // 작업용 채팅에서는 캐릭터 이모티콘 이미지를 더 이상 렌더링하지 않습니다.
 // 다만 예전 습관이나 실수로 에이전트가 [[CODEPET_EMOTE:...]] 표기를 남기면
 // 화면에 제어 태그가 그대로 노출되지 않도록 텍스트에서만 조용히 제거합니다.
-// 새 응답에만 적용하고, 저장된 옛 기록을 읽는 길에서는 쓰지 않습니다.
+// 성공한 새 응답(readTurnReply)에만 적용합니다. 실패한 차례의 부분 출력과 저장된 옛 기록을 읽는 길에서는 쓰지 않습니다.
 const EMOTICON_TAG_PATTERN = /\[\[CODEPET_EMOTE:[^\]\r\n]+\]\]/g;
 
 function stripEmoticonTags(value) {
