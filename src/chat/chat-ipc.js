@@ -19,8 +19,6 @@ const { MemoryStore } = require("../agora/memory-store");
 const { parseRecorderOutput } = require("../agora/recorder-output");
 const {
   createCapabilityService,
-  claudeResolvedModelLabel,
-  claudeObservationContext,
   toPublicProviders,
   resolveEffortVariant,
 } = require("../providers/provider-capabilities");
@@ -36,7 +34,6 @@ const { DISCUSSION_PRESETS, maxCycleBudget } = require("../agora/discussion-prot
 const {
   buildAgentInvocation,
   PERMISSION_MODES,
-  INLINE_TEXT_LIMIT,
   minPermissionMode,
   QUESTION_TOOL_TIMEOUT_SEC,
 } = require("./chat-argv");
@@ -45,13 +42,14 @@ const { useSynchronousTreeKill } = require("./chat-agent-runner");
 const { ProcessHarnessAdapter } = require("../harness/process-harness-adapter");
 const { persistRunMetrics } = require("./chat-run-metrics-store");
 const {
-  importAttachment,
   readImagePreview,
-  readInlineText,
 } = require("./chat-attachments");
 const { createChatWindow } = require("./chat-window");
 const { createUserQuestionBroker } = require("./user-question-broker");
 const { createRoomQuestionTool, questionBrokerHooks } = require("./user-question-run");
+const { createClaudeModelRecords, hydrateClaudeResolvedModels } = require("./ipc/claude-models");
+const { createAttachmentHelpers, publicAttachment, attachmentContextLines } = require("./ipc/attachments");
+const { createWorkflowContext } = require("./ipc/workflow-context");
 
 // 채팅 기능 전체(저장소·세션·프로바이더 실행·IPC·창)를 묶는 조립 모듈.
 // main.js는 createChatFeature() 한 번과 openWindow()/shutdown()만 호출합니다.
@@ -264,50 +262,6 @@ function publicMeta(meta) {
   };
 }
 
-// renderer로 보내는 첨부 레코드: 원본 경로/저장 경로는 제외합니다.
-// fileName은 내용 해시라 경로 정보가 없지만, 뷰에서는 쓰지 않습니다.
-function publicAttachment(record) {
-  return {
-    id: record.id,
-    name: record.name,
-    mime: record.mime,
-    kind: record.kind,
-    size: record.size,
-  };
-}
-
-function attachmentContextLines({ attachments, deliveries, attachmentsDir }) {
-  const lines = [];
-  for (let index = 0; index < attachments.length; index += 1) {
-    const attachment = attachments[index];
-    const delivery = deliveries[index];
-    if (!delivery) continue;
-    if (delivery.method === "inline") {
-      const text = readInlineText({
-        attachmentsDir,
-        fileName: attachment.fileName,
-        limit: INLINE_TEXT_LIMIT,
-      });
-      if (text !== null) {
-        lines.push(`=== 첨부 파일: ${attachment.name} ===`);
-        lines.push(text);
-        lines.push("=== 첨부 끝 ===");
-      } else {
-        delivery.method = "unsupported";
-      }
-    } else if (delivery.method === "path") {
-      lines.push(
-        `첨부 파일 "${attachment.name}" 경로: ${path.join(attachmentsDir, attachment.fileName)} (읽기 도구로 열 수 있습니다)`
-      );
-    } else if (delivery.method === "native-image") {
-      lines.push(`(이미지 "${attachment.name}"가 함께 전달되었습니다.)`);
-    } else if (delivery.method === "unsupported") {
-      lines.push(`(첨부 "${attachment.name}"는 이 에이전트로 전달할 수 없었습니다.)`);
-    }
-  }
-  return lines;
-}
-
 function createChatFeature(options) {
   const { electron, onWindowReady } = options;
   const { ipcMain, dialog, BrowserWindow, shell } = electron;
@@ -362,91 +316,6 @@ function createChatFeature(options) {
   // 초기화가 겹치지 않게 막는다(마지막 writer가 이기는 상황 방지).
   const accountTransitions = new Map();
   let accountTransitionSeq = 0;
-
-  const CLAUDE_MODEL_ALIASES = Object.freeze(["fable", "opus", "sonnet", "haiku"]);
-
-  function normalizeClaudeResolvedModels(value) {
-    const result = {};
-    if (!value || typeof value !== "object" || Array.isArray(value)) return result;
-    for (const alias of CLAUDE_MODEL_ALIASES) {
-      const entry = value[alias];
-      const resolvedModel = typeof entry === "string" ? entry : entry?.model;
-      if (claudeResolvedModelLabel(alias, resolvedModel)) {
-        result[alias] = {
-          model: resolvedModel,
-          observedAt: Number.isFinite(entry?.observedAt) ? entry.observedAt : 0,
-          // 확인할 때의 CLI 버전·API 공급자. 이 둘이 없는 예전 기록도 그대로 읽는다.
-          ...claudeObservationContext(entry && typeof entry === "object" ? entry : {}),
-        };
-      }
-    }
-    return result;
-  }
-
-  // v1.1 계열부터 Claude 응답에는 실제 resolved model이 저장됩니다. 기존 사용자도
-  // 업데이트 직후 버전 표기를 바로 볼 수 있도록 최근 대화에서 alias별 마지막 관측값을
-  // 한 번 복구해 config에 넣습니다. 이후에는 새 Claude 응답이 올 때 증분 갱신합니다.
-  function hydrateClaudeResolvedModels(chatStore) {
-    if (!chatStore) return {};
-    const config = chatStore.getConfig() || {};
-    const current = normalizeClaudeResolvedModels(config.claudeResolvedModels);
-    // 기존 transcript 전체 스캔은 업데이트 뒤 딱 한 번만 합니다. 사용하지 않은 alias가
-    // 영원히 비어 있다고 매 시작마다 모든 대화를 다시 읽으면 시작 시간이 계속 늘어납니다.
-    if (config.claudeResolvedModelsHydrated !== 1) {
-      const missing = new Set(CLAUDE_MODEL_ALIASES.filter((alias) => !current[alias]));
-      for (const session of chatStore.listSessions()) {
-        const messages = chatStore.readMessages(session.id);
-        for (let i = messages.length - 1; i >= 0 && missing.size > 0; i -= 1) {
-          const message = messages[i];
-          if (message?.authorType !== "agent" || message?.author !== "claude") continue;
-          const alias = String(message.agentMeta?.model || "").trim().toLowerCase();
-          const resolvedModel = String(message.agentMeta?.resolvedModel || "").trim();
-          if (!missing.has(alias) || !claudeResolvedModelLabel(alias, resolvedModel)) continue;
-          current[alias] = { model: resolvedModel, observedAt: Number(message.ts) || 0 };
-          missing.delete(alias);
-        }
-        if (missing.size === 0) break;
-      }
-      if (!chatStore.readOnly) {
-        chatStore.patchConfig({
-          claudeResolvedModels: current,
-          claudeResolvedModelsHydrated: 1,
-        });
-      }
-    }
-    return current;
-  }
-
-  function rememberClaudeResolvedModel(message) {
-    if (!store || message?.authorType !== "agent" || message?.author !== "claude") return false;
-    const alias = String(message.agentMeta?.model || "").trim().toLowerCase();
-    const resolvedModel = String(message.agentMeta?.resolvedModel || "").trim();
-    if (!claudeResolvedModelLabel(alias, resolvedModel)) return false;
-    // 별칭이 가리키는 모델은 CLI 버전·API 공급자에 따라 바뀐다. 표시할 때 이 확인값을
-    // 아직 믿어도 되는지 따질 수 있게 확인한 때의 맥락을 함께 남긴다. 모델이 같아도
-    // 맥락이 바뀌었으면 다시 저장해야 새 CLI에서도 확인값으로 인정된다.
-    const record = ensureCapabilityService()?.getRecord?.("claude");
-    const context = claudeObservationContext({
-      cliVersion: record?.version,
-      apiProvider: record?.authApiProvider,
-    });
-    const current = normalizeClaudeResolvedModels(store.getConfig()?.claudeResolvedModels);
-    const previous = current[alias];
-    if (
-      previous?.model === resolvedModel
-      && previous.cliVersion === context.cliVersion
-      && previous.apiProvider === context.apiProvider
-    ) return false;
-    current[alias] = { model: resolvedModel, observedAt: Number(message.ts) || Date.now(), ...context };
-    if (!store.readOnly) store.patchConfig({ claudeResolvedModels: current });
-    return true;
-  }
-
-  // 실행에서 확인해 저장해 둔 { 별칭: { model, cliVersion?, apiProvider? } }. 표시명에
-  // 어떻게 반영할지는 provider-capabilities의 toPublicProvider가 정한다.
-  function claudeObservations() {
-    return normalizeClaudeResolvedModels(store?.getConfig()?.claudeResolvedModels);
-  }
 
   function ensureStore() {
     if (store || storeError) return store;
@@ -765,93 +634,6 @@ function createChatFeature(options) {
     };
   }
 
-  function pendingFor(sessionId) {
-    if (!pendingAttachments.has(sessionId)) {
-      // 이 프로세스에서 이 대화의 보류 목록이 처음 만들어지는 순간입니다. 목록은 메모리에만 있어
-      // 이전 실행이 보내지 않고 끝났다면 그때의 사본이 고아 파일로 남아 있으므로 지워 한도를 돌려줍니다.
-      sweepOrphanAttachments(sessionId);
-      pendingAttachments.set(sessionId, new Map());
-    }
-    return pendingAttachments.get(sessionId);
-  }
-
-  // transcript를 엄격하게 읽어 메시지 배열로 돌려줍니다. 저장소의 관대한 읽기(store.readMessages)는
-  // 못 읽거나 깨진 줄을 조용히 건너뛰어 그 줄이 가리키던 첨부까지 '쓰지 않는 사본'으로 보이게 합니다 —
-  // 여기서는 깨진 줄이 하나라도 있으면 그대로 던져, 부르는 쪽이 "모른다"를 "지운다"로 바꾸지 않게 합니다.
-  function readTranscriptMessagesStrict(sessionId) {
-    let raw = "";
-    try {
-      raw = fs.readFileSync(store.transcriptPath(sessionId), "utf8");
-    } catch (error) {
-      if (error?.code !== "ENOENT") throw error;
-    }
-    const messages = [];
-    for (const line of raw.split(/\r?\n/)) {
-      if (!line.trim()) continue;
-      const event = JSON.parse(line);
-      if (event?.kind === "message" && event.message) messages.push(event.message);
-    }
-    return messages;
-  }
-
-  // 보낸 메시지가 쓰지 않는 사본(보내지 않은 보류 첨부, 복사 도중 끊긴 .tmp)만 지웁니다.
-  // 대화 기록을 읽지 못하면 보낸 첨부를 지울 수 있으니 아무것도 지우지 않습니다.
-  function sweepOrphanAttachments(sessionId) {
-    if (!ensureStore() || store.readOnly) return;
-    try {
-      const dir = store.attachmentsDir(sessionId);
-      if (!fs.existsSync(dir)) return;
-      const room = rooms.get(sessionId);
-      const used = new Set();
-      const messages = [...(room ? room.messages : []), ...readTranscriptMessagesStrict(sessionId)];
-      for (const message of messages) {
-        for (const attachment of message.attachments || []) used.add(attachment.fileName);
-      }
-      for (const name of fs.readdirSync(dir)) {
-        if (used.has(name)) continue;
-        try {
-          fs.unlinkSync(path.join(dir, name));
-        } catch (error) {
-          console.error("[Agora] 보내지 않은 첨부 사본을 지우지 못했습니다:", name, error && (error.message || error));
-        }
-      }
-    } catch (error) {
-      console.error("[Agora] 보내지 않은 첨부 사본을 정리하지 못했습니다:", error && (error.message || error));
-    }
-  }
-
-  // 세션 대화에 이미 저장된 첨부에서 id로 내부 레코드를 찾습니다(미리보기용).
-  function findAttachmentRecord(sessionId, attachmentId) {
-    const pending = pendingFor(sessionId).get(attachmentId);
-    if (pending) return pending;
-    const room = rooms.get(sessionId);
-    const messages = room ? room.messages : ensureStore() ? store.readMessages(sessionId) : [];
-    for (const message of messages) {
-      for (const attachment of message.attachments || []) {
-        if (attachment.id === attachmentId) return attachment;
-      }
-    }
-    return null;
-  }
-
-  // 이미 보낸 메시지(대기 중인 턴 포함)가 같은 사본 파일을 쓰는지 확인합니다.
-  // 사본 이름이 내용 해시라 같은 파일을 다시 붙이면 보낸 첨부와 같은 파일을 가리킵니다.
-  function isAttachmentCopyInUse(sessionId, fileName) {
-    const usesFile = (list) => list.some((message) =>
-      (message.attachments || []).some((attachment) => attachment.fileName === fileName));
-    const room = rooms.get(sessionId);
-    if (room && usesFile(room.messages)) return true;
-    if (!ensureStore()) return false;
-    try {
-      // room.messages는 세션을 열 때 store.readMessages(관대한 읽기)로 채워져 깨진 줄의 첨부를
-      // 놓칠 수 있습니다 — transcript를 직접 엄격히 다시 봅니다.
-      return usesFile(readTranscriptMessagesStrict(sessionId));
-    } catch {
-      // 못 읽거나 깨진 줄이 있으면 '쓰는 중'으로 보고 지우지 않습니다(fail-safe).
-      return true;
-    }
-  }
-
   function makeRunAgent(sessionId) {
     return ({
       agent,
@@ -1026,58 +808,24 @@ function createChatFeature(options) {
     return projects?.getProject(projectIdForMeta(meta)) || null;
   }
 
-const TASK_STATUS_LABELS = Object.freeze({
-  todo: "할 일",
-  in_progress: "진행 중",
-  review: "검토 중",
-  blocked: "막힘",
-});
+  function canonicalWorkspaceForMeta(meta) {
+    const project = projectForSession(meta);
+    return project?.workspace || null;
+  }
 
-function canonicalWorkspaceForMeta(meta) {
-  const project = projectForSession(meta);
-  return project?.workspace || null;
-}
-
-function roomMeta(meta) {
-  const project = projectForSession(meta);
-  const memory = ensureMemoryStore();
-  return {
-    permissionMode: meta?.permissionMode || "chat",
-    workspace: canonicalWorkspaceForMeta(meta),
-    projectContext: project?.context || "",
-    memoryContext: memory && project ? memory.readForPrompt(project.id) : "",
-    rulesContext: memory && project ? memory.readRules(project.id) : "",
+  function roomMeta(meta) {
+    const project = projectForSession(meta);
+    const memory = ensureMemoryStore();
+    return {
+      permissionMode: meta?.permissionMode || "chat",
+      workspace: canonicalWorkspaceForMeta(meta),
+      projectContext: project?.context || "",
+      memoryContext: memory && project ? memory.readForPrompt(project.id) : "",
+      rulesContext: memory && project ? memory.readRules(project.id) : "",
       workflowContext: project ? buildWorkflowContext(project.id) : "",
       orchestrator: meta?.orchestrator || { enabled: false, leadId: null },
       keepCalling: Boolean(meta?.keepCalling),
     };
-  }
-
-  function buildWorkflowContext(projectId) {
-    const workflow = ensureWorkflowStore();
-    if (!workflow || !projectId) return "";
-    const decisions = workflow.listDecisions(projectId).filter((d) => d.status === "confirmed");
-    const tasks = workflow
-      .listTasks(projectId)
-      // 옛 Planner 카드(origin "planner")는 진행 중에 머문 채 매 프롬프트에 새지 않게 뺀다. 데이터는 그대로 둔다.
-      .filter((t) => t.origin !== "planner" && ["todo", "in_progress", "review", "blocked"].includes(t.status));
-    if (decisions.length === 0 && tasks.length === 0) return "";
-    const lines = [];
-    if (decisions.length > 0) {
-      lines.push("[확정된 결정]");
-      for (const d of decisions) {
-        const summary = d.content.length > 200 ? `${d.content.slice(0, 200)}...` : d.content;
-        lines.push(`- ${d.title || "(제목 없음)"}: ${summary}`);
-      }
-    }
-    if (tasks.length > 0) {
-      if (lines.length > 0) lines.push("");
-      lines.push("[진행 중 작업]");
-      for (const t of tasks) {
-        lines.push(`- ${t.title} (${TASK_STATUS_LABELS[t.status] || t.status})`);
-      }
-    }
-    return lines.join("\n");
   }
 
   // 아직 끝나지 않은 토론 기록의 표식. 기록 턴이 앱 종료로 끊기면 표식이 남아, 그 대화를 다음에 열 때 한 번 더 만든다.
@@ -2548,36 +2296,6 @@ function roomMeta(meta) {
     });
   }
 
-  function importPaths(sessionId, filePaths) {
-    const pending = pendingFor(sessionId);
-    const attachments = [];
-    const errors = [];
-    let sessionBytes = store.sessionAttachmentsSize(sessionId);
-    const sourceCount = filePaths.length;
-    for (const filePath of filePaths.slice(0, 10)) {
-      const result = importAttachment({
-        sourcePath: filePath,
-        attachmentsDir: store.attachmentsDir(sessionId),
-        currentSessionBytes: sessionBytes,
-      });
-      if (result.ok) {
-        sessionBytes += result.attachment.size;
-        pending.set(result.attachment.id, result.attachment);
-        attachments.push(publicAttachment(result.attachment));
-      } else {
-        errors.push({ name: path.basename(String(filePath)), error: result.error });
-      }
-    }
-    if (sourceCount > 10) {
-      errors.push({ name: "첨부 제한", error: `한 번에 최대 10개까지 첨부할 수 있습니다. (${sourceCount - 10}개 제외)` });
-    }
-    return {
-      attachments,
-      errors,
-      pendingAttachments: [...pending.values()].map(publicAttachment),
-    };
-  }
-
   function openWindow() {
     if (chatWindow && !chatWindow.isDestroyed()) {
       chatWindow.show();
@@ -2674,6 +2392,22 @@ function roomMeta(meta) {
   function providerVersion(id) {
     return capabilityService?.getRecord?.(id)?.version || null;
   }
+
+  // src/chat/ipc/로 나눈 모듈을 조립한다. 모듈은 함께 쓰는 상태와 함수를 ctx 하나로 받는다.
+  // let 상태는 접근자로 넘겨 늘 지금 값을 읽게 하고, 모듈이 내놓은 함수도 ctx에 더해 모듈끼리 부를 수 있게 한다.
+  const ctx = {
+    get store() {
+      return store;
+    },
+    rooms,
+    pendingAttachments,
+    ensureStore,
+    ensureWorkflowStore,
+    ensureCapabilityService,
+  };
+  const { rememberClaudeResolvedModel, claudeObservations } = Object.assign(ctx, createClaudeModelRecords(ctx));
+  const { pendingFor, findAttachmentRecord, isAttachmentCopyInUse, importPaths } = Object.assign(ctx, createAttachmentHelpers(ctx));
+  const { buildWorkflowContext } = Object.assign(ctx, createWorkflowContext(ctx));
 
   return {
     registerIpcHandlers,
