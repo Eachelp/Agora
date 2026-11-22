@@ -119,7 +119,8 @@
 | 2-5 | 완료(2026-11-22) | 토론 메서드 4개(`startDiscussion` 257줄 포함)와 토론 길이 범위(`DISCUSSION_TURN_BUDGET_MIN`·`MAX`·`clampDiscussionTurnBudget`)를 `room/discussion.js`(351줄, `DiscussionMethods`)로 옮김. `chat-room.js`는 이 셋을 불러와 지금처럼 다시 내보냄. 파일 머리 설명 주석이 붙어 있는 `DEFAULT_DISCUSSION_RUN_BUDGET`는 남김. 글자까지 같음. `chat-room.js` 1,475→1,144줄 |
 | 2-6 | 완료(2026-11-22) | 1/2: `runResponseTurn`과 이것만 쓰던 도우미를 `room/response-turn.js`로 글자 그대로 옮김. 2/2: 그 파일 안에서 `runResponseTurn`(434→123줄)을 단계 함수로 나눔. `await`는 모두 `runResponseTurn`에 남기고 단계 함수는 동기라 실행 순서가 같음: 실행 설정 `prepareTurnSettings`, 프롬프트 조립 `turnPromptBuilder`, 실행 시작 `startTurnRun`, 실행 요청 `turnRunRequest`, 승인 불가 사유 `unapprovableResult`, 실패 기록 `recordFailedTurn`, 답 읽기·기록 `readTurnReply`·`recordTurnReply`. 줄 비교로 바뀐 줄이 연결 줄뿐임을 확인. 미세한 차이 하나: 실행 이벤트 함수가 바깥 `let runId` 대신 자기 시도의 `runId`를 씀(승인 재시도는 앞 실행이 끝난 뒤 시작하므로 실제로는 같음). **2단계 완료 기준 충족:** `chat-room.js` 2,853→625줄, `runResponseTurn` 123줄, 오케스트레이터 속성 시험 통과 |
 | 3-0 | 완료(2026-11-22) | `eslint.config.js`가 채팅 화면 묶음(`chat.js`와 `src/renderer/chat/`)의 최상위 이름을 읽어 서로에게 전역으로 알려 주고, 묶음 파일의 `no-unused-vars`는 `vars: "local"`로 봄. 파서는 ESLint 위치에서 찾은 `espree`. 임시 파일 두 개로 다른 파일의 상태·함수 공유는 통과하고 오타 이름은 `no-undef`로 잡히는 것을 확인 |
-| 3-1 ~ 3-7 | 시작 전 | |
+| 3-2 | 완료(2026-11-22) | 사용량 함수 8개(`loadUsage`·`renderUsageStrip`·`openUsagePopover` 등)를 `src/renderer/chat/usage.js`(240줄)로 옮기고 `chat.html`이 `chat.js` 바로 앞에서 싣게 함. 옮긴 함수는 글자까지 같고 `chat.js`에 남은 함수 아닌 문장 215개는 순서까지 같음. 오프스크린 캡처 8장(대화·작업 기록·오케스트레이터·사용량·프로젝트 설정·참가자·토론·환경 진단)이 기준 화면과 바이트까지 같음. `chat.js` 5,271→5,035줄 |
+| 3-1, 3-3 ~ 3-7 | 시작 전 | |
 | 4-1 ~ 4-3 | 시작 전 | |
 | 5-1 ~ 5-3 | 시작 전 | |
 
@@ -137,3 +138,4 @@
 - 1단계 독립 검수(2026-11-22): 막힐 문제는 없었고 높음·중간 0건, 낮음 5건이었습니다. 반영한 것: 옛 위치를 가리키던 주석 6곳을 새 파일로 고침, 이 표의 줄 수 4곳을 최종 값으로 고침, `ctx` 이름 확인 시험(`test/chat-ipc-ctx.test.js`) 추가. 이 시험은 모듈이 쓰는 `ctx.이름`이 모두 조립 구역이나 팩토리에서 주어지는지, 팩토리가 만들어지는 동안 `ctx`를 읽지 않는지 확인합니다(`ctx.오타`는 lint가 잡지 못합니다).
 - 새 모듈(`src/chat/ipc/`, `src/chat/room/`)은 모두 `"use strict"`를 씁니다. 옛 `chat-ipc.js`와 `chat-room.js` 최상위에는 없었습니다(`ChatRoom` 클래스 본문은 원래 strict). 옮긴 코드에 strict에서 달라지는 문법(블록 안 함수 선언, 선언 없는 변수 쓰기, 고정된 객체에 쓰기)이 없음을 검수에서 확인했습니다.
 - 다음에 손볼 만한 모듈 경계(검수 의견, 동작과 무관): `ipc/sessions.js`에 작업 기록 묶음(`workflowForProject`)과 폴더 고르기 대화 상자(`chooseWorkspace`)가 섞여 있고, `ipc/rooms.js`에 토론 기록 차례(`recordDiscussion`)가 있으며, `ipc/run-logs.js`가 바뀌는 집합(`closingRunLogs`)을 내보내 `channels-projects.js`가 읽습니다.
+- 3단계 화면 비교(2026-11-22): 실제 메인 프로세스 코드(`createChatFeature`)와 `chat.html`을 오프스크린 창에 싣고 고정 데이터와 가짜 공급자로 화면 8장을 캡처하는 임시 하네스(커밋하지 않음)로 전후를 바이트 단위로 비교합니다. 사용자 데이터 폴더와 실행 중인 Agora는 쓰지 않습니다(임시 `AGORA_HOME`·`userData`). 같은 코드로 두 번 찍으면 같지만, 드물게 둥근 모서리의 안티에일리어싱 픽셀 수십 개가 한 단계씩 다르게 찍히는 경우가 있어, 차이가 나면 다시 찍어 재현되는지 확인합니다.
