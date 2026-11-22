@@ -151,6 +151,7 @@ test("F188: 읽기 전용 저장소에는 첨부 파일을 복사하지 않는�
   for (const [channel, input] of [
     ["chat:attachments:add", { sessionId }],
     ["chat:attachments:add-dropped", { sessionId, paths: [txt] }],
+    ["chat:attachments:add-pasted", { sessionId, images: [{ type: "image/png", data: Uint8Array.from([0x89, 0x50, 0x4e, 0x47]) }] }],
   ]) {
     const result = await app.invoke(channel, input);
     assert.equal(result.ok, false, channel);

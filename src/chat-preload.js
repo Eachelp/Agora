@@ -58,6 +58,7 @@ const INVOKE = Object.freeze({
   KEEP_CALLING_SET: "chat:keep-calling:set",
   ATTACH_ADD: "chat:attachments:add",
   ATTACH_ADD_DROPPED: "chat:attachments:add-dropped",
+  ATTACH_ADD_PASTED: "chat:attachments:add-pasted",
   ATTACH_REMOVE: "chat:attachments:remove",
   ATTACH_PREVIEW: "chat:attachments:preview",
 });
@@ -174,6 +175,9 @@ contextBridge.exposeInMainWorld("chatApi", {
   attachmentsAdd: (sessionId) => ipcRenderer.invoke(INVOKE.ATTACH_ADD, { sessionId }),
   attachmentsAddDropped: (sessionId, paths) =>
     ipcRenderer.invoke(INVOKE.ATTACH_ADD_DROPPED, { sessionId, paths }),
+  // 경로가 없는 붙여 넣은 그림: [{ name, type, data(Uint8Array) }]
+  attachmentsAddPasted: (sessionId, images) =>
+    ipcRenderer.invoke(INVOKE.ATTACH_ADD_PASTED, { sessionId, images }),
   attachmentsRemove: (sessionId, attachmentId) =>
     ipcRenderer.invoke(INVOKE.ATTACH_REMOVE, { sessionId, attachmentId }),
   attachmentsPreview: (sessionId, attachmentId) =>

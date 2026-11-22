@@ -157,3 +157,55 @@ test("F159: 평범한 UTF-8 첨부는 그대로 전달된다", async (t) => {
   const prompt = await promptWithAttachment(t, "plain.txt", Buffer.from("안녕하세요 hello\n", "utf8"));
   assert.match(prompt, /안녕하세요 hello/);
 });
+
+// 입력창 붙여넣기: 캡처처럼 경로가 없는 그림은 내용을 받아 임시 파일로 쓴 뒤 파일 첨부와 같은 검사·저장을 거친다.
+const pngBytes = (seed) => Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, seed, 1, 2, 3]);
+const pasteTemps = () => fs.readdirSync(os.tmpdir()).filter((name) => name.startsWith("agora-paste-"));
+
+test("붙여 넣은 캡처 그림은 '캡처-날짜.png' 이름의 그림 첨부가 되고 임시 파일은 남지 않는다", async (t) => {
+  const root = mkRoot(t);
+  const app = startApp(root);
+  t.after(() => app.quit());
+  const sessionId = (await app.invoke("chat:state")).activeSessionId;
+  const before = pasteTemps();
+  const result = await app.invoke("chat:attachments:add-pasted", {
+    sessionId,
+    images: [{ type: "image/png", data: pngBytes(1) }, { type: "image/png", data: pngBytes(2) }],
+  });
+  assert.deepEqual(result.errors, []);
+  assert.match(result.attachments[0].name, /^캡처-\d{8}-\d{6}\.png$/);
+  assert.match(result.attachments[1].name, /^캡처-\d{8}-\d{6}-2\.png$/);
+  assert.deepEqual(result.attachments.map((entry) => [entry.kind, entry.mime]), [["image", "image/png"], ["image", "image/png"]]);
+  assert.deepEqual(result.pendingAttachments.map((entry) => entry.id), result.attachments.map((entry) => entry.id));
+  const copy = path.join(root, "sessions", sessionId, "attachments", `${result.attachments[0].id}.png`);
+  assert.deepEqual([...fs.readFileSync(copy)], [...pngBytes(1)], "보낸 내용 그대로 방의 첨부 폴더에 사본이 생긴다");
+  assert.deepEqual(pasteTemps(), before, "임시 파일은 지운다");
+});
+
+test("붙여 넣은 것이 그림이 아니거나 비었거나 너무 크거나 실행 파일이면 첨부하지 않고 이유를 알린다", async (t) => {
+  const root = mkRoot(t);
+  const app = startApp(root);
+  t.after(() => app.quit());
+  const sessionId = (await app.invoke("chat:state")).activeSessionId;
+  const result = await app.invoke("chat:attachments:add-pasted", {
+    sessionId,
+    images: [
+      { type: "text/plain", data: Uint8Array.from([65]) },
+      { type: "image/png", data: new Uint8Array(0) },
+      { type: "image/png", data: "바이트가 아님" },
+      { type: "image/png", data: new Uint8Array(20 * 1024 * 1024 + 1) },
+      { type: "image/png", data: Uint8Array.from([0x4d, 0x5a, 0x90, 0x00]) },
+    ],
+  });
+  assert.equal(result.attachments.length, 0);
+  assert.deepEqual(result.errors.map((entry) => entry.error), [
+    "그림만 붙여 넣을 수 있습니다.",
+    "그림만 붙여 넣을 수 있습니다.",
+    "그림만 붙여 넣을 수 있습니다.",
+    "파일이 너무 큽니다. (최대 20MiB)",
+    "실행 파일 형식은 첨부할 수 없습니다.",
+  ]);
+  assert.deepEqual(result.pendingAttachments, []);
+  // 목록이 아니면 아무것도 하지 않는다.
+  assert.deepEqual((await app.invoke("chat:attachments:add-pasted", { sessionId, images: null })).attachments, []);
+});

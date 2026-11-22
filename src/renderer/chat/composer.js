@@ -9,6 +9,38 @@ function renderPendingAttachments() {
   }
 }
 
+// 입력창에 붙여 넣은 것 가운데 첨부로 받을 파일: 탐색기에서 복사한 파일(경로가 있음)과 캡처 같은 그림.
+// 글자가 함께 오면(엑셀·워드에서 복사하면 그림도 같이 실린다) 첨부하지 않고 글자 붙여넣기로 둔다.
+function pastedAttachmentFiles(clipboardData) {
+  const files = [...(clipboardData?.files || [])];
+  if (files.length === 0 || clipboardData.getData("text/plain")) return [];
+  return files.filter((file) => window.chatApi.pathForFile(file) || String(file.type || "").startsWith("image/"));
+}
+
+// 붙여 넣은 파일을 첨부한다. 경로가 있는 파일은 끌어다 놓기와 같은 길로, 경로가 없는 그림은 내용을 보내 파일로 저장한다.
+async function pasteAttachments(files) {
+  const sessionId = activeSessionId;
+  const paths = [];
+  const images = [];
+  for (const file of files) {
+    const filePath = window.chatApi.pathForFile(file);
+    if (filePath) paths.push(filePath);
+    else images.push({ name: file.name, type: file.type, data: new Uint8Array(await file.arrayBuffer()) });
+  }
+  const results = [];
+  if (paths.length > 0) results.push(await call(window.chatApi.attachmentsAddDropped(sessionId, paths)));
+  if (images.length > 0) results.push(await call(window.chatApi.attachmentsAddPasted(sessionId, images)));
+  if (sessionId !== activeSessionId) return;
+  for (const result of results) {
+    if (!result) continue;
+    pendingAttachments = result.pendingAttachments || pendingAttachments;
+    for (const failure of result.errors || []) {
+      flashNotice(`${failure.name}: ${failure.error}`);
+    }
+  }
+  renderPendingAttachments();
+}
+
 // 참가자를 부를 수 없는 이유. "사용 불가"만 적으면 무엇을 고쳐야 하는지 알 수 없다.
 function agentUnavailableReason(agent) {
   if (!agent) return "담당자를 찾을 수 없음";

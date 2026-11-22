@@ -5,9 +5,26 @@
 // ctx는 createChatFeature(chat-ipc.js)가 넘기는 공용 상태와 함수다. let 상태는 접근자라 늘 지금 값을 읽는다.
 
 const fs = require("node:fs");
+const os = require("node:os");
 const path = require("node:path");
 const { INLINE_TEXT_LIMIT } = require("../chat-argv");
 const { readInlineText, importAttachment } = require("../chat-attachments");
+
+// 입력창에 붙여 넣은 그림(클립보드의 캡처처럼 파일 경로가 없는 그림)의 형식과 저장할 확장자.
+const PASTED_IMAGE_EXTENSIONS = Object.freeze({
+  "image/png": "png",
+  "image/jpeg": "jpg",
+  "image/gif": "gif",
+  "image/webp": "webp",
+  "image/bmp": "bmp",
+});
+
+// 붙여 넣은 그림의 이름: 캡처-20261122-153012.png(한 번에 여럿이면 -2, -3 …을 붙인다).
+function pastedImageName(date, index, extension) {
+  const pad = (value) => String(value).padStart(2, "0");
+  const stamp = `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}-${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`;
+  return `캡처-${stamp}${index > 0 ? `-${index + 1}` : ""}.${extension}`;
+}
 
 // renderer로 보내는 첨부 레코드: 원본 경로/저장 경로는 제외합니다.
 // fileName은 내용 해시라 경로 정보가 없지만, 뷰에서는 쓰지 않습니다.
@@ -171,7 +188,34 @@ function createAttachmentHelpers(ctx) {
     };
   }
 
-  return { pendingFor, findAttachmentRecord, isAttachmentCopyInUse, importPaths };
+  // 붙여 넣은 그림({ type, data })을 임시 폴더에 파일로 쓴 뒤 파일 첨부와 같은 길(importPaths)로 들인다. 크기·실행 파일·개수
+  // 검사와 사본 저장은 importPaths가 맡고, 여기서는 그림 형식이 아니거나 내용이 빈 것만 거른다. 임시 폴더는 늘 지운다.
+  function importPastedImages(sessionId, images) {
+    const now = new Date();
+    const errors = [];
+    const filePaths = [];
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "agora-paste-"));
+    try {
+      images.forEach((image, index) => {
+        const extension = PASTED_IMAGE_EXTENSIONS[image?.type];
+        const data = image?.data;
+        const name = pastedImageName(now, index, extension || "png");
+        if (!extension || !ArrayBuffer.isView(data) || data.byteLength === 0) {
+          errors.push({ name, error: "그림만 붙여 넣을 수 있습니다." });
+          return;
+        }
+        const filePath = path.join(tempDir, name);
+        fs.writeFileSync(filePath, Buffer.from(data.buffer, data.byteOffset, data.byteLength));
+        filePaths.push(filePath);
+      });
+      const result = importPaths(sessionId, filePaths);
+      return { ...result, errors: [...errors, ...result.errors] };
+    } finally {
+      fs.rmSync(tempDir, { recursive: true, force: true });
+    }
+  }
+
+  return { pendingFor, findAttachmentRecord, isAttachmentCopyInUse, importPaths, importPastedImages };
 }
 
 module.exports = { createAttachmentHelpers, publicAttachment, attachmentContextLines };

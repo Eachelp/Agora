@@ -635,6 +635,14 @@ composerBox.addEventListener("drop", async (event) => {
   renderPendingAttachments();
 });
 
+// Ctrl+V: 캡처 그림이나 탐색기에서 복사한 파일이면 첨부하고, 글자는 그대로 붙여 넣는다.
+composerInput.addEventListener("paste", (event) => {
+  const files = pastedAttachmentFiles(event.clipboardData);
+  if (files.length === 0) return;
+  event.preventDefault();
+  void pasteAttachments(files);
+});
+
 // --- 멘션 자동완성 --- 함수: renderer/chat/composer.js
 
 // --- 입력창 --- 함수: renderer/chat/composer.js

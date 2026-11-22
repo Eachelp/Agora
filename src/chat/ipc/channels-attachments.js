@@ -1,6 +1,6 @@
 "use strict";
 
-// 첨부 채널: 파일 고르기와 끌어 놓기, 보류 첨부 빼기, 미리보기.
+// 첨부 채널: 파일 고르기와 끌어 놓기, 붙여 넣은 그림, 보류 첨부 빼기, 미리보기.
 // ctx는 createChatFeature(chat-ipc.js)가 넘기는 공용 상태와 함수다. let 상태는 접근자라 늘 지금 값을 읽는다.
 
 const fs = require("node:fs");
@@ -31,6 +31,15 @@ function registerAttachmentChannels(ctx) {
         (entry) => typeof entry === "string" && entry.trim()
       );
       return ctx.importPaths(sessionId, cleanPaths);
+    })
+  );
+
+  // 입력창에 붙여 넣은 그림(캡처처럼 파일 경로가 없는 그림). 탐색기에서 복사한 파일은 경로가 있어 add-dropped로 온다.
+  ctx.ipcMain.handle(
+    "chat:attachments:add-pasted",
+    ctx.wrap(async ({ sessionId, images }) => {
+      ctx.requireWritableSession(sessionId);
+      return ctx.importPastedImages(sessionId, Array.isArray(images) ? images : []);
     })
   );
 
