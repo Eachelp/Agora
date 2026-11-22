@@ -108,7 +108,7 @@ test("방 머리줄: 앱 전체 스위치와 이 프로젝트의 스위치가 �
   let push = null;
   const ui = load([
     rendererDeclarations("anchorMindStatus", "ANCHORMIND_STATE_LABELS", "renderAnchorMindStatus"),
-    section("window.chatApi.onAnchorMindStatus?.(", "function lockComposer("),
+    section("window.chatApi.onAnchorMindStatus?.(", 'approvalApprove.addEventListener("click"'),
   ], {
     messageList, anchorMindStatusEl: statusEl, activeProjectEntry: () => project,
     window: { chatApi: {

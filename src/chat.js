@@ -1110,13 +1110,6 @@ const QUESTION_WAIT_STATUS = "질문에 답하면 이어서 합니다";
 // --- 타이핑 표시 ---
 
 // --- 첨부 (작성 중) ---
-function renderPendingAttachments() {
-  attachmentRow.textContent = "";
-  attachmentRow.hidden = pendingAttachments.length === 0;
-  for (const attachment of pendingAttachments) {
-    attachmentRow.append(makeAttachmentPill(attachment, { removable: true }));
-  }
-}
 
 attachButton.addEventListener("click", async () => {
   const sessionId = activeSessionId;
@@ -1154,169 +1147,8 @@ composerBox.addEventListener("drop", async (event) => {
 });
 
 // --- 멘션 자동완성 ---
-// 참가자를 부를 수 없는 이유. "사용 불가"만 적으면 무엇을 고쳐야 하는지 알 수 없다.
-function agentUnavailableReason(agent) {
-  if (!agent) return "담당자를 찾을 수 없음";
-  if (agent.enabled === false) return `${agent.name}이(가) 이 세션에서 꺼져 있음`;
-  if (!agent.available) return agent.reason || `${agent.name} CLI 없음`;
-  return "";
-}
-
-// 한 줄 목록에 들어갈 만큼 짧은 사유. 전체 문장(설치 명령·주소 포함)은 툴팁이 맡는다.
-function agentUnavailableShort(agent) {
-  if (!agent) return "담당자 없음";
-  if (agent.enabled === false) return "세션에서 꺼짐";
-  if (!agent.available) return "CLI 없음";
-  return "";
-}
-
-function mentionTargets() {
-  return [
-    ...agents.map((agent) => ({
-      alias: agent.aliases[0],
-      label: agent.name,
-      color: agent.color,
-      available: agent.available && agent.enabled,
-      reason: agentUnavailableReason(agent),
-      reasonShort: agentUnavailableShort(agent),
-    })),
-    {
-      alias: "모두",
-      label: "모든 에이전트",
-      color: "#52525b",
-      available: agents.some((agent) => agent.available && agent.enabled),
-      reason: "쓸 수 있는 참가자가 없음",
-      reasonShort: "참가자 없음",
-    },
-  ];
-}
-
-function closeMentionPopup() {
-  mentionState = null;
-  mentionPopup.hidden = true;
-  mentionPopup.textContent = "";
-}
-
-function updateMentionPopup() {
-  const caret = composerInput.selectionStart;
-  const value = composerInput.value.slice(0, caret);
-  const match = value.match(/(^|[\s([{])@([\p{L}\p{N}_-]*)$/u);
-  if (!match) {
-    closeMentionPopup();
-    return;
-  }
-  const query = match[2].toLowerCase();
-  const options = mentionTargets().filter((target) =>
-    target.alias.toLowerCase().startsWith(query)
-  );
-  if (options.length === 0) {
-    closeMentionPopup();
-    return;
-  }
-  const start = caret - query.length;
-  const previousAlias =
-    mentionState && mentionState.options[mentionState.index]
-      ? mentionState.options[mentionState.index].alias
-      : null;
-  const keptIndex = options.findIndex((option) => option.alias === previousAlias);
-  mentionState = { start, query, options, index: keptIndex >= 0 ? keptIndex : 0 };
-
-  mentionPopup.textContent = "";
-  options.forEach((option, index) => {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "mention-option";
-    button.setAttribute("role", "option");
-    if (index === mentionState.index) button.classList.add("is-active");
-    if (!option.available) button.classList.add("is-unavailable");
-    button.style.setProperty("--agent-color", option.color);
-
-    const dot = document.createElement("i");
-    dot.className = "dot";
-    const alias = document.createElement("span");
-    alias.className = "alias";
-    alias.textContent = `@${option.alias}`;
-    const desc = document.createElement("span");
-    desc.className = "desc";
-    // 회색 항목에는 "사용 불가"가 아니라 **왜** 못 쓰는지를 적는다. 목록에는
-    // 한 줄에 들어가는 짧은 형태를, 툴팁에는 설치 명령·주소까지 있는 전체 사유를.
-    desc.textContent = option.available
-      ? option.label
-      : `${option.label} · ${option.reasonShort || option.reason || "사용 불가"}`;
-    const detail = option.hint || option.label;
-    button.title = option.available || !option.reason ? detail : `${detail} · ${option.reason}`;
-    button.append(dot, alias, desc);
-    button.addEventListener("mousedown", (event) => {
-      event.preventDefault();
-      acceptMention(index);
-    });
-    mentionPopup.append(button);
-  });
-  mentionPopup.hidden = false;
-}
-
-function acceptMention(index) {
-  if (!mentionState) return;
-  const option = mentionState.options[index];
-  if (!option) return;
-  const caret = composerInput.selectionStart;
-  // 팝업을 연 뒤 캐럿만 옮겼다면(방향키·Home/End) 낡은 위치로 글을 바꾸지 않는다.
-  if (caret !== mentionState.start + mentionState.query.length) {
-    closeMentionPopup();
-    return;
-  }
-  const before = composerInput.value.slice(0, mentionState.start);
-  const after = composerInput.value.slice(caret);
-  const inserted = `${option.alias} `;
-  composerInput.value = `${before}${inserted}${after}`;
-  const nextCaret = mentionState.start + inserted.length;
-  composerInput.setSelectionRange(nextCaret, nextCaret);
-  closeMentionPopup();
-  autoresize();
-  composerInput.focus();
-}
-
-function moveMentionSelection(delta) {
-  if (!mentionState) return;
-  const count = mentionState.options.length;
-  mentionState.index = (mentionState.index + delta + count) % count;
-  [...mentionPopup.children].forEach((child, index) => {
-    child.classList.toggle("is-active", index === mentionState.index);
-  });
-}
 
 // --- 입력창 ---
-function autoresize() {
-  composerInput.style.height = "auto";
-  composerInput.style.height = `${Math.min(composerInput.scrollHeight, 132)}px`;
-}
-
-async function sendCurrentMessage() {
-  // 응답은 보낸 방에만 적용한다. 기다리는 사이 다른 방으로 옮기면 그 방의 입력칸·
-  // 첨부를 건드리지 않는다.
-  const sessionId = activeSessionId;
-  const text = composerInput.value.trim();
-  if (!text && pendingAttachments.length === 0) return;
-  const attachmentIds = pendingAttachments.map((attachment) => attachment.id);
-  // 전송 실패 시 작성 중이던 내용을 복원하기 위해 보관해 둔다.
-  const draftText = composerInput.value;
-  composerInput.value = "";
-  closeMentionPopup();
-  autoresize();
-  const independent = isIndependentResponseMode;
-  const result = await call(
-    window.chatApi.send(sessionId, text, attachmentIds, independent)
-  );
-  if (!result) {
-    // 첨부는 전송 전까지 목록에서 빼지 않았으므로 글만 되돌린다.
-    restoreFailedDraft(sessionId, draftText);
-  } else if (sessionId === activeSessionId) {
-    // 보낸 첨부만 뺀다. 기다리는 사이 새로 붙인 첨부는 남긴다.
-    pendingAttachments = pendingAttachments.filter((attachment) => !attachmentIds.includes(attachment.id));
-    renderPendingAttachments();
-  }
-  if (sessionId === activeSessionId) composerInput.focus();
-}
 
 composerInput.addEventListener("input", () => {
   autoresize();
@@ -1656,84 +1488,14 @@ call(window.chatApi.anchorMindStatus?.()).then((result) => {
   anchorMindStatus = result.status;
   renderAnchorMindStatus();
 });
-function lockComposer(locked) {
-  composerInput.disabled = locked;
-  sendButton.disabled = locked;
-  attachButton.disabled = locked;
-  composerInput.placeholder = locked
-    ? "도구 실행 권한 요청에 답한 뒤 입력할 수 있습니다"
-    : "질문이나 작업을 입력하세요  (@로 대상 지정 · Enter 전송)";
-  sendButton.textContent = "전송";
-  if (locked) composerInput.blur();
-}
 
-// 승인 카드는 그 요청이 속한 방에서만 뜬다. 큐는 방 구분 없이 모으고, 지금 방 것만 꺼낸다.
-function showNextApproval() {
-  if (activeApproval) return;
-  const index = approvalQueue.findIndex((approval) => approval.sessionId === activeSessionId);
-  if (index < 0) return;
-  [activeApproval] = approvalQueue.splice(index, 1);
-  const agent = agentById(activeApproval.agentId);
-  approvalSummary.textContent = `${agent?.name || activeApproval.agentId}: ${activeApproval.summary}`;
-  approvalDetail.textContent = activeApproval.detail || "세부 정보가 없습니다.";
-  // 승인하면 어디까지 풀리는지 먼저 보인다. 폴더 요청은 그 폴더만, 좁힐 수 없는 요청은 전부 풀린다.
-  const grant = activeApproval.grant || { kind: "all" };
-  const folder = grant.kind === "folder";
-  if (approvalScope) {
-    approvalScope.textContent = folder
-      ? `승인하면 이 폴더만 더 열고 이 턴을 다시 실행합니다: ${grant.dir}`
-      : "이 요청은 좁혀서 허락할 수 없습니다. 승인하면 이 턴은 파일·명령 확인이 모두 꺼진 채로 다시 실행되어, "
-        + "작업 폴더 밖의 파일도 고치거나 지울 수 있습니다.";
-    approvalScope.classList.toggle("is-warning", !folder);
-  }
-  approvalApprove.textContent = folder ? "이 폴더만 열고 다시 실행" : "모든 제한을 풀고 다시 실행";
-  approvalBackdrop.hidden = false;
-  syncComposerLock();
-}
-async function answerApproval(decision) {
-  if (!activeApproval) return;
-  const current = activeApproval;
-  activeApproval = null;
-  approvalBackdrop.hidden = true;
-  await call(window.chatApi.approvalRespond(current.sessionId, current.approvalId, decision));
-  syncComposerLock();
-  composerInput.focus();
-  showNextApproval();
-}
 approvalApprove.addEventListener("click", () => answerApproval("approve"));
 approvalDeny.addEventListener("click", () => answerApproval("deny"));
-// 같은 요청이 이벤트와 상태 스냅숏으로 두 번 와도 카드는 하나만 만든다.
-function addApproval(payload) {
-  if (!payload?.approvalId || !payload.sessionId) return;
-  if (activeApproval?.approvalId === payload.approvalId) return;
-  if (approvalQueue.some((approval) => approval.approvalId === payload.approvalId)) return;
-  approvalQueue.push(payload);
-}
-// 방을 떠날 때 떠 있던 카드를 큐 앞으로 되돌린다. 그 방으로 돌아오면 다시 뜬다.
-function parkApproval() {
-  if (!activeApproval) return;
-  approvalQueue.unshift(activeApproval);
-  activeApproval = null;
-  approvalBackdrop.hidden = true;
-  syncComposerLock();
-}
 window.chatApi.onApprovalRequest((payload) => {
   addApproval(payload);
   showNextApproval();
   syncComposerLock();
 });
-// Stage C — same-turn 승인 카드가 turn 종료/취소/서버 resolved로 무효화되면 dismiss한다
-// (native protocol id 노출 없음; Agora approvalId만 사용). late accept를 UX에서도 막는다.
-function dismissApproval(approvalId) {
-  const idx = approvalQueue.findIndex((a) => a.approvalId === approvalId);
-  if (idx >= 0) approvalQueue.splice(idx, 1);
-  if (activeApproval && activeApproval.approvalId === approvalId) {
-    activeApproval = null;
-    approvalBackdrop.hidden = true;
-    syncComposerLock();
-    showNextApproval();
-  }
-}
 // 승인 id에 방 id가 들어 있어 전역에서 유일하다. 다른 방 것이어도 그 카드는 거둔다.
 window.chatApi.onApprovalResolved(({ approvalId }) => {
   dismissApproval(approvalId);

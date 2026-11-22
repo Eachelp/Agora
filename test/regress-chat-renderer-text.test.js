@@ -7,7 +7,7 @@ const assert = require("node:assert/strict");
 const vm = require("node:vm");
 const chatMarkdown = require("../src/chat-markdown");
 const { UiNode, makeUiDocument } = require("./regress-ui-dom.cjs");
-const { rendererSection: section } = require("./source-helpers.cjs");
+const { rendererSection: section, rendererDeclarations } = require("./source-helpers.cjs");
 
 function load(code, extra = {}) {
   const timers = [];
@@ -146,7 +146,7 @@ function loadMention(text, caret) {
   const { context } = load(
     [
       "var mentionState = null;",
-      section("function closeMentionPopup(", "// --- 입력창 ---"),
+      rendererDeclarations("closeMentionPopup", "updateMentionPopup", "acceptMention", "moveMentionSelection"),
       section('composerInput.addEventListener("keydown"', 'composerInput.addEventListener("blur"'),
     ].join("\n"),
     {
