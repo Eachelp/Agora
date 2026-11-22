@@ -12,6 +12,12 @@ function lockComposer(locked) {
   if (locked) composerInput.blur();
 }
 
+function syncComposerLock() {
+  lockComposer(Boolean(activeApproval));
+  // 승인 대기도 방이 바쁜 상태다. 중지·잠깐 버튼이 같은 상태를 보게 함께 맞춘다.
+  renderBusyControls();
+}
+
 // 승인 카드는 그 요청이 속한 방에서만 뜬다. 큐는 방 구분 없이 모으고, 지금 방 것만 꺼낸다.
 function showNextApproval() {
   if (activeApproval) return;

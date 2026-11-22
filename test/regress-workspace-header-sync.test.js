@@ -10,7 +10,7 @@ const os = require("node:os");
 const path = require("node:path");
 const vm = require("node:vm");
 const { createChatFeature } = require("../src/chat/chat-ipc");
-const { chatRendererSource, rendererSection } = require("./source-helpers.cjs");
+const { chatRendererSource, rendererDeclarations } = require("./source-helpers.cjs");
 
 const rendererSource = chatRendererSource();
 
@@ -72,7 +72,7 @@ test("폴더를 고르고 해제하면 응답이 보고 있는 대화의 meta를
 });
 
 test("렌더러는 폴더 변경 응답으로 projects·sessionMeta를 맞추고 헤더를 다시 그린다", () => {
-  const body = rendererSection("function applyWorkspaceChange(");
+  const body = rendererDeclarations("applyWorkspaceChange");
   const calls = [];
   const context = {
     activeSessionId: "s1",

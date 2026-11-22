@@ -63,12 +63,13 @@ function chatIpcSource() {
 }
 
 // 묶음에서 start가 처음 나오는 파일을 찾아, 같은 파일 안에서 그 뒤에 처음 나오는 end 앞까지 자른다
-// (includeEnd면 end까지 넣는다). end를 생략하면 그 파일 끝까지 자른다. 표지를 못 찾거나 end가 그 파일에 없으면 던진다.
+// (includeEnd면 end까지 넣는다). 표지를 못 찾거나 end가 그 파일에 없으면 던진다. 끝 표지는 꼭 준다: 파일 끝까지 자르면
+// 나중에 그 파일 끝에 붙는 코드까지 시험이 싣는다. 선언 몇 개만 필요하면 rendererDeclarations로 이름을 고른다.
 function sectionOf(scripts, start, end, { includeEnd = false } = {}) {
+  if (typeof end !== "string") throw new Error("끝 표지가 없습니다: " + start);
   for (const { file, text } of scripts) {
     const from = text.indexOf(start);
     if (from < 0) continue;
-    if (end === undefined) return text.slice(from);
     const to = text.indexOf(end, from + start.length);
     if (to < 0) throw new Error(file + ": \"" + start + "\" 뒤에서 끝 표지 \"" + end + "\"를 찾지 못했습니다.");
     return text.slice(from, includeEnd ? to + end.length : to);
@@ -84,14 +85,18 @@ function ipcSection(start, end, options) {
   return sectionOf(chatIpcFiles().map((file) => ({ file, text: readSource(file) })), start, end, options);
 }
 
+// 화면 스크립트를 ESLint와 같은 파서로 읽는다. espree는 ESLint 위치에서 찾는다(eslint.config.js와 같다).
+function parseScript(text, options = {}) {
+  const espree = require(require.resolve("espree", { paths: [path.dirname(require.resolve("eslint/package.json"))] }));
+  return espree.parse(text, { ecmaVersion: "latest", sourceType: "script", ...options });
+}
+
 // 화면 묶음에서 이름으로 최상위 선언(함수·const·let)을 찾아 준 순서대로 이어 붙인다. 시험이 구역 표지 대신 이름으로
 // 필요한 코드를 고르게 해, 선언을 다른 화면 파일로 옮겨도 같은 코드를 싣는다. 못 찾은 이름이 있으면 던진다.
-// 파서는 ESLint가 쓰는 espree를 ESLint 위치에서 찾는다(eslint.config.js와 같다).
 function rendererDeclarations(...names) {
-  const espree = require(require.resolve("espree", { paths: [path.dirname(require.resolve("eslint/package.json"))] }));
   const found = new Map();
   for (const { text } of chatRendererScripts()) {
-    for (const st of espree.parse(text, { ecmaVersion: "latest", sourceType: "script", range: true }).body) {
+    for (const st of parseScript(text, { range: true }).body) {
       const declared = st.type === "FunctionDeclaration"
         ? [st.id.name]
         : st.type === "VariableDeclaration" ? st.declarations.filter((d) => d.id.type === "Identifier").map((d) => d.id.name) : [];
@@ -114,5 +119,6 @@ module.exports = {
   rendererSection,
   ipcSection,
   rendererDeclarations,
+  parseScript,
 };
 

@@ -1,5 +1,5 @@
 /* global awaitingView */
-// 참가자: 참가자 칩과 답변 대기 줄, 참가자 설정 팝오버, 넘기기·결론 종합 팝오버.
+// 참가자: 참가자 칩과 툴팁, 답변 대기 줄, 참가자 설정 팝오버, 넘기기·결론 종합 팝오버.
 // chat.html이 chat.js보다 먼저 싣는다. 함수 선언만 있어 싣는 순간 실행되는 코드는 없고, chat.js의 상태를 함께 쓴다.
 
 function renderAgents() {
@@ -35,6 +35,15 @@ function renderAgents() {
     agentChips.append(chip);
   }
   renderAwaitingRow();
+}
+
+// 참가자 칩 툴팁. 칩 본문은 @id라 이름이 드러나지 않으므로, 세로 레일이 들고
+// 있던 "이름 + 못 쓰는 이유"를 이 자리로 옮긴다. 레일을 지우면서 그 정보가
+// 사라지지 않게 하는 유일한 자리다.
+function agentChipHint(agent) {
+  const name = agent?.name || `@${agent?.id ?? ""}`;
+  const unavailable = agentUnavailableReason(agent);
+  return unavailable ? `${name} · ${unavailable}` : `${name} 담당 모델·추론 설정`;
 }
 
 // 되질문으로 턴을 끝낸 에이전트를 composer 위에 모아 보여준다(awaiting-view.js).
@@ -393,19 +402,4 @@ function openAgentPopover(anchor, agentId) {
 
 async function configureAgent(agentId, patch) {
   return requestSessionMeta((sessionId) => window.chatApi.agentConfigure(sessionId, agentId, patch));
-}
-
-// 방 설정(참가자 모델·권한)을 바꾸고 응답을 화면에 적용한다. 기다리는 사이 방을
-// 옮겼거나 더 나중 요청을 보냈으면 이 응답은 화면에 쓰지 않는다. 늦게 온 응답이
-// 다른 방이나 더 최신 설정을 덮지 않게 하기 위해서다. 저장 성공 여부는 호출한
-// 쪽이 알 수 있게 결과를 그대로 돌려준다.
-async function requestSessionMeta(send) {
-  const sessionId = activeSessionId;
-  const request = ++sessionMetaRequest;
-  const result = await call(send(sessionId));
-  if (sessionId === activeSessionId && request === sessionMetaRequest) {
-    if (result?.meta) sessionMeta = result.meta;
-    renderHeader();
-  }
-  return result;
 }

@@ -1,4 +1,6 @@
-/* global chatMarkdown, usageView, awaitingView, questionCard */
+/* global questionCard */
+// 채팅 화면의 시작 파일: DOM 요소와 상태 선언, 이벤트 연결, 상태 적용(applyFullState), 초기화를 맡는다.
+// 함수는 src/renderer/chat/ 아래 파일에 있고 chat.html이 이 파일보다 먼저 싣는다. 구역 머리글 끝에 그 구역 함수가 있는 파일을 적었다.
 const chatScroll = document.getElementById("chat-scroll");
 const messageList = document.getElementById("message-list");
 const typingRow = document.getElementById("typing-row");
@@ -223,7 +225,7 @@ const AGENT_VISUALS = Object.freeze({
 // 두었다가 그 방이 열릴 때(applyFullState) 보여 주고 비운다.
 const pendingNotices = new Map();
 
-// --- 세션 사이드바 ---
+// --- 세션 사이드바 --- 함수: renderer/chat/sidebar.js, project-settings.js
 
 // 프로젝트별 접힘 상태입니다. 기본은 펼침이고, 사용자가 접은 프로젝트만 기억합니다.
 const PROJECT_TREE_CLOSED_KEY = "agora.chat.projectTreeClosed";
@@ -238,7 +240,7 @@ let revealedSessionId = null;
 // '새 채팅' 줄, Ctrl/⌘+N이 전부 여기로 온다.
 let creatingChat = false;
 
-// --- 헤더 ---
+// --- 헤더 --- 함수: renderer/chat/header.js, anchormind.js
 
 // 방 머리줄의 기억 상태. 앱 전체 스위치와 이 프로젝트의 스위치가 모두 켜졌을 때만 보인다(값이 없으면 꺼짐). 기억하기 버튼도
 // 같은 조건인데 메시지는 다시 그리지 않으므로, 목록에 is-anchormind 표시를 달아 CSS가 보이고 숨기게 한다.
@@ -258,7 +260,7 @@ if (chkKeepCalling) {
   });
 }
 
-// --- 에이전트 칩 + 팝오버 ---
+// --- 에이전트 칩 + 팝오버 --- 함수: renderer/chat/agents.js, popover.js, workflow-popover.js, anchormind.js
 
 const POPOVER_VARIANTS = ["is-project-settings", "is-new-project", "is-workflow", "is-menu", "is-usage", "is-agent", "is-orchestrator", "is-remember"];
 
@@ -566,7 +568,7 @@ permissionSelect.addEventListener("change", () => {
   void requestSessionMeta((sessionId) => window.chatApi.permissionSet(sessionId, mode));
 });
 
-// --- 메시지 렌더링 (모든 텍스트는 textContent로만 삽입) ---
+// --- 메시지 렌더링 (모든 텍스트는 textContent로만 삽입) --- 함수: renderer/chat/messages.js
 
 // 연달아 붙은 시스템 알림 묶음에서 최근 몇 개만 남기고 접습니다.
 // 스크린샷처럼 "시작 → 취소"가 번갈아 반복되면 같은 문장이 아니라서 위의 ×N 병합으로는
@@ -574,7 +576,7 @@ permissionSelect.addEventListener("change", () => {
 const SYSTEM_RUN_VISIBLE = 3;
 let systemToggle = null;
 
-// --- 실시간 실행 이벤트 (스트리밍/상태) ---
+// --- 실시간 실행 이벤트 (스트리밍/상태) --- 함수: renderer/chat/live-runs.js
 // 실패한 실행을 그리는 부분입니다. 오류 문구만 남기지 않고,
 // 실패 원인 구분과 마지막까지 받은 중간 출력, 진단 정보를 함께 보여줍니다.
 const FAILURE_LABELS = {
@@ -594,9 +596,9 @@ const LIVE_DISPLAY_TAIL_CHARS = 120000;
 // 사실대로 알린 뒤, 카드가 처리되면 원래 표시로 돌린다(기다리는 사이 온 상태 글은 돌아올 때 보여 준다).
 const QUESTION_WAIT_STATUS = "질문에 답하면 이어서 합니다";
 
-// --- 타이핑 표시 ---
+// --- 타이핑 표시 --- 함수: renderer/chat/live-runs.js
 
-// --- 첨부 (작성 중) ---
+// --- 첨부 (작성 중) --- 함수: renderer/chat/composer.js
 
 attachButton.addEventListener("click", async () => {
   const sessionId = activeSessionId;
@@ -633,9 +635,9 @@ composerBox.addEventListener("drop", async (event) => {
   renderPendingAttachments();
 });
 
-// --- 멘션 자동완성 ---
+// --- 멘션 자동완성 --- 함수: renderer/chat/composer.js
 
-// --- 입력창 ---
+// --- 입력창 --- 함수: renderer/chat/composer.js
 
 composerInput.addEventListener("input", () => {
   autoresize();
@@ -834,7 +836,7 @@ function applyFullState(full) {
   syncComposerLock();
 }
 
-// --- 이벤트 구독 ---
+// --- 이벤트 구독 --- 도구 승인 카드 함수: renderer/chat/approvals.js
 window.chatApi.onMessage(({ sessionId, message }) => {
   if (sessionId !== activeSessionId) return;
   appendMessage(message);
@@ -999,7 +1001,7 @@ call(window.chatApi.appearanceGet()).then((result) => {
   if (!appearancePushed && result?.appearance) applyAppearance(result.appearance);
 });
 
-// --- 사용량 (사이드바 스트립 + 팝오버) ---
+// --- 사용량 (사이드바 스트립 + 팝오버) --- 함수: renderer/chat/usage.js
 const USAGE_STALE_MS = 60000;
 
 usageButton.addEventListener("click", () => {

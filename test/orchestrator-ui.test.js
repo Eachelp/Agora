@@ -105,7 +105,7 @@ function loadOrchestratorBlock(agents, initialMeta, providers = []) {
       field.append(control);
       return field;
     },
-    // call()이 {ok:false}를 null로 거두는 것과 같은 모양(chat.js:587).
+    // call()이 {ok:false}를 null로 거두는 것과 같은 모양(renderer/chat/common.js의 call).
     requestSessionMeta: async (send) => {
       const result = await send("room-a");
       if (result && result.ok === false) return null;

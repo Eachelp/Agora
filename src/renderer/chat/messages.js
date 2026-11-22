@@ -177,6 +177,27 @@ function renderTextWithMentions(container, text) {
   renderMathIfAvailable(container);
 }
 
+// 예전 대화에는 캐릭터 이모티콘 이미지가 섞인 contentParts가 저장되어 있을 수 있습니다.
+// 캐릭터 이미지 렌더링은 더 이상 하지 않지만, 텍스트 조각만 이어붙여
+// 예전 대화를 열었을 때 내용이 비지 않도록 호환성을 유지합니다.
+function renderAgentMessageContent(bubble, message) {
+  if (!Array.isArray(message.contentParts)) {
+    renderRichText(bubble, message.text);
+    return;
+  }
+  const textParts = message.contentParts.filter((part) => part?.type === "text" && part.text);
+  if (textParts.length === 0) {
+    renderRichText(bubble, message.text);
+    return;
+  }
+  for (const part of textParts) {
+    const segment = document.createElement("div");
+    segment.className = "message-text-segment";
+    renderRichText(segment, part.text);
+    bubble.append(segment);
+  }
+}
+
 // 그림 대신 확장자를 적는다. 📄/📦 두 가지로는 PDF와 ZIP이 구분되지 않았다.
 function makeAttachmentIcon(attachment) {
   const icon = document.createElement("span");

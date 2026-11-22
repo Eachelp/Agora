@@ -1,4 +1,4 @@
-// 화면 틀: 응답 방식, 사이드바 너비·접기, 화면 설정 적용, 방 바꾸기와 방별 상태(보류 안내, 실패한 글, 입력창 잠금).
+// 화면 틀: 응답 방식, 사이드바 너비·접기, 화면 설정 적용, 방 바꾸기와 방별 상태(보류 안내, 실패한 글).
 // chat.html이 chat.js보다 먼저 싣는다. 함수 선언만 있어 싣는 순간 실행되는 코드는 없고, chat.js의 상태를 함께 쓴다.
 
 function setResponseMode(independent) {
@@ -119,10 +119,4 @@ function restoreFailedDraft(sessionId, draftText) {
     return;
   }
   composerDrafts.set(sessionId, join(composerDrafts.get(sessionId) || ""));
-}
-
-function syncComposerLock() {
-  lockComposer(Boolean(activeApproval));
-  // 승인 대기도 방이 바쁜 상태다. 중지·잠깐 버튼이 같은 상태를 보게 함께 맞춘다.
-  renderBusyControls();
 }

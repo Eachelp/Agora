@@ -241,12 +241,3 @@ function renderOrchestrationStatus() {
   orchestrationStatusRow.classList.toggle("is-paused", Boolean(pause));
   orchestrationStatusRow.hidden = false;
 }
-
-// 참가자 칩 툴팁. 칩 본문은 @id라 이름이 드러나지 않으므로, 세로 레일이 들고
-// 있던 "이름 + 못 쓰는 이유"를 이 자리로 옮긴다. 레일을 지우면서 그 정보가
-// 사라지지 않게 하는 유일한 자리다.
-function agentChipHint(agent) {
-  const name = agent?.name || `@${agent?.id ?? ""}`;
-  const unavailable = agentUnavailableReason(agent);
-  return unavailable ? `${name} · ${unavailable}` : `${name} 담당 모델·추론 설정`;
-}

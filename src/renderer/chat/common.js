@@ -1,26 +1,5 @@
-// 여러 화면 파일이 함께 쓰는 도우미: 참가자·공급자 찾기, 모델·노력 표기, 아바타, 알림, IPC 호출(call).
+// 여러 화면 파일이 함께 쓰는 도우미: 참가자·공급자 찾기, 모델·노력 표기, 아바타, 알림, IPC 호출(call, requestSessionMeta).
 // chat.html이 chat.js보다 먼저 싣는다. 함수 선언만 있어 싣는 순간 실행되는 코드는 없고, chat.js의 상태를 함께 쓴다.
-
-// 예전 대화에는 캐릭터 이모티콘 이미지가 섞인 contentParts가 저장되어 있을 수 있습니다.
-// 캐릭터 이미지 렌더링은 더 이상 하지 않지만, 텍스트 조각만 이어붙여
-// 예전 대화를 열었을 때 내용이 비지 않도록 호환성을 유지합니다.
-function renderAgentMessageContent(bubble, message) {
-  if (!Array.isArray(message.contentParts)) {
-    renderRichText(bubble, message.text);
-    return;
-  }
-  const textParts = message.contentParts.filter((part) => part?.type === "text" && part.text);
-  if (textParts.length === 0) {
-    renderRichText(bubble, message.text);
-    return;
-  }
-  for (const part of textParts) {
-    const segment = document.createElement("div");
-    segment.className = "message-text-segment";
-    renderRichText(segment, part.text);
-    bubble.append(segment);
-  }
-}
 
 function effortLabel(value) {
   return effortRules.LABELS[value] || value;
@@ -143,4 +122,19 @@ async function call(promise) {
     flashNotice(error?.message || String(error));
     return null;
   }
+}
+
+// 방 설정(참가자 모델·권한)을 바꾸고 응답을 화면에 적용한다. 기다리는 사이 방을
+// 옮겼거나 더 나중 요청을 보냈으면 이 응답은 화면에 쓰지 않는다. 늦게 온 응답이
+// 다른 방이나 더 최신 설정을 덮지 않게 하기 위해서다. 저장 성공 여부는 호출한
+// 쪽이 알 수 있게 결과를 그대로 돌려준다.
+async function requestSessionMeta(send) {
+  const sessionId = activeSessionId;
+  const request = ++sessionMetaRequest;
+  const result = await call(send(sessionId));
+  if (sessionId === activeSessionId && request === sessionMetaRequest) {
+    if (result?.meta) sessionMeta = result.meta;
+    renderHeader();
+  }
+  return result;
 }

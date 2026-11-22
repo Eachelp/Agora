@@ -6,7 +6,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const vm = require("node:vm");
 const { FakeNode, makeDocument } = require("./question-fake-dom.cjs");
-const { rendererSection: section } = require("./source-helpers.cjs");
+const { rendererSection: section, rendererDeclarations } = require("./source-helpers.cjs");
 
 function loadUi() {
   const handlers = {};
@@ -49,7 +49,7 @@ function loadUi() {
   };
   vm.createContext(context);
   vm.runInContext([
-    section("function renderTyping()"),
+    rendererDeclarations("renderTyping", "roomIsBusy", "renderBusyControls"),
     section("window.chatApi.onTyping(", "window.chatApi.onUserQuestion?.("),
   ].join("\n"), context);
   return { ui: context, handlers, cancels };

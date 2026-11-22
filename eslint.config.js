@@ -48,7 +48,14 @@ function chatBundleGlobals() {
     else if (node.type === "RestElement") collect(node.argument);
   };
   for (const file of files) {
-    const ast = espree.parse(fs.readFileSync(file, "utf8"), { ecmaVersion: "latest", sourceType: "script" });
+    let ast;
+    try {
+      ast = espree.parse(fs.readFileSync(file, "utf8"), { ecmaVersion: "latest", sourceType: "script" });
+    } catch {
+      // 문법 오류가 있는 파일은 건너뛴다. 여기서 던지면 lint 전체가 설정 오류로 멈추고, 건너뛰면 그 파일을 검사할 때
+      // ESLint가 오류 위치를 알린다.
+      continue;
+    }
     for (const st of ast.body) {
       if ((st.type === "FunctionDeclaration" || st.type === "ClassDeclaration") && st.id) collect(st.id);
       if (st.type === "VariableDeclaration") st.declarations.forEach((d) => collect(d.id));
