@@ -6,7 +6,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const vm = require("node:vm");
 const { UiNode, makeUiDocument } = require("./regress-ui-dom.cjs");
-const { rendererSection: section } = require("./source-helpers.cjs");
+const { rendererSection: section, rendererDeclarations } = require("./source-helpers.cjs");
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -100,7 +100,10 @@ function loadWorkflowPopover() {
   };
   vm.createContext(context);
   vm.runInContext(
-    section("const WORKFLOW_STATUS_LABELS", "workflowButton.addEventListener("),
+    rendererDeclarations(
+      "WORKFLOW_STATUS_LABELS", "workflowAgentLabel", "workflowTextarea", "makeDeliveryBadge", "loadAnchorMindPanel",
+      "workflowView", "workflowResume", "refreshWorkflowPopover", "openWorkflowPopover"
+    ),
     context
   );
   const openTab = () => popover.byClass("workflow-tab-panel").findIndex((panel) => panel.classList.contains("is-active"));

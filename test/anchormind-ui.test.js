@@ -8,7 +8,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 const { UiNode, makeUiDocument } = require("./regress-ui-dom.cjs");
-const { chatRendererSource, rendererSection: section } = require("./source-helpers.cjs");
+const { chatRendererSource, rendererSection: section, rendererDeclarations } = require("./source-helpers.cjs");
 
 const read = (file) => fs.readFileSync(path.join(__dirname, "..", file), "utf8");
 const source = chatRendererSource();
@@ -39,7 +39,11 @@ function load(sections, globals) {
   return context;
 }
 
-const REMEMBER = () => section("const ANCHORMIND_TYPE_LABELS", "// 토론 결론 종합 팝오버");
+const REMEMBER = () => rendererDeclarations("ANCHORMIND_TYPE_LABELS", "ANCHORMIND_MAX_CHARS", "anchorMindFields", "openRememberPopover");
+const WORKFLOW = () => rendererDeclarations(
+  "WORKFLOW_STATUS_LABELS", "workflowAgentLabel", "workflowTextarea", "makeDeliveryBadge", "loadAnchorMindPanel",
+  "workflowView", "workflowResume", "refreshWorkflowPopover", "openWorkflowPopover"
+);
 const TYPES = [["fact", "사실"], ["decision", "결정"], ["procedure", "절차"], ["error", "에러"], ["preference", "선호"]];
 
 test("기억하기: 오류가 아닌 AI 답과 사용자 말에 있고, 고른 유형과 다듬은 글을 그 방·메시지로 한 번만 보낸다", async () => {
@@ -103,7 +107,7 @@ test("방 머리줄: 앱 전체 스위치와 이 프로젝트의 스위치가 �
   let project = { id: "p", anchorMindEnabled: true };
   let push = null;
   const ui = load([
-    section("let anchorMindStatus", "function renderHeader("),
+    rendererDeclarations("anchorMindStatus", "ANCHORMIND_STATE_LABELS", "renderAnchorMindStatus"),
     section("window.chatApi.onAnchorMindStatus?.(", "function lockComposer("),
   ], {
     messageList, anchorMindStatusEl: statusEl, activeProjectEntry: () => project,
@@ -174,7 +178,7 @@ test("프로젝트 설정: 'AnchorMind 기억 사용'은 앱 전체 스위치를
 function loadWorkflow(project, { status = { enabled: true }, items = [], confirmAnswer = true } = {}) {
   const calls = [];
   const confirm = { asked: [], answer: confirmAnswer };
-  const ui = load([REMEMBER(), section("const WORKFLOW_STATUS_LABELS", "workflowButton.addEventListener(")], {
+  const ui = load([REMEMBER(), WORKFLOW()], {
     activeProjectEntry: () => project, anchorMindStatus: status,
     workflow: { decisions: [], tasks: [], statuses: [] }, agents: [], chatMessages: [], activeSessionId: "s", applyFullState() {},
     confirmInApp: async (message) => { confirm.asked.push(message); return confirm.answer; },

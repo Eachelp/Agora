@@ -122,7 +122,8 @@
 | 3-2 | 완료(2026-11-22) | 사용량 함수 8개(`loadUsage`·`renderUsageStrip`·`openUsagePopover` 등)를 `src/renderer/chat/usage.js`(240줄)로 옮기고 `chat.html`이 `chat.js` 바로 앞에서 싣게 함. 옮긴 함수는 글자까지 같고 `chat.js`에 남은 함수 아닌 문장 215개는 순서까지 같음. 오프스크린 캡처 8장(대화·작업 기록·오케스트레이터·사용량·프로젝트 설정·참가자·토론·환경 진단)이 기준 화면과 바이트까지 같음. `chat.js` 5,271→5,035줄 |
 | 3-3 | 완료(2026-11-22) | 메시지 그리기 함수 19개를 `renderer/chat/messages.js`(667줄)로, 실시간 실행 이벤트·실패 말풍선·입력 중 표시 함수 9개를 `renderer/chat/live-runs.js`(247줄)로 옮김. 함수는 글자까지 같고 남은 문장은 순서까지 같음. 구간이 파일 경계를 넘은 시험 3곳(`question-ui`·`reply-now-ui`·`regress-chat-renderer-state`)은 원래 구간의 선언이 그대로 실리도록 구간을 고침(`rendererSection`은 끝 표지를 생략하면 그 파일 끝까지 자름). 화면 8장 기준과 같음. `chat.js` 5,035→4,134줄 |
 | 3-4 | 완료(2026-11-22) | 프로젝트 트리·대화 목록·대화 메뉴 함수 21개를 `renderer/chat/sidebar.js`(432줄)로, 프로젝트 설정·새 프로젝트 팝오버·작업 폴더 변경 반영 3개를 `renderer/chat/project-settings.js`(319줄)로 옮김. 함수는 글자까지 같고 남은 문장은 순서까지 같음. 구간이 파일 경계를 넘은 시험 2곳(`anchormind-ui`·`regress-workspace-header-sync`)은 원래 구간과 같은 함수만 싣도록 고침. 화면 8장 기준과 같음(첫 캡처의 단추 모서리 14픽셀 차이는 다시 찍어 재현되지 않음). `chat.js` 4,134→3,391줄 |
-| 3-1, 3-5 ~ 3-7 | 시작 전 | |
+| 3-5 | 완료(2026-11-22) | 작업 기록 팝오버(`openWorkflowPopover` 733줄 등 5개)를 `renderer/chat/workflow-popover.js`(774줄)로, AnchorMind 화면(머리줄 상태, 기억하기 팝오버, AnchorMind 탭) 4개를 `renderer/chat/anchormind.js`(153줄)로 옮김. 함수는 글자까지 같고 남은 문장은 순서까지 같음. 선언만 담던 구간이 파일 경계를 넘은 시험 3곳은 새 도우미 `rendererDeclarations(이름…)`로 원래 구간과 같은 선언을 이름으로 고르게 바꿈(다시 옮겨도 깨지지 않음). 화면 8장 기준과 같음. `chat.js` 3,391→2,471줄 |
+| 3-1, 3-6 ~ 3-7 | 시작 전 | |
 | 4-1 ~ 4-3 | 시작 전 | |
 | 5-1 ~ 5-3 | 시작 전 | |
 

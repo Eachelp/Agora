@@ -83,6 +83,25 @@ function ipcSection(start, end, options) {
   return sectionOf(chatIpcFiles().map((file) => ({ file, text: readSource(file) })), start, end, options);
 }
 
+// 화면 묶음에서 이름으로 최상위 선언(함수·const·let)을 찾아 준 순서대로 이어 붙인다. 시험이 구역 표지 대신 이름으로
+// 필요한 코드를 고르게 해, 선언을 다른 화면 파일로 옮겨도 같은 코드를 싣는다. 못 찾은 이름이 있으면 던진다.
+// 파서는 ESLint가 쓰는 espree를 ESLint 위치에서 찾는다(eslint.config.js와 같다).
+function rendererDeclarations(...names) {
+  const espree = require(require.resolve("espree", { paths: [path.dirname(require.resolve("eslint/package.json"))] }));
+  const found = new Map();
+  for (const { text } of chatRendererScripts()) {
+    for (const st of espree.parse(text, { ecmaVersion: "latest", sourceType: "script", range: true }).body) {
+      const declared = st.type === "FunctionDeclaration"
+        ? [st.id.name]
+        : st.type === "VariableDeclaration" ? st.declarations.filter((d) => d.id.type === "Identifier").map((d) => d.id.name) : [];
+      for (const name of declared) found.set(name, text.slice(st.range[0], st.range[1]));
+    }
+  }
+  const missing = names.filter((name) => !found.has(name));
+  if (missing.length) throw new Error("화면 묶음에서 최상위 선언을 찾지 못했습니다: " + missing.join(", "));
+  return [...new Set(names.map((name) => found.get(name)))].join("\n");
+}
+
 module.exports = {
   ROOT,
   readSource,
@@ -93,5 +112,6 @@ module.exports = {
   chatIpcSource,
   rendererSection,
   ipcSection,
+  rendererDeclarations,
 };
 
