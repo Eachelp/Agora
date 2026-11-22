@@ -4,7 +4,10 @@
 // 응답에서 확인한 모델을 config에 남기고, 모델 표시명을 만들 때 읽는다.
 // ctx는 createChatFeature(chat-ipc.js)가 넘기는 공용 상태와 함수다. let 상태는 접근자라 늘 지금 값을 읽는다.
 
-const { claudeResolvedModelLabel, claudeObservationContext } = require("../../providers/provider-capabilities");
+const {
+  claudeResolvedModelLabel,
+  claudeObservationContext,
+} = require("../../providers/provider-capabilities");
 
 const CLAUDE_MODEL_ALIASES = Object.freeze(["fable", "opus", "sonnet", "haiku"]);
 

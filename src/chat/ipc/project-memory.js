@@ -129,7 +129,17 @@ function createProjectMemory(ctx) {
     return entry;
   }
 
-  return { refreshMemoryForProject, refreshWorkflowForProject, anchorMindProject, requireAnchorMindProject, recallAnchorMemory, rememberInBackground, rememberDecision, rememberChosen, saveRecorderOutput };
+  return {
+    refreshMemoryForProject,
+    refreshWorkflowForProject,
+    anchorMindProject,
+    requireAnchorMindProject,
+    recallAnchorMemory,
+    rememberInBackground,
+    rememberDecision,
+    rememberChosen,
+    saveRecorderOutput,
+  };
 }
 
 module.exports = { createProjectMemory };

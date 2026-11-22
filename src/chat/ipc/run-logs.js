@@ -153,4 +153,10 @@ function pruneRunLogs(store, sessionId, keepPath = null) {
   }
 }
 
-module.exports = { MAX_RUN_LOG_FILES, closingRunLogs, createRunLogWriter, persistInvocationMetrics, maxRunSeq };
+module.exports = {
+  MAX_RUN_LOG_FILES,
+  closingRunLogs,
+  createRunLogWriter,
+  persistInvocationMetrics,
+  maxRunSeq,
+};

@@ -7,7 +7,11 @@
 const os = require("node:os");
 const path = require("node:path");
 const { resolveEffortVariant } = require("../../providers/provider-capabilities");
-const { minPermissionMode, buildAgentInvocation, QUESTION_TOOL_TIMEOUT_SEC } = require("../chat-argv");
+const {
+  minPermissionMode,
+  buildAgentInvocation,
+  QUESTION_TOOL_TIMEOUT_SEC,
+} = require("../chat-argv");
 const { createLineParser } = require("../chat-events");
 const { attachmentContextLines } = require("./attachments");
 const { createRunLogWriter, persistInvocationMetrics } = require("./run-logs");
