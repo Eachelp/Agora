@@ -208,6 +208,7 @@ function claudeObservationHolds(record, alias, observation) {
 
 // --- 공급자 정의 ---
 
+// 모델/노력 옵션은 설치된 CLI --help에서 검증된 플래그에만 연결됩니다(claude 2.1.x: --model fable|opus|sonnet, --effort low..max).
 const definition = Object.freeze({
   id: "claude",
   name: "Claude",

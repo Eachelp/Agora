@@ -8,6 +8,7 @@ const crypto = require("node:crypto");
 const path = require("node:path");
 const { spawn } = require("node:child_process");
 const effortRules = require("../shared/effort-rules");
+const { MODEL_PROBE_TIMEOUT_MS } = require("./probe-limits");
 const {
   parseJsonLine,
   truncateLabel,
@@ -19,10 +20,6 @@ const {
 } = require("./output-events");
 
 // --- 모델 목록과 노력 변형 ---
-
-// `agy models` 조회의 기본 시간 제한. 탐지 서비스(provider-capabilities.js)의 모델 조회 시간 제한
-// (MODEL_PROBE_TIMEOUT_MS)과 같은 15초다.
-const MODEL_PROBE_TIMEOUT_MS = 15000;
 
 // `agy models` 출력을 [{ id, label }]로 읽습니다. 한 줄은 "모델이름<탭>표시명"이고
 // (agy 1.1.x는 탭 대신 공백 여러 칸), 표시명은 "Gemini 4 Neon (High)" 같은 사람이 읽는 이름입니다.

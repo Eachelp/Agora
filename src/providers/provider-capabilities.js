@@ -3,6 +3,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { execFile } = require("node:child_process");
 const { selectCommandPath, commandNeedsShell, findWindowsPathMatches } = require("../command-resolution");
+const { PROBE_TIMEOUT_MS, MODEL_PROBE_TIMEOUT_MS } = require("./probe-limits");
 const claude = require("./claude");
 const codex = require("./codex");
 const agy = require("./agy");
@@ -22,8 +23,6 @@ const { AGY_MODEL_OPTIONS_VERSION, collapseEffortVariants, parseModelListing, pr
 // - renderer에는 경로/셸 정보가 없는 안전한 뷰만 내보냅니다.
 // 공급자마다 다른 지식(정의, CLI 후보 경로, 모델 목록 조회와 표시명)은 같은 폴더의 claude·codex·agy.js에 있습니다.
 
-const PROBE_TIMEOUT_MS = 5000;
-const MODEL_PROBE_TIMEOUT_MS = 15000;
 // 모델 카탈로그는 CLI 버전이 같아도 서버 쪽에서 바뀔 수 있습니다(Codex model/list는
 // 계정에 열린 모델을 보고합니다). 이 시간이 지나면 캐시로 먼저 응답하고 뒤에서 다시
 // 조회해 갱신합니다.
@@ -83,10 +82,6 @@ function modelOptionsFor(def, models) {
 
 // 공급자 파일. 이 순서가 공급자 목록(PROVIDER_DEFS)의 순서다.
 const PROVIDERS = Object.freeze([claude, codex, agy]);
-
-// 모델/노력 옵션은 설치된 CLI --help에서 검증된 플래그에만 연결됩니다.
-// (claude 2.1.x: --model fable|opus|sonnet, --effort low..max /
-//  codex 0.146: -m/--model, -c model_reasoning_effort=...)
 const PROVIDER_DEFS = Object.freeze(PROVIDERS.map((provider) => provider.definition));
 
 function providerModule(providerId) {

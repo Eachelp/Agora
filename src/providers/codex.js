@@ -9,6 +9,7 @@ const { parseJsonLine, truncateLabel, commandStarted, commandFinished } = requir
 
 // --- 공급자 정의 ---
 
+// 모델/노력 옵션은 설치된 CLI --help에서 검증된 플래그에만 연결됩니다(codex 0.146: -m/--model, -c model_reasoning_effort=...).
 const definition = Object.freeze({
   id: "codex",
   // 이름표는 도구가 아니라 대화 상대(모델 계열)로 적는다. 모델 드롭다운이 이미
