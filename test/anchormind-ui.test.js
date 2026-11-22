@@ -139,7 +139,7 @@ test("방 머리줄: 앱 전체 스위치와 이 프로젝트의 스위치가 �
 test("프로젝트 설정: 'AnchorMind 기억 사용'은 앱 전체 스위치를 켠 뒤에만 보이고, 바꿨을 때만 보내며, 미분류 프로젝트에는 두지 않는다", async () => {
   const patches = [];
   const open = (project, status = { enabled: true }) => {
-    const ui = load([section("function openProjectSettings(", "async function selectProject(")], {
+    const ui = load([section("function openProjectSettings(", "function openNewProjectPopover(")], {
       anchorMindStatus: status, agents: [], applyFullState() {}, confirmInApp: async () => true,
       window: { chatApi: { projectsUpdate: async (_id, patch) => { patches.push(plain(patch)); return {}; } } },
     });
