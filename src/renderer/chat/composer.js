@@ -3,13 +3,19 @@
 
 // 입력창 위 줄: 작성 중 첨부 칩 뒤에 지금 방에 접어 둔 긴 글의 칩을 그린다.
 function renderPendingAttachments() {
-  const pastes = composerPastes.get(activeSessionId) || [];
   attachmentRow.textContent = "";
-  attachmentRow.hidden = pendingAttachments.length === 0 && pastes.length === 0;
   for (const attachment of pendingAttachments) {
     attachmentRow.append(makeAttachmentPill(attachment, { removable: true }));
   }
+  renderComposerPastes();
+}
+
+// 접어 둔 글의 칩만 지금 방 것으로 다시 그린다. 첨부 칩은 그대로 두어 그림 미리보기를 다시 받지 않는다.
+function renderComposerPastes() {
+  const pastes = composerPastes.get(activeSessionId) || [];
+  for (const chip of [...attachmentRow.children].filter((child) => child.classList.contains("is-paste"))) chip.remove();
   pastes.forEach((paste, index) => attachmentRow.append(makePastePill(paste, index)));
+  attachmentRow.hidden = pendingAttachments.length === 0 && pastes.length === 0;
 }
 
 // 입력창에 붙여 넣은 것 가운데 첨부로 받을 파일: 탐색기에서 복사한 파일(경로가 있음)과 캡처 같은 그림.
@@ -56,7 +62,7 @@ function onComposerPaste(event) {
   if (!text) return;
   event.preventDefault();
   composerPastes.set(activeSessionId, [...(composerPastes.get(activeSessionId) || []), { text }]);
-  renderPendingAttachments();
+  renderComposerPastes();
 }
 
 // 접을 만큼 긴 글(1,000자 이상이거나 20줄 이상)이면 줄바꿈을 \n으로 맞추고 끝 공백을 뗀 글을, 아니면 ""를 돌려준다.
@@ -79,8 +85,11 @@ function makePastePill(paste, index) {
   const icon = document.createElement("span");
   icon.className = "attachment-icon";
   icon.textContent = "글";
+  icon.setAttribute("aria-hidden", "true");
   const first = (lines.find((line) => line.trim()) || "").trim();
-  const head = first.length > 20 ? `${first.slice(0, 20)}…` : first;
+  // 글자 단위로 자른다(UTF-16 단위로 자르면 이모지가 반쪽이 된다).
+  const chars = Array.from(first);
+  const head = chars.length > 20 ? `${chars.slice(0, 20).join("")}…` : first;
   const name = document.createElement("span");
   name.className = "attachment-name";
   name.textContent = `붙여넣은 글 ${index + 1} · ${paste.text.length.toLocaleString("ko-KR")}자 · "${head}"`;
@@ -102,7 +111,7 @@ function removeComposerPaste(sessionId, paste) {
   if (left.length > 0) composerPastes.set(sessionId, left);
   else composerPastes.delete(sessionId);
   if (sessionId !== activeSessionId) return;
-  renderPendingAttachments();
+  renderComposerPastes();
   composerInput.focus();
 }
 
@@ -125,7 +134,7 @@ function withPastedTexts(body, pastes) {
 function restoreFailedPastes(sessionId, pastes) {
   if (pastes.length === 0) return;
   composerPastes.set(sessionId, [...pastes, ...(composerPastes.get(sessionId) || [])]);
-  if (sessionId === activeSessionId) renderPendingAttachments();
+  if (sessionId === activeSessionId) renderComposerPastes();
 }
 
 // 참가자를 부를 수 없는 이유. "사용 불가"만 적으면 무엇을 고쳐야 하는지 알 수 없다.
@@ -276,7 +285,7 @@ async function sendCurrentMessage() {
   const draftText = composerInput.value;
   composerInput.value = "";
   // 접어 둔 글도 쓴 글처럼 바로 비운다(다시 눌러 같은 글이 두 번 가지 않게). 실패하면 되돌린다.
-  if (composerPastes.delete(sessionId)) renderPendingAttachments();
+  if (composerPastes.delete(sessionId)) renderComposerPastes();
   closeMentionPopup();
   autoresize();
   const independent = isIndependentResponseMode;

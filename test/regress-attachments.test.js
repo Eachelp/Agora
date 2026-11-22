@@ -209,3 +209,80 @@ test("붙여 넣은 것이 그림이 아니거나 비었거나 너무 크거나 
   // 목록이 아니면 아무것도 하지 않는다.
   assert.deepEqual((await app.invoke("chat:attachments:add-pasted", { sessionId, images: null })).attachments, []);
 });
+
+test("붙여 넣은 그림은 형식 표에 직접 적힌 형식만 받고, 받지 못할 것(10개 넘는 것, 20MiB 넘는 것)은 임시 파일로 쓰기 전에 거른다", async (t) => {
+  const root = mkRoot(t);
+  const app = startApp(root);
+  t.after(() => app.quit());
+  const sessionId = (await app.invoke("chat:state")).activeSessionId;
+  const inherited = await app.invoke("chat:attachments:add-pasted", {
+    sessionId,
+    images: ["constructor", "__proto__", "toString"].map((type) => ({ type, data: pngBytes(9) })),
+  });
+  assert.equal(inherited.attachments.length, 0);
+  assert.deepEqual(inherited.errors.map((entry) => entry.error), Array(3).fill("그림만 붙여 넣을 수 있습니다."));
+  assert.ok(inherited.errors.every((entry) => /^캡처-\d{8}-\d{6}(-\d+)?\.png$/.test(entry.name)), "물려받은 함수 이름이 파일 이름에 들어가면 안 된다");
+
+  const written = [];
+  const writeFileSync = fs.writeFileSync;
+  fs.writeFileSync = function (file, ...rest) {
+    if (String(file).includes("agora-paste-")) written.push(path.basename(String(file)));
+    return writeFileSync.call(this, file, ...rest);
+  };
+  const images = Array.from({ length: 12 }, (_, index) => ({ type: "image/png", data: pngBytes(index) }));
+  images[3] = { type: "image/png", data: new Uint8Array(20 * 1024 * 1024 + 1) };
+  let result;
+  try {
+    result = await app.invoke("chat:attachments:add-pasted", { sessionId, images });
+  } finally {
+    fs.writeFileSync = writeFileSync;
+  }
+  assert.equal(written.length, 9, "앞 10개 가운데 너무 큰 1개를 뺀 9개만 임시 파일로 쓴다");
+  assert.equal(result.attachments.length, 9);
+  assert.deepEqual(result.errors.map((entry) => entry.error), [
+    "파일이 너무 큽니다. (최대 20MiB)",
+    "한 번에 최대 10개까지 첨부할 수 있습니다. (2개 제외)",
+  ]);
+});
+
+test("붙여 넣은 그림을 쓰다 예외가 나도 임시 폴더를 지우고, 임시 폴더를 지우지 못해도 이미 들인 첨부 결과는 돌려준다", async (t) => {
+  const root = mkRoot(t);
+  const app = startApp(root);
+  t.after(() => app.quit());
+  const sessionId = (await app.invoke("chat:state")).activeSessionId;
+  const before = pasteTemps();
+  const writeFileSync = fs.writeFileSync;
+  fs.writeFileSync = function (file, ...rest) {
+    if (String(file).includes("agora-paste-")) throw Object.assign(new Error("디스크 공간이 부족합니다"), { code: "ENOSPC" });
+    return writeFileSync.call(this, file, ...rest);
+  };
+  let failed;
+  try {
+    failed = await app.invoke("chat:attachments:add-pasted", { sessionId, images: [{ type: "image/png", data: pngBytes(1) }] });
+  } finally {
+    fs.writeFileSync = writeFileSync;
+  }
+  assert.deepEqual([failed.ok, failed.error], [false, "디스크 공간이 부족합니다"]);
+  assert.deepEqual(pasteTemps(), before, "예외가 나도 임시 폴더를 지운다");
+
+  const rmSync = fs.rmSync;
+  const warn = console.warn;
+  const warnings = [];
+  fs.rmSync = function (target, ...rest) {
+    if (String(target).includes("agora-paste-")) throw Object.assign(new Error("다른 프로그램이 쓰는 중입니다"), { code: "EBUSY" });
+    return rmSync.call(this, target, ...rest);
+  };
+  console.warn = (...args) => warnings.push(args.join(" "));
+  let result;
+  try {
+    result = await app.invoke("chat:attachments:add-pasted", { sessionId, images: [{ type: "image/png", data: pngBytes(2) }] });
+  } finally {
+    fs.rmSync = rmSync;
+    console.warn = warn;
+    for (const name of pasteTemps()) if (!before.includes(name)) fs.rmSync(path.join(os.tmpdir(), name), { recursive: true, force: true });
+  }
+  assert.equal(result.ok, true, "임시 폴더를 지우지 못한 것 때문에 실패로 돌려주면 안 된다");
+  assert.deepEqual([result.attachments.length, result.pendingAttachments.length], [1, 1]);
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /임시 폴더를 지우지 못했습니다/);
+});

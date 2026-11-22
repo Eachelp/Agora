@@ -20,13 +20,13 @@ function deferred() {
 
 function loadComposer() {
   const requests = [];
-  const calls = { pasted: 0 };
+  const calls = { pasted: 0, pills: 0, focus: 0 };
   const input = new FakeNode("textarea");
   Object.assign(input, {
     selectionStart: 0,
     selectionEnd: 0,
     setSelectionRange(start, end) { input.selectionStart = start; input.selectionEnd = end; },
-    focus() {},
+    focus() { calls.focus += 1; },
   });
   const context = {
     document: makeDocument(),
@@ -38,7 +38,11 @@ function loadComposer() {
     composerPastes: new Map(),
     composerInput: input,
     attachmentRow: new FakeNode("div"),
-    makeAttachmentPill: (attachment) => Object.assign(new FakeNode("span"), { className: "attachment-pill", own: attachment.name }),
+    // 첨부 칩을 그릴 때마다(실제로는 그림 미리보기를 받을 때마다) 센다.
+    makeAttachmentPill: (attachment) => {
+      calls.pills += 1;
+      return Object.assign(new FakeNode("span"), { className: "attachment-pill", own: attachment.name });
+    },
     window: {
       chatApi: {
         pathForFile: (file) => file.path || "",
@@ -59,7 +63,7 @@ function loadComposer() {
   vm.runInContext([
     rendererDeclarations("call", "pendingNotices", "switchActiveSession", "forgetRoom", "restoreFailedDraft"),
     rendererDeclarations(
-      "renderPendingAttachments", "onComposerPaste", "foldedPasteText", "pastedAttachmentFiles", "pasteAttachments",
+      "renderPendingAttachments", "renderComposerPastes", "onComposerPaste", "foldedPasteText", "pastedAttachmentFiles", "pasteAttachments",
       "makePastePill", "removeComposerPaste", "expandComposerPaste", "withPastedTexts", "restoreFailedPastes", "sendCurrentMessage",
     ),
     rendererSection('composerInput.addEventListener("paste"', "// --- 멘션 자동완성 ---"),
@@ -100,10 +104,14 @@ test("1,000자 이상이거나 20줄 이상인 글만 칩으로 접고, 쓰던 �
   assert.equal(ui.composerInput.value, "쓰던 본문");
   assert.equal(ui.attachmentRow.hidden, false);
   assert.deepEqual(labels(ui), ["붙여넣은 글 1 · 1,000자 · \"" + "가".repeat(20) + "…\"", "붙여넣은 글 2 · 39자 · \"줄\""]);
+  assert.equal(chips(ui)[0].byClass("attachment-icon")[0].getAttribute("aria-hidden"), "true", "'글' 표시는 화면 읽기에서 뺀다(첨부 칩과 같다)");
   assert.equal(pasteTexts(ui, "room-a")[1], Array(20).fill("줄").join("\n"), "줄바꿈은 \\n으로 맞추고 끝 줄바꿈은 뗀다");
+
+  assert.equal(paste(ui, "😀".repeat(30) + "\n" + "가".repeat(1000)), true);
+  assert.equal(labels(ui)[2], "붙여넣은 글 3 · 1,061자 · \"" + "😀".repeat(20) + "…\"", "첫머리는 글자 단위로 잘라 이모지가 반쪽이 되지 않는다");
 });
 
-test("글자와 그림이 함께 오면(엑셀·워드 복사) 글자 규칙을 따르고, 그림만이면 첨부해 첨부 칩 뒤에 글 칩을 둔다", async () => {
+test("글자와 그림이 함께 오면(엑셀·워드 복사) 글자 규칙을 따르고, 그림만이면 첨부해 첨부 칩 뒤에 글 칩을 두며, 칩을 다뤄도 첨부 칩은 다시 그리지 않는다", async () => {
   const { ui, calls } = loadComposer();
   enter(ui, "room-a");
   const image = { name: "image.png", type: "image/png", arrayBuffer: async () => new ArrayBuffer(1) };
@@ -114,6 +122,13 @@ test("글자와 그림이 함께 오면(엑셀·워드 복사) 글자 규칙을 
   assert.equal(calls.pasted, 1, "그림만 온 붙여넣기만 첨부한다");
   assert.deepEqual(ui.attachmentRow.children.map((child) => child.className), ["attachment-pill", "attachment-pill is-paste"]);
   assert.deepEqual(pasteTexts(ui, "room-a"), [table]);
+
+  const pills = calls.pills;
+  paste(ui, LONG_C);
+  chips(ui)[0].byClass("attachment-remove")[0].click();
+  assert.equal(calls.pills, pills, "칩을 접거나 빼도 첨부 칩(그림 미리보기)은 다시 그리지 않는다");
+  assert.deepEqual(ui.attachmentRow.children.map((child) => child.className), ["attachment-pill", "attachment-pill is-paste"]);
+  assert.deepEqual(pasteTexts(ui, "room-a"), [LONG_C]);
 });
 
 test("보내면 본문 뒤에 [붙여넣은 글 N]을 붙인 차례대로 잇고, 칩을 바로 비워 다시 눌러도 같은 글이 또 가지 않는다", async () => {
@@ -166,34 +181,41 @@ test("전송이 실패하면 칩은 보낸 방으로 돌아가 그사이 접은 
   assert.equal(ui.composerPastes.has("room-a"), true);
 });
 
-test("칩을 누르면 글을 입력창의 캐럿 자리에 펼치고(고른 글자는 지우지 않는다), ×는 입력창을 건드리지 않고 칩만 뺀다", () => {
-  const { ui } = loadComposer();
+test("칩을 누르면 글을 입력창의 캐럿 자리에 펼치고(고른 글자는 지우지 않는다), ×는 입력창을 건드리지 않고 칩만 빼며, 초점은 입력창으로 돌아온다", () => {
+  const { ui, calls } = loadComposer();
   enter(ui, "room-a");
   paste(ui, LONG_A);
   paste(ui, LONG_B);
   ui.composerInput.value = "앞뒤";
   ui.composerInput.setSelectionRange(0, 1);
+  const focused = calls.focus;
   chips(ui)[1].byClass("paste-open")[0].click();
   assert.equal(ui.composerInput.value, "앞" + LONG_B + "뒤");
   assert.equal(ui.composerInput.selectionStart, 1 + LONG_B.length);
   assert.deepEqual(pasteTexts(ui, "room-a"), [LONG_A]);
   assert.equal(chips(ui).length, 1);
+  assert.equal(calls.focus, focused + 1, "누른 칩이 사라져도 초점은 입력창으로 돌아온다");
 
   chips(ui)[0].byClass("attachment-remove")[0].click();
   assert.equal(ui.composerInput.value, "앞" + LONG_B + "뒤");
   assert.deepEqual([chips(ui).length, ui.attachmentRow.hidden, ui.composerPastes.has("room-a")], [0, true, false]);
+  assert.equal(calls.focus, focused + 2);
 });
 
-test("방이 바뀐 뒤 남은 칩을 눌러도 새 방의 입력창에 글을 풀지 않고, ×는 그 칩의 방에서 뺀다", () => {
+test("스냅숏 없이 방만 바뀌어도 칩은 새 방 것으로 바뀌고, 손에 남은 옛 칩을 눌러도 새 방 입력창에 글을 풀지 않는다", () => {
   const { ui } = loadComposer();
+  enter(ui, "room-b");
+  paste(ui, LONG_B);
   enter(ui, "room-a");
   paste(ui, LONG_A);
   const stale = chips(ui)[0];
-  // chat:sessions-changed는 입력창 위 줄을 다시 그리지 않고 방만 바꾼다.
+  // chat:sessions-changed는 새 방 스냅숏 없이 방만 바꾼다(applyFullState를 거치지 않는다).
   ui.switchActiveSession("room-b");
+  assert.deepEqual(labels(ui), ["붙여넣은 글 1 · " + LONG_B.length + "자 · \"로그 0\""], "보이는 칩과 Enter로 나갈 글이 같은 방 것이어야 한다");
   stale.byClass("paste-open")[0].click();
   assert.equal(ui.composerInput.value, "");
   assert.deepEqual(pasteTexts(ui, "room-a"), [LONG_A]);
   stale.byClass("attachment-remove")[0].click();
-  assert.equal(ui.composerPastes.has("room-a"), false);
+  assert.equal(ui.composerPastes.has("room-a"), false, "×는 그 칩의 방에서 뺀다");
+  assert.equal(chips(ui).length, 1, "다른 방의 칩을 빼도 지금 방 칩은 그대로다");
 });

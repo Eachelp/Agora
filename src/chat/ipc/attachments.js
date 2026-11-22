@@ -8,7 +8,13 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { INLINE_TEXT_LIMIT } = require("../chat-argv");
-const { readInlineText, importAttachment } = require("../chat-attachments");
+const { readInlineText, importAttachment, MAX_FILE_BYTES } = require("../chat-attachments");
+
+// 한 번에 들일 수 있는 첨부 수. 넘는 것은 빼고 이유를 알린다.
+const MAX_FILES_PER_ADD = 10;
+function tooManyFilesError(count) {
+  return { name: "첨부 제한", error: `한 번에 최대 ${MAX_FILES_PER_ADD}개까지 첨부할 수 있습니다. (${count - MAX_FILES_PER_ADD}개 제외)` };
+}
 
 // 입력창에 붙여 넣은 그림(클립보드의 캡처처럼 파일 경로가 없는 그림)의 형식과 저장할 확장자.
 const PASTED_IMAGE_EXTENSIONS = Object.freeze({
@@ -164,7 +170,7 @@ function createAttachmentHelpers(ctx) {
     const errors = [];
     let sessionBytes = ctx.store.sessionAttachmentsSize(sessionId);
     const sourceCount = filePaths.length;
-    for (const filePath of filePaths.slice(0, 10)) {
+    for (const filePath of filePaths.slice(0, MAX_FILES_PER_ADD)) {
       const result = importAttachment({
         sourcePath: filePath,
         attachmentsDir: ctx.store.attachmentsDir(sessionId),
@@ -178,9 +184,7 @@ function createAttachmentHelpers(ctx) {
         errors.push({ name: path.basename(String(filePath)), error: result.error });
       }
     }
-    if (sourceCount > 10) {
-      errors.push({ name: "첨부 제한", error: `한 번에 최대 10개까지 첨부할 수 있습니다. (${sourceCount - 10}개 제외)` });
-    }
+    if (sourceCount > MAX_FILES_PER_ADD) errors.push(tooManyFilesError(sourceCount));
     return {
       attachments,
       errors,
@@ -188,20 +192,26 @@ function createAttachmentHelpers(ctx) {
     };
   }
 
-  // 붙여 넣은 그림({ type, data })을 임시 폴더에 파일로 쓴 뒤 파일 첨부와 같은 길(importPaths)로 들인다. 크기·실행 파일·개수
-  // 검사와 사본 저장은 importPaths가 맡고, 여기서는 그림 형식이 아니거나 내용이 빈 것만 거른다. 임시 폴더는 늘 지운다.
+  // 붙여 넣은 그림({ type, data })을 임시 폴더에 파일로 쓴 뒤 파일 첨부와 같은 길(importPaths)로 들인다. 실행 파일·방 용량 검사와
+  // 사본 저장은 importPaths가 맡는다. 여기서는 그림 형식이 아니거나 내용이 빈 것을 거르고, 어차피 받지 못할 것(한 번에 10개를
+  // 넘는 것, 20MiB를 넘는 것)은 임시 파일로 쓰기 전에 거른다. 임시 폴더는 늘 지우되, 지우지 못해도 이미 들인 첨부의 결과는 돌려준다.
   function importPastedImages(sessionId, images) {
     const now = new Date();
     const errors = [];
     const filePaths = [];
     const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "agora-paste-"));
     try {
-      images.forEach((image, index) => {
-        const extension = PASTED_IMAGE_EXTENSIONS[image?.type];
+      images.slice(0, MAX_FILES_PER_ADD).forEach((image, index) => {
+        // 형식 표에 직접 적힌 것만 받는다("constructor" 같은 물려받은 이름은 그림 형식이 아니다).
+        const extension = Object.hasOwn(PASTED_IMAGE_EXTENSIONS, image?.type) ? PASTED_IMAGE_EXTENSIONS[image.type] : "";
         const data = image?.data;
         const name = pastedImageName(now, index, extension || "png");
         if (!extension || !ArrayBuffer.isView(data) || data.byteLength === 0) {
           errors.push({ name, error: "그림만 붙여 넣을 수 있습니다." });
+          return;
+        }
+        if (data.byteLength > MAX_FILE_BYTES) {
+          errors.push({ name, error: `파일이 너무 큽니다. (최대 ${Math.floor(MAX_FILE_BYTES / 1024 / 1024)}MiB)` });
           return;
         }
         const filePath = path.join(tempDir, name);
@@ -209,9 +219,14 @@ function createAttachmentHelpers(ctx) {
         filePaths.push(filePath);
       });
       const result = importPaths(sessionId, filePaths);
-      return { ...result, errors: [...errors, ...result.errors] };
+      const over = images.length > MAX_FILES_PER_ADD ? [tooManyFilesError(images.length)] : [];
+      return { ...result, errors: [...errors, ...result.errors, ...over] };
     } finally {
-      fs.rmSync(tempDir, { recursive: true, force: true });
+      try {
+        fs.rmSync(tempDir, { recursive: true, force: true });
+      } catch (error) {
+        console.warn("[Agora] 붙여 넣은 그림의 임시 폴더를 지우지 못했습니다:", tempDir, error && (error.message || error));
+      }
     }
   }
 

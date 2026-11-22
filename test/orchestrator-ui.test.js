@@ -335,7 +335,7 @@ test("방을 옮기면(스냅숏 없이도) 이전 방의 라운드·실행 횟�
     orchestration: { active: true, round: 3, executions: 7, leadId: "claude" },
     composerDrafts: new Map(),
     composerInput: { value: "" },
-    closePopover() {}, closeMentionPopup() {}, settleConfirm() {}, parkApproval() {}, autoresize() {},
+    closePopover() {}, closeMentionPopup() {}, settleConfirm() {}, parkApproval() {}, autoresize() {}, renderComposerPastes() {},
   };
   vm.createContext(context);
   vm.runInContext(rendererDeclarations("switchActiveSession", "forgetRoom", "pendingNotices", "showPendingNotices", "restoreFailedDraft"), context);

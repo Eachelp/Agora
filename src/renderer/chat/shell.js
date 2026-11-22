@@ -92,6 +92,9 @@ function switchActiveSession(nextId) {
   activeSessionId = nextId;
   composerInput.value = (nextId && composerDrafts.get(nextId)) || "";
   autoresize();
+  // 접어 둔 글의 칩도 새 방 것으로 바로 바꾼다. 스냅숏 없이 방만 바뀌는 경로에서 이전 방 칩이 보이는 채로
+  // Enter를 누르면 보이지 않는 새 방 칩의 글이 나가기 때문이다. 첨부 칩은 뒤이어 오는 새 방 스냅숏이 채운다.
+  renderComposerPastes();
 }
 
 // 삭제한 방의 초안(쓰던 글, 접어 둔 붙여넣기 글)과 보류 안내를 지운다.

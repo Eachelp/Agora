@@ -44,7 +44,7 @@ function loadRoom() {
     },
     confirmInApp: async () => true,
     closePopover() {}, closeMentionPopup() {}, settleConfirm() {}, autoresize() {},
-    renderHeader() {}, syncComposerLock() {}, parkApproval() {}, renderPendingAttachments() {}, flashNotice() {},
+    renderHeader() {}, syncComposerLock() {}, parkApproval() {}, renderPendingAttachments() {}, renderComposerPastes() {}, flashNotice() {},
   };
   vm.createContext(context);
   vm.runInContext([
