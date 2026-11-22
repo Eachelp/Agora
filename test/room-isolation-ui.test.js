@@ -8,9 +8,10 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
+const { chatRendererSource } = require("./source-helpers.cjs");
 
 const ROOT = path.join(__dirname, "..");
-const source = fs.readFileSync(path.join(ROOT, "src", "chat.js"), "utf8");
+const source = chatRendererSource();
 
 function section(start, end) {
   const from = source.indexOf(start);

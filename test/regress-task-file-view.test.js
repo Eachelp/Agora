@@ -9,6 +9,7 @@ const os = require("node:os");
 const path = require("node:path");
 const vm = require("node:vm");
 const { createChatFeature } = require("../src/chat/chat-ipc");
+const { chatRendererScripts } = require("./source-helpers.cjs");
 
 const ROOT = path.join(__dirname, "..");
 const read = (file) => fs.readFileSync(path.join(ROOT, file), "utf8");
@@ -233,7 +234,7 @@ function loadRenderer(state, readResult) {
     usageView: context.window.usageView,
     awaitingView: context.window.awaitingView, questionCard: context.window.questionCard,
   });
-  vm.runInContext(read("src/chat.js"), context, { filename: "src/chat.js" });
+  for (const script of chatRendererScripts()) vm.runInContext(script.text, context, { filename: script.file });
   return { elements, calls };
 }
 

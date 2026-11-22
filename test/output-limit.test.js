@@ -6,15 +6,16 @@ const path = require("node:path");
 
 const { ChatStore } = require("../src/chat/chat-store");
 const { createRunLogWriter, MAX_RUN_LOG_FILES } = require("../src/chat/chat-ipc");
+const { chatRendererSource, chatIpcSource } = require("./source-helpers.cjs");
 
 function source(relativePath) {
   return fs.readFileSync(path.join(__dirname, "..", relativePath), "utf8");
 }
 
 const runnerJs = source("src/chat/chat-agent-runner.js");
-const chatJs = source("src/chat.js");
+const chatJs = chatRendererSource();
 const chatCss = source("src/chat.css");
-const chatIpcJs = source("src/chat/chat-ipc.js");
+const chatIpcJs = chatIpcSource();
 const chatStoreJs = source("src/chat/chat-store.js");
 const mainJs = source("src/main.js");
 

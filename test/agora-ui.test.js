@@ -3,6 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
+const { chatRendererSource, chatIpcSource } = require("./source-helpers.cjs");
 
 const ROOT = path.join(__dirname, "..");
 const read = (file) => fs.readFileSync(path.join(ROOT, file), "utf8");
@@ -31,8 +32,8 @@ test("Agora는 채팅으로 시작하고 CodePet 레거시가 남아 있지 않�
 // 어긋나면 버튼이 조용히 아무 일도 하지 않으므로 소스에서 맞춰 본다.
 test("답변 대기 × 버튼의 IPC 채널이 preload·main·렌더러에서 일치한다", () => {
   const preload = read("src/chat-preload.js");
-  const ipc = read("src/chat/chat-ipc.js");
-  const renderer = read("src/chat.js");
+  const ipc = chatIpcSource();
+  const renderer = chatRendererSource();
   const view = read("src/awaiting-view.js");
   assert.match(preload, /AWAITING_DISMISS: "chat:awaiting:dismiss"/);
   assert.match(
@@ -48,7 +49,7 @@ test("답변 대기 × 버튼의 IPC 채널이 preload·main·렌더러에서 �
 // 설정 '답변 대기 표시'를 끄면 채팅 화면은 대기 바와 칩의 대기 점을 그리지 않는다.
 // 상태는 방이 계속 갖고 있으므로 다시 켜면 그대로 보인다.
 test("채팅 화면은 appearance.showAwaiting으로 답변 대기 표시를 끄고 켠다", () => {
-  const renderer = read("src/chat.js");
+  const renderer = chatRendererSource();
   assert.match(renderer, /let showAwaiting = true;/);
   assert.match(renderer, /const nextShowAwaiting = appearance\?\.showAwaiting !== false;[\s\S]*?renderAgents\(\);/);
   assert.match(renderer, /const awaiting = showAwaiting && Boolean\(agent\.awaitingUser\);/);
@@ -58,7 +59,7 @@ test("채팅 화면은 appearance.showAwaiting으로 답변 대기 표시를 끄
 test("채팅 화면의 설정 버튼이 기존 설정 창을 연다", () => {
   const html = read("src/chat.html");
   const preload = read("src/chat-preload.js");
-  const renderer = read("src/chat.js");
+  const renderer = chatRendererSource();
   const main = read("src/main.js");
   const chatWindow = read("src/chat/chat-window.js");
   assert.match(html, /id="btn-settings"/);
@@ -132,8 +133,8 @@ test("Agora 화면 재배치는 기존 채팅 제어 연결을 유지한다", ()
 
 test("사이드바는 프로젝트 토글 트리 하나로 통합된다", () => {
   const html = read("src/chat.html");
-  const renderer = read("src/chat.js");
-  const ipc = read("src/chat/chat-ipc.js");
+  const renderer = chatRendererSource();
+  const ipc = chatIpcSource();
   // 별도 "채팅" 섹션은 사라지고 채팅은 각 프로젝트 아래에 중첩됩니다.
   assert.doesNotMatch(html, /id="chats-heading"|id="btn-new-session"|id="session-list"/);
   assert.match(html, /class="project-list project-tree"/);
@@ -159,7 +160,7 @@ test("사이드바는 프로젝트 토글 트리 하나로 통합된다", () => 
 // 창 왼쪽 끝에 반쯤 잘렸다. 접기는 사이드바 머리줄에, 펼치기는 대화 제목 앞에 둔다.
 test("사이드바 접기는 머리줄에, 펼치기는 대화 제목 앞에 있다", () => {
   const html = read("src/chat.html");
-  const renderer = read("src/chat.js");
+  const renderer = chatRendererSource();
   const css = read("src/chat.css");
   const head = html.slice(html.indexOf('class="sidebar-head"'), html.indexOf('id="project-list"'));
   assert.match(head, /id="sidebar-toggle"/, "접기 버튼은 사이드바 머리줄에 있어야 합니다");
@@ -178,7 +179,7 @@ test("사이드바 접기는 머리줄에, 펼치기는 대화 제목 앞에 있
 // 예전에는 가운데 정렬 버튼 셋이 한 줄에 끼어 위 "사용량"과 왼쪽 끝선이 어긋났다.
 test("사이드바 하단은 아이콘·이름 칸이 맞는 세로 목록이다", () => {
   const html = read("src/chat.html");
-  const renderer = read("src/chat.js");
+  const renderer = chatRendererSource();
   const foot = html.slice(html.indexOf('class="sidebar-foot"'), html.indexOf("</aside>"));
   for (const id of ["btn-usage-fold", "btn-doctor", "btn-settings"]) {
     const start = foot.indexOf(`id="${id}"`);
@@ -194,7 +195,7 @@ test("사이드바 하단은 아이콘·이름 칸이 맞는 세로 목록이다
 // 배지·버튼 문구의 이모지(📊 📋 🗂 💡 ⚡ ⚠ 📄 📦)는 같은 줄의 다른 배지와 크기·색이
 // 맞지 않아 눈에 거슬렸고, 파일 아이콘 두 가지로는 PDF와 ZIP도 구분되지 않았다.
 test("메시지 배지·버튼 문구에 이모지를 쓰지 않는다", () => {
-  const renderer = read("src/chat.js");
+  const renderer = chatRendererSource();
   assert.doesNotMatch(renderer, /textContent = [`"'][^`"'\n]*(📊|📋|🗂|💡|⚡|⚠|📄|📦|\\u\{1F4A1\})/u);
   assert.match(renderer, /extension\.toUpperCase\(\)/, "첨부는 확장자로 표시합니다");
 });
@@ -203,7 +204,7 @@ test("메시지 배지·버튼 문구에 이모지를 쓰지 않는다", () => {
 // 클릭해도 focus 전환이 없어 IME 입력 컨텍스트가 갱신되지 않는다(계측으로 확인).
 // blur 시 실제로 focus를 놓고 복귀 시 다음 프레임에 되돌려 준다.
 test("창 blur 시 composer focus를 실제로 놓고 복귀 시 되돌린다", () => {
-  const renderer = read("src/chat.js");
+  const renderer = chatRendererSource();
   assert.ok(renderer.includes("imeRefocusTarget"), "IME 복구 대상을 기억해야 합니다");
   assert.ok(renderer.includes("active.blur()"), "창 blur 시 DOM focus를 실제로 놓아야 합니다");
   assert.ok(renderer.includes("requestAnimationFrame"), "복귀 후 다음 프레임에 focus를 돌려줘야 합니다");
@@ -212,7 +213,7 @@ test("창 blur 시 composer focus를 실제로 놓고 복귀 시 되돌린다", 
 });
 
 test("자동 승인은 패널에서 명시적으로 확인한 뒤에만 저장한다", async () => {
-  const source = read("src/chat.js");
+  const source = chatRendererSource();
   const start = source.indexOf('    const autoApproveToggle = document.createElement("input");');
   const end = source.indexOf('\n    if (provider.status === "gui-only"', start);
   assert.ok(start > 0 && end > start);
@@ -247,7 +248,7 @@ test("자동 승인은 패널에서 명시적으로 확인한 뒤에만 저장�
 });
 
 test("모델 설정을 닫는 첫 클릭이 입력칸에 그대로 전달된다", () => {
-  const renderer = read("src/chat.js");
+  const renderer = chatRendererSource();
   const css = read("src/chat.css");
   assert.match(css, /\.popover-backdrop\.is-pass-through\s*\{\s*pointer-events:\s*none;/);
   const agentPopover = renderer.slice(renderer.indexOf("function openAgentPopover("), renderer.indexOf("async function configureAgent("));
@@ -286,7 +287,7 @@ test("모델 설정을 닫는 첫 클릭이 입력칸에 그대로 전달된다"
 // 사이드바 행은 VS Code / Slack처럼 한 줄이다. 연결 폴더와 시각은 줄바꿈 없이
 // 이름 옆에 흐리게 붙고, 폴더명이 프로젝트 이름과 같으면 중복이라 숨긴다.
 test("사이드바 행은 한 줄이고 부차 정보가 먼저 줄어든다", () => {
-  const renderer = read("src/chat.js");
+  const renderer = chatRendererSource();
   const css = read("src/chat.css");
   // 폴더명이 이름과 같으면 표시하지 않는다.
   assert.ok(renderer.includes("folder !== project.name"), "폴더명 중복은 숨겨야 합니다");
@@ -305,7 +306,7 @@ test("사이드바 행은 한 줄이고 부차 정보가 먼저 줄어든다", (
 // 토론에는 Run이 없다. 전문 실행 Recorder 단계로 보내면 run 권한과 Professional
 // session identity를 요구해 합의로 끝날 때마다 실패했다. 일반 턴으로 실행해야 한다.
 test("토론 자동 기록은 전문 실행 경로를 타지 않는다", () => {
-  const ipc = read("src/chat/chat-ipc.js");
+  const ipc = chatIpcSource();
   const body = ipc.slice(ipc.indexOf("async function recordDiscussion"));
   const fn = body.slice(0, body.indexOf("\n  function "));
   assert.match(fn, /discussionSummary: { record: true[,} ]/, "토론 기록은 대화를 읽는 일반 턴이어야 합니다");
@@ -315,7 +316,7 @@ test("토론 자동 기록은 전문 실행 경로를 타지 않는다", () => {
 
 test("사용량 스트립은 접기/펼치기이고 접힌 동안 조회하지 않는다", () => {
   const html = read("src/chat.html");
-  const renderer = read("src/chat.js");
+  const renderer = chatRendererSource();
   assert.match(html, /id="btn-usage-fold"/);
   assert.match(html, /id="btn-usage"[^>]*hidden/);
   assert.match(renderer, /agora\.chat\.usageOpen/);
@@ -328,7 +329,7 @@ test("사용량 스트립은 접기/펼치기이고 접힌 동안 조회하지 �
 // 깎았고 같은 기능의 입구가 둘이라 어느 쪽이 정본인지도 흐렸다.
 test("모델 설정 진입점은 대화방 참가자 칩 하나다", () => {
   const html = read("src/chat.html");
-  const renderer = read("src/chat.js");
+  const renderer = chatRendererSource();
   // 세로 레일의 흔적이 마크업·렌더러 어디에도 남지 않아야 한다.
   assert.doesNotMatch(html, /app-rail|id="rail-/);
   assert.doesNotMatch(renderer, /railAgentButtons|renderRailLabels|setRailActive|openRailAgentSettings/);
@@ -351,7 +352,7 @@ test("Agora 채팅 화면은 기능 라벨을 간결하게 유지한다", () => 
 test("작업공간은 창 전체를 쓰고 상단 줄은 역할별로 한 줄씩 쌓인다", () => {
   const html = read("src/chat.html");
   const css = read("src/chat.css");
-  const renderer = read("src/chat.js");
+  const renderer = chatRendererSource();
   assert.match(html, /class="workspace-shell"[^>]*>[\s\S]*id="sidebar"[\s\S]*id="chat-scroll"/);
   // 레일을 걷어낸 뒤로 강조색 테두리는 창 가장자리 파란 선으로만 남았다.
   assert.match(css, /\.workspace-shell \{[^}]*margin: 0/);
@@ -392,13 +393,13 @@ test("좁은 창에서도 상단 줄의 칸 이름이 어긋나지 않는다", (
 });
 
 test("저장된 UI 테마가 채팅 화면의 색상 변수에 적용된다", () => {
-  const renderer = read("src/chat.js");
+  const renderer = chatRendererSource();
   assert.match(renderer, /appearance\?\.uiTheme/);
   assert.match(renderer, /root\.style\.setProperty\(`--\$\{key\}`, value\)/);
 });
 
 test("에이전트 아바타는 애니메이션 캐릭터 대신 공급자 로고를 사용한다", () => {
-  const renderer = read("src/chat.js");
+  const renderer = chatRendererSource();
   assert.match(renderer, /claude: \{ icon: "\.\/chat-assets\/agent-claude\.svg"/);
   assert.match(renderer, /codex: \{ icon: "\.\/chat-assets\/agent-codex\.svg"/);
   assert.match(renderer, /agy: \{ icon: "\.\/chat-assets\/agent-agy\.png"/);
@@ -452,8 +453,8 @@ test("앱 아이콘은 Ἀ 기반이고 macOS 최소 크기(512)를 충족한다
 test("프로젝트 아래에 여러 대화를 묶는 화면과 IPC 연결이 있다", () => {
   const html = read("src/chat.html");
   const preload = read("src/chat-preload.js");
-  const renderer = read("src/chat.js");
-  const ipc = read("src/chat/chat-ipc.js");
+  const renderer = chatRendererSource();
+  const ipc = chatIpcSource();
 
   for (const id of ["project-list", "btn-new-project"]) {
     assert.match(html, new RegExp(`id="${id}"`));
@@ -520,14 +521,14 @@ test("KaTeX 수식 렌더러가 오프라인 자산으로 채팅 화면에 포�
   ]) {
     assert.ok(fs.statSync(path.join(ROOT, file)).size > 0, file + " should not be empty");
   }
-  const renderer = read("src/chat.js");
+  const renderer = chatRendererSource();
   assert.match(renderer, /function renderMathIfAvailable\(container\)/);
   assert.match(renderer, /renderMathInElement/);
 });
 
 test("대화 이름 바꾸기는 우클릭 메뉴·⋯ 버튼·F2·제목 클릭으로 열린다", () => {
   const html = read("src/chat.html");
-  const renderer = read("src/chat.js");
+  const renderer = chatRendererSource();
   const css = read("src/chat.css");
 
   // 제목은 클릭 가능한 버튼이라 한 번 클릭으로 편집에 들어갑니다.
@@ -554,7 +555,7 @@ test("대화 이름 바꾸기는 우클릭 메뉴·⋯ 버튼·F2·제목 클릭
 
 test("사용량은 채팅 사이드바에서 바로 보이고 설정은 사용량 탭으로 열린다", () => {
   const html = read("src/chat.html");
-  const renderer = read("src/chat.js");
+  const renderer = chatRendererSource();
   const preload = read("src/chat-preload.js");
   const main = read("src/main.js");
   const css = read("src/chat.css");
@@ -622,7 +623,7 @@ test("채팅 화면 컨트롤은 인라인 스타일 없이 공통 크기 토큰
 });
 
 test("에이전트가 낸 파일 경로와 링크가 읽을 수 있는 형태로 나온다", () => {
-  const renderer = read("src/chat.js");
+  const renderer = chatRendererSource();
   const markdown = read("src/chat-markdown.js");
   const css = read("src/chat.css");
 
@@ -639,7 +640,7 @@ test("에이전트가 낸 파일 경로와 링크가 읽을 수 있는 형태로
 });
 
 test("상단 적용 방식은 짧은 라벨로 두고 상세는 툴팁으로 넘긴다", () => {
-  const renderer = read("src/chat.js");
+  const renderer = chatRendererSource();
   assert.match(renderer, /enforcementHint\.textContent = \[\.\.\.enforcementKinds\]\.join/);
   assert.match(renderer, /enforcementHint\.title = enforcementDetail/);
   assert.match(renderer, /permissionSelect\.title = enforcementDetail/);
@@ -648,7 +649,7 @@ test("상단 적용 방식은 짧은 라벨로 두고 상세는 툴팁으로 넘
 });
 
 test("연속된 시스템 알림은 접히고 다시 펼칠 수 있다", () => {
-  const renderer = read("src/chat.js");
+  const renderer = chatRendererSource();
   const css = read("src/chat.css");
   assert.match(renderer, /const SYSTEM_RUN_VISIBLE = 3/);
   assert.match(renderer, /function trailingSystemRun\(\)/);
@@ -659,7 +660,7 @@ test("연속된 시스템 알림은 접히고 다시 펼칠 수 있다", () => {
 });
 
 test("토론 종료 알림은 결론 종합 버튼을 제공하고 토론 종합 배지 스타일이 정의되어 있다", () => {
-  const renderer = read("src/chat.js");
+  const renderer = chatRendererSource();
   const css = read("src/chat.css");
   assert.match(renderer, /openDiscussionSummaryPopover/);
   assert.match(renderer, /discussion-summary-button/);
@@ -671,7 +672,7 @@ test("토론 종료 알림은 결론 종합 버튼을 제공하고 토론 종합
 // 참가자 이름은 provider-capabilities 한 곳에서만 온다. HTML에 이름을 또 박으면
 // 개명할 때마다 어긋나는데, 레일을 지우면서 그 중복이 함께 사라졌다.
 test("참가자 이름은 HTML에 박지 않고 렌더러가 채운다", () => {
-  const renderer = read("src/chat.js");
+  const renderer = chatRendererSource();
   const html = read("src/chat.html");
   // 칩 본문은 @id뿐이고 사람이 읽는 이름은 툴팁이 맡는다.
   assert.ok(renderer.includes("function agentChipHint(agent)"), "칩 툴팁 함수가 있어야 합니다");
@@ -682,7 +683,7 @@ test("참가자 이름은 HTML에 박지 않고 렌더러가 채운다", () => {
 });
 
 test("동시에 도는 턴 목록이 화면 상태까지 전달된다", () => {
-  const renderer = read("src/chat.js");
+  const renderer = chatRendererSource();
   // 방이 running을 실어 보내는데 렌더러가 버리면 그 필드는 죽은 값이 된다.
   assert.match(renderer, /running: Array\.isArray\(state\.running\) \? state\.running : \[\]/);
   assert.match(renderer, /roomTurnState = \{ current: null, running: \[\]/);
@@ -692,7 +693,7 @@ test("동시에 도는 턴 목록이 화면 상태까지 전달된다", () => {
 // DOM 스텁 위에서 그대로 돌린다(문자열 검사가 아니라 동작 확인).
 function loadComposerLock(locked) {
   const vm = require("node:vm");
-  const src = read("src/chat.js");
+  const src = chatRendererSource();
   const start = src.indexOf("function lockComposer(locked) {");
   assert.ok(start > 0, "입력칸 잠금 코드를 찾지 못했습니다");
   // 다음 최상위 함수 직전까지가 lockComposer의 본문이다.
@@ -735,7 +736,7 @@ test("도구 실행 권한 요청 중에만 입력칸이 잠기고, 끝나면 �
 // 실제 mentionTargets()를 스텁 위에서 돌린다.
 function loadMentionTargets({ agents }) {
   const vm = require("node:vm");
-  const src = read("src/chat.js");
+  const src = chatRendererSource();
   const start = src.indexOf("function agentUnavailableReason(agent) {");
   const end = src.indexOf("function closeMentionPopup(");
   assert.ok(start > 0 && end > start, "멘션 대상 코드를 찾지 못했습니다");
@@ -784,7 +785,7 @@ test("부를 수 없는 멘션 대상에는 이유가 붙는다", () => {
 // 실제 agentChipHint를 격리해 돌린다.
 test("참가자 칩 툴팁은 이름과 못 쓰는 이유를 말한다", () => {
   const vm = require("node:vm");
-  const src = read("src/chat.js");
+  const src = chatRendererSource();
   const start = src.indexOf("function agentChipHint(agent) {");
   const end = src.indexOf("\n}\n", start) + 3;
   const reasonStart = src.indexOf("function agentUnavailableReason(agent) {");
@@ -812,7 +813,7 @@ test("참가자 칩 툴팁은 이름과 못 쓰는 이유를 말한다", () => {
 // 있으므로 그대로 두면 맨 위에 원시 id가 "…(현재 설정)"으로 튀어나온다.
 test("모델 드롭다운은 저장된 노력 변형 id를 접힌 베이스+노력으로 옮긴다", () => {
   const vm = require("node:vm");
-  const src = read("src/chat.js");
+  const src = chatRendererSource();
   const start = src.indexOf("function foldSavedModel(");
   const end = src.indexOf("\n}\n", start) + 2;
   assert.ok(start > 0 && end > start, "foldSavedModel를 찾지 못했습니다");
@@ -848,7 +849,7 @@ test("모델 드롭다운은 저장된 노력 변형 id를 접힌 베이스+노�
 // 접힐 베이스가 지금 목록에 없는 저장 변형은 원시 id 대신 접힌 라벨로 보여준다.
 test("목록에 없는 저장 노력 변형은 드롭다운에 접힌 라벨로 끼워 넣는다", () => {
   const vm = require("node:vm");
-  const src = read("src/chat.js");
+  const src = chatRendererSource();
   const context = {};
   vm.createContext(context);
   for (const name of ["effortVariantLabel", "strayModelLabel"]) {

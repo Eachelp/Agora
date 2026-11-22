@@ -8,9 +8,10 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 const { UiNode, makeUiDocument } = require("./regress-ui-dom.cjs");
+const { chatRendererSource } = require("./source-helpers.cjs");
 
 const read = (file) => fs.readFileSync(path.join(__dirname, "..", file), "utf8");
-const source = read("src/chat.js");
+const source = chatRendererSource();
 
 function section(start, end) {
   const from = source.indexOf(start);

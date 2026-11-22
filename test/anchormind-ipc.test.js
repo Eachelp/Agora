@@ -13,6 +13,7 @@ const { createChatFeature } = require("../src/chat/chat-ipc");
 const { UNCATEGORIZED_PROJECT_ID } = require("../src/agora/project-store");
 const { waitFor } = require("./question-helpers.cjs");
 const { startFakeAnchorMind, createTestAnchorMind, memoryFragment } = require("./anchormind-helpers.cjs");
+const { chatIpcSource } = require("./source-helpers.cjs");
 
 function fakeRecord(id, name, aliases) {
   return {
@@ -326,7 +327,7 @@ test("기억하기·목록·지우기·고치기는 기억을 쓰는 프로젝�
 test("preload·main.js 연결: 채널 이름과 넘기는 값, 입구 만들기와 넘기기, 설정 저장·연결 확인·폴더 고르기, 종료 때 동기로 끄기", () => {
   const read = (file) => fs.readFileSync(path.join(__dirname, "..", file), "utf8");
   const chatPreload = read("src/chat-preload.js");
-  const chatIpc = read("src/chat/chat-ipc.js");
+  const chatIpc = chatIpcSource();
   const main = read("src/main.js");
   for (const name of ["Status", "Remember", "List", "Forget", "Amend"]) {
     assert.match(chatPreload, new RegExp(`ANCHORMIND_${name.toUpperCase()}: "chat:anchormind:${name.toLowerCase()}"`));

@@ -9,6 +9,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
+const { chatRendererScripts, chatRendererSource } = require("./source-helpers.cjs");
 
 const ROOT = path.join(__dirname, "..");
 const read = (file) => fs.readFileSync(path.join(ROOT, file), "utf8");
@@ -188,7 +189,7 @@ test("chat.html에서 전문 모드 화면 요소가 모두 빠졌고 일반 화
 
 test("chat.js는 지워진 요소를 찾지 않고, 옛 백엔드 상태가 와도 화면이 그려진다", async () => {
   const { missing, errors, elements, run } = loadRenderer({ state: fullState() });
-  run(read("src/chat.js"));
+  for (const script of chatRendererScripts()) run(script.text);
   await settle();
   await settle();
   assert.deepEqual(missing, [], "chat.html에 없는 id를 찾습니다");
@@ -208,7 +209,7 @@ test("chat.js는 지워진 요소를 찾지 않고, 옛 백엔드 상태가 와�
 
 test("일반 전송은 4개 인자만 보내고, 전문 모드 인자(professionalDraft·정책)는 없다", async () => {
   const { elements, calls, run } = loadRenderer({ state: fullState() });
-  run(read("src/chat.js"));
+  for (const script of chatRendererScripts()) run(script.text);
   await settle();
   await settle();
   const composer = elements.get("composer-input");
@@ -225,7 +226,7 @@ test("일반 전송은 4개 인자만 보내고, 전문 모드 인자(profession
 
 test("@ 자동완성 목록은 참가자와 @모두뿐이고 역할 호출·@팀은 없다", async () => {
   const { run } = loadRenderer({ state: fullState() });
-  run(read("src/chat.js"));
+  for (const script of chatRendererScripts()) run(script.text);
   await settle();
   await settle();
   const targets = run("mentionTargets().map((target) => target.alias).join(',')");
@@ -246,7 +247,7 @@ test("preload는 전문 모드 API를 노출하지 않고 일반 대화·프로�
 });
 
 test("프로젝트 설정에는 전문 모드 역할·자동 보완 항목이 없고, 저장해도 그 값을 건드리지 않는다", () => {
-  const renderer = read("src/chat.js");
+  const renderer = chatRendererSource();
   assert.doesNotMatch(renderer, /전문 모드 역할 설정|전문 실행 자동 보완|기획 검수 \(선택\)|defaultRoles|autoRevisions/);
   // 저장 패치에는 이름·공통 맥락·권한·기본 에이전트만 실린다(생략된 필드는 백엔드가 보존한다).
   const save = renderer.slice(renderer.indexOf("window.chatApi.projectsUpdate(project.id, {"));

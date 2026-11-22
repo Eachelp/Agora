@@ -4,6 +4,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { createChatFeature } = require("../src/chat/chat-ipc");
+const { chatIpcSource } = require("./source-helpers.cjs");
 
 // Deterministic capability service so CI results do not depend on locally installed CLIs.
 function fakeRecord(id) {
@@ -339,10 +340,7 @@ test("Case B: project.workspace가 repo-B이고 session.workspace가 repo-A(stal
 // runAgent seam과 별개로 provider invocation builder까지 canonical workspace가
 // 전달됨을 결정적으로 검증한다.
 test("makeRunAgent passes canonical workspace to provider invocation builder", () => {
-  const source = fs.readFileSync(
-    path.join(__dirname, "..", "src", "chat", "chat-ipc.js"),
-    "utf8"
-  );
+  const source = chatIpcSource();
   assert.match(
     source,
     /const canonicalWorkspace = canonicalWorkspaceForMeta\(meta\)/,

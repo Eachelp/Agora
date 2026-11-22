@@ -10,8 +10,9 @@ const os = require("node:os");
 const path = require("node:path");
 const vm = require("node:vm");
 const { createChatFeature } = require("../src/chat/chat-ipc");
+const { chatRendererSource } = require("./source-helpers.cjs");
 
-const rendererSource = fs.readFileSync(path.join(__dirname, "..", "src", "chat.js"), "utf8");
+const rendererSource = chatRendererSource();
 
 function fakeRecord(id) {
   return {

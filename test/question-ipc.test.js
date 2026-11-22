@@ -13,6 +13,7 @@ const { createChatFeature } = require("../src/chat/chat-ipc");
 const { ChatStore } = require("../src/chat/chat-store");
 const { DEFAULT_WAIT_MS } = require("../src/chat/user-question-broker");
 const { waitFor, httpPost, scriptedRunner } = require("./question-helpers.cjs");
+const { chatIpcSource } = require("./source-helpers.cjs");
 
 function fakeRecord(id, name, aliases, extra = {}) {
   const supported = (enforcement) => ({ supported: true, enforcement });
@@ -430,7 +431,7 @@ test("질문 도구를 붙이지 않는 실행은 실행 인자도 환경도 예
 test("preload·main·화면이 같은 채널 이름을 쓴다", () => {
   const read = (file) => fs.readFileSync(path.join(__dirname, "..", file), "utf8");
   const preload = read("src/chat-preload.js");
-  const main = read("src/chat/chat-ipc.js");
+  const main = chatIpcSource();
   assert.match(preload, /QUESTION_ANSWER: "chat:question:answer"/);
   assert.match(preload, /QUESTION_CANCEL: "chat:question:cancel"/);
   assert.match(preload, /questionAnswer: \(sessionId, questionId, answers\) =>/);

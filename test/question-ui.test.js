@@ -9,9 +9,10 @@ const path = require("node:path");
 const vm = require("node:vm");
 const questionCard = require("../src/question-card");
 const { FakeNode, makeDocument } = require("./question-fake-dom.cjs");
+const { chatRendererSource } = require("./source-helpers.cjs");
 
 const ROOT = path.join(__dirname, "..");
-const source = fs.readFileSync(path.join(ROOT, "src", "chat.js"), "utf8");
+const source = chatRendererSource();
 const html = fs.readFileSync(path.join(ROOT, "src", "chat.html"), "utf8");
 
 function section(start, end) {

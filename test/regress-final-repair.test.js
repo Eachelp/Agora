@@ -14,6 +14,7 @@ const path = require("node:path");
 const vm = require("node:vm");
 const { createChatFeature } = require("../src/chat/chat-ipc");
 const { ChatRoom } = require("../src/chat/chat-room");
+const { chatRendererScripts } = require("./source-helpers.cjs");
 
 const ROOT = path.join(__dirname, "..");
 const read = (file) => fs.readFileSync(path.join(ROOT, file), "utf8");
@@ -396,7 +397,7 @@ function loadRenderer({ sessions, project = {}, tasks = [] }) {
     chatMarkdown: context.window.chatMarkdown, usageView: context.window.usageView, awaitingView: context.window.awaitingView, questionCard: context.window.questionCard,
   });
   const run = (code) => vm.runInContext(code, context, { filename: "src/chat.js" });
-  run(read("src/chat.js"));
+  for (const script of chatRendererScripts()) run(script.text);
   const el = (id) => elements.get(id);
   return {
     el, calls, subscribers, errors, run,

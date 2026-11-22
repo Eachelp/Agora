@@ -9,6 +9,7 @@ const os = require("node:os");
 const path = require("node:path");
 const vm = require("node:vm");
 const { createChatFeature } = require("../src/chat/chat-ipc");
+const { chatRendererSource } = require("./source-helpers.cjs");
 
 const ROOT = path.join(__dirname, "..");
 const read = (file) => fs.readFileSync(path.join(ROOT, file), "utf8");
@@ -50,7 +51,7 @@ test("preload와 main이 같은 채널로 연결된다", () => {
 });
 
 function loadRenderer() {
-  const source = read("src/chat.js");
+  const source = chatRendererSource();
   const from = source.indexOf("let appearancePushed = false;");
   const to = source.indexOf("// --- 사용량", from);
   assert.ok(from >= 0 && to > from);

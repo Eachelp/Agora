@@ -9,10 +9,11 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 const { FakeNode, makeDocument } = require("./question-fake-dom.cjs");
+const { chatRendererSource, chatIpcSource } = require("./source-helpers.cjs");
 
 const ROOT = path.join(__dirname, "..");
 const read = (file) => fs.readFileSync(path.join(ROOT, file), "utf8");
-const source = read("src/chat.js");
+const source = chatRendererSource();
 
 function section(start, end) {
   const from = source.indexOf(start);
@@ -356,7 +357,7 @@ test("오케스트레이터 켜짐: 입력창 위 'AI끼리 계속 부르기' �
 
 test("오케스트레이터·AI끼리 계속 부르기 IPC 채널이 preload·main에서 일치한다", () => {
   const preload = read("src/chat-preload.js");
-  const ipc = read("src/chat/chat-ipc.js");
+  const ipc = chatIpcSource();
   assert.match(preload, /ORCHESTRATOR_SET: "chat:orchestrator:set"/);
   assert.match(preload, /KEEP_CALLING_SET: "chat:keep-calling:set"/);
   assert.match(

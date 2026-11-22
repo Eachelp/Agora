@@ -10,6 +10,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { createChatFeature } = require("../src/chat/chat-ipc");
+const { chatRendererSource } = require("./source-helpers.cjs");
 
 function fakeRecord(id, name, aliases) {
   return {
@@ -200,7 +201,7 @@ test("recordAgent 저장은 옛 역할 키를 지우지 않고, 값은 chat:proj
 });
 
 test("프로젝트 설정 화면에 '토론 자동 기록' 한 줄이 있고, 건드렸을 때만 recordAgent를 보낸다", () => {
-  const renderer = fs.readFileSync(path.join(__dirname, "..", "src", "chat.js"), "utf8");
+  const renderer = chatRendererSource();
   assert.match(renderer, /makeField\("토론 자동 기록", record\)/);
   assert.match(renderer, /"기록 안 함"/);
   assert.match(renderer, /project\.legacyRecorder\?\.agentId/);
