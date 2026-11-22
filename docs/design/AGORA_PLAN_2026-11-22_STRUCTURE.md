@@ -118,6 +118,7 @@
 | 2-4 | 완료(2026-11-22) | 멈춤 감지(시작 못 한 차례, 진전 없는 실행 안내) 7개와 실행 추적(실행 수, 입력 중 표시) 4개, 멈춤 기준 상수 2개를 `room/run-watch.js`(147줄, `RunWatchMethods`)로 옮김. 차례 대기열과 응답 실행도 쓰는 `isFreeChatContext`는 남김. 글자까지 같음. `chat-room.js` 1,612→1,475줄 |
 | 2-5 | 완료(2026-11-22) | 토론 메서드 4개(`startDiscussion` 257줄 포함)와 토론 길이 범위(`DISCUSSION_TURN_BUDGET_MIN`·`MAX`·`clampDiscussionTurnBudget`)를 `room/discussion.js`(351줄, `DiscussionMethods`)로 옮김. `chat-room.js`는 이 셋을 불러와 지금처럼 다시 내보냄. 파일 머리 설명 주석이 붙어 있는 `DEFAULT_DISCUSSION_RUN_BUDGET`는 남김. 글자까지 같음. `chat-room.js` 1,475→1,144줄 |
 | 2-6 | 완료(2026-11-22) | 1/2: `runResponseTurn`과 이것만 쓰던 도우미를 `room/response-turn.js`로 글자 그대로 옮김. 2/2: 그 파일 안에서 `runResponseTurn`(434→123줄)을 단계 함수로 나눔. `await`는 모두 `runResponseTurn`에 남기고 단계 함수는 동기라 실행 순서가 같음: 실행 설정 `prepareTurnSettings`, 프롬프트 조립 `turnPromptBuilder`, 실행 시작 `startTurnRun`, 실행 요청 `turnRunRequest`, 승인 불가 사유 `unapprovableResult`, 실패 기록 `recordFailedTurn`, 답 읽기·기록 `readTurnReply`·`recordTurnReply`. 줄 비교로 바뀐 줄이 연결 줄뿐임을 확인. 미세한 차이 하나: 실행 이벤트 함수가 바깥 `let runId` 대신 자기 시도의 `runId`를 씀(승인 재시도는 앞 실행이 끝난 뒤 시작하므로 실제로는 같음). **2단계 완료 기준 충족:** `chat-room.js` 2,853→625줄, `runResponseTurn` 123줄, 오케스트레이터 속성 시험 통과 |
+| 3-0 | 완료(2026-11-22) | `eslint.config.js`가 채팅 화면 묶음(`chat.js`와 `src/renderer/chat/`)의 최상위 이름을 읽어 서로에게 전역으로 알려 주고, 묶음 파일의 `no-unused-vars`는 `vars: "local"`로 봄. 파서는 ESLint 위치에서 찾은 `espree`. 임시 파일 두 개로 다른 파일의 상태·함수 공유는 통과하고 오타 이름은 `no-undef`로 잡히는 것을 확인 |
 | 3-1 ~ 3-7 | 시작 전 | |
 | 4-1 ~ 4-3 | 시작 전 | |
 | 5-1 ~ 5-3 | 시작 전 | |
