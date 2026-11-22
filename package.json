@@ -81,7 +81,6 @@
     "electron": "^41.10.4"
   },
   "devDependencies": {
-    "@eslint/js": "^10.0.1",
     "electron-builder": "^26.15.3",
     "eslint": "^10.15.0",
     "globals": "^17.14.0"

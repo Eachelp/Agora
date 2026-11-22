@@ -128,7 +128,7 @@ function appendJsonlLine(file, text) {
       fs.closeSync(fd);
     }
   } catch {
-    // 파일이 아직 없으면 앞에 줄바꿈 없이 새로 쓴다.
+    // 파일이 없거나 마지막 글자를 읽지 못하면 앞에 줄바꿈 없이 이어 쓴다.
   }
   fs.appendFileSync(file, `${prefix}${text}\n`, "utf8");
 }

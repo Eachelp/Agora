@@ -34,7 +34,7 @@ function writeSettingsFile(file, patch, { fs: fsApi = fs, warn = console.warn } 
     fsApi.renameSync(tmp, file);
   } catch (error) {
     warn("[agora] Failed to save settings.", error.message);
-    try { fsApi.unlinkSync(tmp); } catch { /* 임시 파일이 남아도 다음 저장 때 덮어쓴다. */ }
+    try { fsApi.unlinkSync(tmp); } catch { /* 못 지운 임시 파일은 같은 실행의 다음 저장이 덮어쓴다. 다시 켜면 pid가 달라 남는다. */ }
   }
 }
 

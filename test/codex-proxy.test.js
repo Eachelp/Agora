@@ -447,9 +447,13 @@ test("disableProxyInConfig는 마커가 없으면 파일을 건드리지 않는�
   const cfg = path.join(dir, "config.toml");
   try {
     fs.writeFileSync(cfg, 'model = "gpt-5"\n');
+    // 수정 시각을 과거로 고정해 두면, 같은 내용으로 다시 써도 시각이 바뀌어 드러난다.
+    const past = new Date(2000, 0, 1);
+    fs.utimesSync(cfg, past, past);
     disableProxyInConfig(cfg);
     // 마커가 없으므로 재기록되지 않아야 함 (내용 동일)
     assert.equal(fs.readFileSync(cfg, "utf8"), 'model = "gpt-5"\n');
+    assert.equal(fs.statSync(cfg).mtimeMs, past.getTime());
 
     enableProxyInConfig(19999, cfg);
     assert.match(fs.readFileSync(cfg, "utf8"), /agora-codex-proxy/);
