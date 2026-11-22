@@ -115,7 +115,8 @@
 | 2-1 | 완료(2026-11-22) | 질문·승인 메서드 19개와 그것만 쓰던 최상위 상수·함수(`approvalGrant` 등 6개)를 `src/chat/room/questions.js`(303줄)의 `QuestionMethods`로 옮김. `chat-room.js`는 클래스 뒤에서 `attachMethods(ChatRoom, QuestionMethods)`로 붙임(`room/attach-methods.js`: 설명자 그대로 옮기고 이름이 겹치면 던짐). 옮긴 메서드·선언 26개는 글자까지 같음. `chat-room.js` 2,853→2,566줄 |
 | 2-2 | 완료(2026-11-22) | 차례 대기열 메서드 31개를 둘로 나눠 옮김: 예약과 대기열 상태·끼어들기·취소 17개는 `room/turn-queue.js`(275줄, `TurnQueueMethods`), 대기열 돌리기·실행 단위·쉬는지 확인 14개는 `room/turn-pump.js`(278줄, `TurnPumpMethods`). 글자까지 같음. `chat-room.js` 2,566→2,037줄 |
 | 2-3 | 완료(2026-11-22) | 오케스트레이션 메서드 16개와 단계 결과 도우미(`stageEntryFromOutcome`·`renderStageEntry`·`clipReport`·`clipTail`)·보고 길이와 단계 수 상수를 `room/orchestration.js`(439줄, `OrchestrationMethods`)로 옮김. `runResponseTurn`도 쓰는 `MAX_ORCHESTRATION_STAGES`는 `chat-room.js`가 다시 불러옴. 글자까지 같음. `chat-room.js` 2,037→1,612줄 |
-| 2-4 ~ 2-6 | 시작 전 | |
+| 2-4 | 완료(2026-11-22) | 멈춤 감지(시작 못 한 차례, 진전 없는 실행 안내) 7개와 실행 추적(실행 수, 입력 중 표시) 4개, 멈춤 기준 상수 2개를 `room/run-watch.js`(147줄, `RunWatchMethods`)로 옮김. 차례 대기열과 응답 실행도 쓰는 `isFreeChatContext`는 남김. 글자까지 같음. `chat-room.js` 1,612→1,475줄 |
+| 2-5 ~ 2-6 | 시작 전 | |
 | 3-1 ~ 3-7 | 시작 전 | |
 | 4-1 ~ 4-3 | 시작 전 | |
 | 5-1 ~ 5-3 | 시작 전 | |
