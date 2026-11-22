@@ -300,6 +300,18 @@ function guiEvidencePaths(platform, env) {
 
 // --- 명령 인자 ---
 
+// AGY에서 노력(--effort)을 받지 않는 모델 계열. Claude·GPT-OSS는 노력 단계를 모델 id의 변형(-low/-high)으로만 나눈다.
+const NO_EFFORT_FLAG_MODEL = /^(claude-|gpt-oss-)/i;
+
+// 고정 변형 모델인가. AGY는 노력 단계를 모델 id의 변형(-low/-medium/-high/-xhigh)으로 나눠 보고한다. 변형이 접혀
+// effortModels를 가진 모델(Gemini, Claude 5.5)은 노력을 고를 수 있고, 변형이 하나뿐인 Claude Thinking·GPT-OSS는
+// 모델 자체가 고정 변형이라 노력을 받지 않는다. 이름이 claude-로 시작한다는 이유만으로 고정 취급하면 노력을 고를 수 있는
+// Claude 5.5의 선택도 실행 전에 지워진다. 참가자 설정(chat/chat-agents.js)이 오래된 노력 값을 지울 때 쓴다.
+function isFixedAgyModel(model, option) {
+  if (option?.effortModels) return false;
+  return NO_EFFORT_FLAG_MODEL.test(String(model || ""));
+}
+
 // 화면에서는 노력 단계를 접어 모델 한 줄로 보여 주므로, 실제 호출 때 CLI가 아는
 // 변형 id로 되돌립니다. (gemini-3.7-flash + high → gemini-3.7-flash-high)
 // 접히지 않은 모델은 그대로 통과합니다.
@@ -324,7 +336,7 @@ function agyEffortForModel(provider, model, effort) {
   // Claude 5.5는 agyModelForEffort가 고른 변형 id(claude-opus-5-5-high)가 이미 단계를
   // 정합니다. 변형 id와 다른 --effort를 함께 넘기면 CLI가 오류로 끝납니다
   // (agy 1.2.16 확인: --model claude-opus-5-5-low --effort high).
-  if (/^(claude-|gpt-oss-)/i.test(model)) return null;
+  if (NO_EFFORT_FLAG_MODEL.test(model)) return null;
   const option = (provider?.modelOptions || []).find((entry) => entry?.id === model);
   if (option && Array.isArray(option.efforts)) {
     return option.efforts.includes(effort) ? effort : null;
@@ -556,6 +568,7 @@ module.exports = {
   probeAgyModelCatalog,
   AGY_MODEL_OPTIONS_VERSION,
   collapseEffortVariants,
+  isFixedAgyModel,
   agyModelForEffort,
   agyEffortForModel,
   agyArgv,

@@ -90,6 +90,13 @@ test("AGY 고정 모델은 예전에 저장된 effort를 실행 전에 제거한
   assert.equal(opus.effort, "default");
 });
 
+test("고정 모델 규칙은 AGY에만 쓰여, 다른 공급자는 이름이 claude-·gpt-oss-로 시작해도 고른 노력을 지우지 않는다", () => {
+  const claude = record("claude", [{ id: "default", efforts: [] }, { id: "claude-opus-4-8", efforts: ["low", "medium", "high"] }]);
+  assert.equal(roomAgentFromCapability(claude, { model: "claude-opus-4-8", effort: "high" }).effort, "high");
+  const codex = record("codex", [{ id: "gpt-oss-120b", efforts: ["low", "medium", "high"], isDefault: true }]);
+  assert.equal(roomAgentFromCapability(codex, { model: "gpt-oss-120b", effort: "low" }).effort, "low");
+});
+
 // agy 1.2.x의 Claude 5.5는 -low/-medium/-high 변형으로 접혀 노력을 고를 수 있다.
 // 예전에는 id가 claude-로 시작하면 전부 고정 모델로 보아 고른 노력이 지워졌다.
 const CLAUDE_5_5_OPTIONS = [
