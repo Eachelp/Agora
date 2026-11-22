@@ -4,6 +4,7 @@ const path = require("node:path");
 const { execFile } = require("node:child_process");
 const { selectCommandPath, commandNeedsShell, findWindowsPathMatches } = require("../command-resolution");
 const { PROBE_TIMEOUT_MS, MODEL_PROBE_TIMEOUT_MS } = require("./probe-limits");
+const { PROVIDERS, providerModule } = require("./registry");
 const claude = require("./claude");
 const codex = require("./codex");
 const agy = require("./agy");
@@ -80,13 +81,8 @@ function modelOptionsFor(def, models) {
   return def.id === "agy" ? collapseEffortVariants(mapped) : mapped;
 }
 
-// 공급자 파일. 이 순서가 공급자 목록(PROVIDER_DEFS)의 순서다.
-const PROVIDERS = Object.freeze([claude, codex, agy]);
+// 공급자 목록은 registry.js의 공급자 파일 순서를 따른다.
 const PROVIDER_DEFS = Object.freeze(PROVIDERS.map((provider) => provider.definition));
-
-function providerModule(providerId) {
-  return PROVIDERS.find((provider) => provider.definition.id === providerId) || null;
-}
 
 // 공급자별 CLI 후보 경로는 각 공급자 파일이 안다. 모르는 공급자는 후보가 없다.
 function cliCandidates(providerId, platform, env, home) {

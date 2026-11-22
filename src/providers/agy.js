@@ -508,6 +508,13 @@ function extractAgyConversationId(raw) {
   return null;
 }
 
+// 출력 해석기 조립(chat/chat-events.js)이 쓰는 설명. AGY 해석은 줄마다 독립이라 같은 함수를 쓴다.
+const outputParser = Object.freeze({
+  create: () => parseAgyLine,
+  extractNativeId: extractAgyConversationId,
+  nativeIdOption: "onConversationId",
+});
+
 module.exports = {
   definition,
   cliCandidates,
@@ -522,4 +529,5 @@ module.exports = {
   isInternalToolError,
   parseAgyLine,
   extractAgyConversationId,
+  outputParser,
 };

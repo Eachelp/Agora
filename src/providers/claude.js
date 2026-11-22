@@ -400,6 +400,14 @@ function extractClaudeSessionId(raw) {
   return typeof raw.session_id === "string" ? raw.session_id : null;
 }
 
+// 출력 해석기 조립(chat/chat-events.js)이 쓰는 설명: 실행마다 새 해석기를 만드는 함수(Claude 해석기는 실행 안에서 상태를 가진다),
+// native id 추출기, 그 id를 알릴 콜백의 선택 이름.
+const outputParser = Object.freeze({
+  create: createClaudeLineParser,
+  extractNativeId: extractClaudeSessionId,
+  nativeIdOption: "onSessionId",
+});
+
 module.exports = {
   definition,
   cliCandidates,
@@ -414,4 +422,5 @@ module.exports = {
   parseClaudeLine,
   createClaudeLineParser,
   extractClaudeSessionId,
+  outputParser,
 };

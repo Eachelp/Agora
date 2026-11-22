@@ -9,6 +9,8 @@ const claude = require("../src/providers/claude");
 const codex = require("../src/providers/codex");
 const agy = require("../src/providers/agy");
 const { PROVIDER_DEFS, cliCandidates, guiEvidencePaths } = require("../src/providers/provider-capabilities");
+const { PROVIDERS, providerModule } = require("../src/providers/registry");
+const { createLineParser } = require("../src/chat/chat-events");
 const { jsFilesUnder, readSource } = require("./source-helpers.cjs");
 
 const MODULES = { claude, codex, agy };
@@ -19,11 +21,37 @@ const UNIX_HOME = "/home/u";
 test("공급자 목록은 claude·codex·agy 순서이고 각 공급자 파일의 정의를 그대로 쓴다", () => {
   assert.deepEqual(PROVIDER_DEFS.map((def) => def.id), ["claude", "codex", "agy"]);
   assert.ok(Object.isFrozen(PROVIDER_DEFS));
+  assert.deepEqual(PROVIDERS, [claude, codex, agy]);
   for (const def of PROVIDER_DEFS) {
     assert.equal(def, MODULES[def.id].definition, def.id);
     assert.ok(Object.isFrozen(def), def.id + " 정의는 얼려 둔다");
     assert.equal(typeof MODULES[def.id].cliCandidates, "function", def.id);
+    assert.equal(providerModule(def.id), MODULES[def.id], def.id);
   }
+});
+
+test("출력 해석기는 공급자 파일의 outputParser로 만들고, native id는 공급자마다 정해진 콜백으로만 알린다", () => {
+  for (const def of PROVIDER_DEFS) {
+    const output = MODULES[def.id].outputParser;
+    assert.ok(Object.isFrozen(output), def.id);
+    assert.equal(typeof output.create, "function", def.id);
+    // 추출기와 알릴 콜백 이름은 함께 있거나 함께 없다.
+    assert.equal(Boolean(output.extractNativeId), Boolean(output.nativeIdOption), def.id);
+    const parser = createLineParser(def.id);
+    assert.equal(typeof parser, "function", def.id);
+    assert.equal(typeof parser.getTelemetry, "function", def.id);
+  }
+  for (const id of ["", "other", "constructor", "__proto__", undefined, null]) assert.equal(createLineParser(id), null, String(id));
+
+  const seen = [];
+  const callbacks = {
+    onSessionId: (id) => seen.push(["session", id]),
+    onConversationId: (id) => seen.push(["conversation", id]),
+  };
+  createLineParser("claude", callbacks)(JSON.stringify({ type: "system", subtype: "init", session_id: "s-1", model: "opus" }));
+  createLineParser("agy", callbacks)(JSON.stringify({ event: "init", conversation_id: "c-1" }));
+  createLineParser("codex", callbacks)(JSON.stringify({ type: "thread.started", thread_id: "t-1", session_id: "s-2" }));
+  assert.deepEqual(seen, [["session", "s-1"], ["conversation", "c-1"]]);
 });
 
 test("CLI 후보 경로는 공급자 파일이 정하고, 모르는 공급자는 후보가 없다", () => {

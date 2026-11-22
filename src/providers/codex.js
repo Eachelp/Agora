@@ -206,10 +206,16 @@ function parseCodexLine(line) {
   return null;
 }
 
+// 출력 해석기 조립(chat/chat-events.js)이 쓰는 설명. Codex 해석은 줄마다 독립이라 같은 함수를 쓰고, native id는 읽지 않는다.
+const outputParser = Object.freeze({
+  create: () => parseCodexLine,
+});
+
 module.exports = {
   definition,
   cliCandidates,
   probeCodexModelCatalog,
   codexArgv,
   parseCodexLine,
+  outputParser,
 };

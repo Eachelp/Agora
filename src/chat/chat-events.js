@@ -1,9 +1,7 @@
 const { createRunTelemetry } = require("./chat-run-telemetry");
 const { createUsageCollector } = require("./chat-usage");
 const { parseJsonLine } = require("../providers/output-events");
-const { createClaudeLineParser, extractClaudeSessionId } = require("../providers/claude");
-const { parseCodexLine } = require("../providers/codex");
-const { parseAgyLine, extractAgyConversationId } = require("../providers/agy");
+const { providerModule } = require("../providers/registry");
 
 // 공급자 CLI 출력 한 줄을 공통 이벤트로 바꾸는 해석기를 만든다. 이벤트 모양과 만드는 도우미는 src/providers/output-events.js,
 // 공급자별 해석은 같은 폴더의 claude·codex·agy.js에 있다. 여기서는 해석기에 사용량·텔레메트리·세션 id 알림을 붙인다.
@@ -39,15 +37,16 @@ function instrumentParser(baseParser, { onNativeId = null, extractNativeId = nul
   return parser;
 }
 
+// 공급자 파일의 outputParser가 실행마다 쓸 해석기(create), native id 추출기와 그 id를 알릴 콜백 이름(nativeIdOption)을 정한다.
+// 사용량 읽기는 chat-usage.js가 공급자 id로 고른다. 모르는 공급자는 null이다.
 function createLineParser(providerId, options = {}) {
-  if (providerId === "claude") {
-    return instrumentParser(createClaudeLineParser(), { onNativeId: options.onSessionId, extractNativeId: extractClaudeSessionId, usage: createUsageCollector("claude") });
-  }
-  if (providerId === "codex") return instrumentParser(parseCodexLine, { usage: createUsageCollector("codex") });
-  if (providerId === "agy") {
-    return instrumentParser(parseAgyLine, { onNativeId: options.onConversationId, extractNativeId: extractAgyConversationId, usage: createUsageCollector("agy") });
-  }
-  return null;
+  const output = providerModule(providerId)?.outputParser;
+  if (!output) return null;
+  return instrumentParser(output.create(), {
+    onNativeId: output.nativeIdOption ? options[output.nativeIdOption] : null,
+    extractNativeId: output.extractNativeId || null,
+    usage: createUsageCollector(providerId),
+  });
 }
 
 module.exports = {
