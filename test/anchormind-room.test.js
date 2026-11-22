@@ -101,7 +101,7 @@ test("토론 참가자 차례는 주제 메시지의 recall을 다시 쓰고, �
   await idle();
   const discussionEnd = prompts.length;
   await room.summarizeDiscussion(discussionId, "claude");
-  // 기록관 차례: chat-ipc.js recordDiscussion이 여는 것과 같은 context다.
+  // 기록관 차례: src/chat/ipc/rooms.js의 recordDiscussion이 여는 것과 같은 context다.
   await room.scheduleResponse(room.findAgent("codex"), {
     discussionSummary: { record: true, discussionId },
     discussionSummaryMessages: room.discussionRecordOf(discussionId).messages,
@@ -194,7 +194,7 @@ test("기억을 기다리는 사이 오케스트레이션이 끝나면(세대는
   room.sendUserMessage("claude에게 맡겨줘");
   assert.ok(room.orchestration, "지휘 차례가 기억을 기다리는 중이다");
   const notice = "오케스트레이터 모드를 꺼서 오케스트레이션을 끝냅니다. 지금까지의 결과는 위에 있습니다.";
-  room.endOrchestration(notice); // chat-ipc의 chat:orchestrator:set이 모드를 끌 때 부르는 것과 같다.
+  room.endOrchestration(notice); // chat:orchestrator:set(src/chat/ipc/channels-room-settings.js)이 모드를 끌 때 부르는 것과 같다.
   // 실패 이유로 풀어, 두 보호 줄이 안내보다 먼저 도는지(안내가 새지 않는지)를 아래 systems 단정이 본다.
   recall.gates[0].resolve({ block: "", reason: "AnchorMind가 제때 답하지 않았습니다." });
   await settle();
@@ -598,7 +598,7 @@ test("다시 연 방(받아 둔 recall이 없는 방)에서도 끝난 토론의 
     await settle();
   };
   await turn(() => room.summarizeDiscussion("d1", "claude"));
-  // 기록관 차례: chat-ipc.js recordDiscussion이 여는 것과 같은 context다.
+  // 기록관 차례: src/chat/ipc/rooms.js의 recordDiscussion이 여는 것과 같은 context다.
   await turn(() => room.scheduleResponse(room.findAgent("codex"), {
     discussionSummary: { record: true, discussionId: "d1" },
     discussionSummaryMessages: room.discussionRecordOf("d1").messages,

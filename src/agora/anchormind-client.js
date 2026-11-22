@@ -326,7 +326,7 @@ function createAnchorMind({
     return callTool(name, args, options);
   }
 
-  // 방을 열 때(chat-ipc), 꺼진 서버를 만난 recall, 연결이 없는 쓰기·목록이 부른다. 꺼져 있으면 켜기 모듈이 켜기 명령을
+  // 방을 열 때(src/chat/ipc/rooms.js의 sessionState), 꺼진 서버를 만난 recall, 연결이 없는 쓰기·목록이 부른다. 꺼져 있으면 켜기 모듈이 켜기 명령을
   // 실행하고, 서버가 준비되면 연결해 버전을 확인한다. 던지지 않고, 겹쳐 부르면 하나로 묶는다.
   function ensureStarted() {
     if (!settings().enabled) return Promise.resolve();
@@ -428,7 +428,7 @@ function createAnchorMind({
 
   // 기억하기와 기록관 요약·확정한 결정. 모든 저장에 공간을 넣는다: 빠뜨리면 모든 프로젝트에 보이는 전역 기억이 된다.
   // 실패해도 다시 보내지 않는다. 자동 저장이 다시 저장되는 것은 호출자가 준 idempotencyKey로 막는다.
-  // episode는 기록관 요약만 쓴다. 화면에서 온 요청에 episode가 섞이지 않게 막는 것은 IPC(chat-ipc) 몫이다.
+  // episode는 기록관 요약만 쓴다. 화면에서 온 요청에 episode가 섞이지 않게 막는 것은 IPC(src/chat/ipc/channels-anchormind.js) 몫이다.
   async function remember(projectId, { type, content, idempotencyKey } = {}) {
     const topic = workspaceFor(projectId);
     await callWhenStarted("remember", { content: memoryContent(type, content), topic, type, workspace: topic, idempotencyKey });

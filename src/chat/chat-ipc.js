@@ -423,6 +423,8 @@ function createChatFeature(options) {
 
   // src/chat/ipc/로 나눈 모듈을 조립한다. 모듈은 함께 쓰는 상태와 함수를 ctx 하나로 받는다.
   // let 상태는 접근자로 넘겨 늘 지금 값을 읽게 하고, 모듈이 내놓은 함수도 ctx에 더해 모듈끼리 부를 수 있게 한다.
+  // 팩토리는 만들어지는 동안 ctx를 읽지 않는다(이 구역이 ctx를 채우는 도중이다). 시험 chat-ipc-ctx가 이 규칙과
+  // 모듈이 쓰는 ctx.이름이 모두 여기서 주어지는지를 확인한다.
   const ctx = {
     options,
     ipcMain,
