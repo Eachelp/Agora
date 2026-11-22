@@ -370,3 +370,25 @@ test("작업자 차례는 질문 도구 목적을 other로 묻고, 지휘 AI는 
   assert.deepEqual(ids(calls), ["claude", "codex"]);
   assert.deepEqual(purposes, ["claude:chat", "codex:other"]);
 });
+
+// 구조 개선 5-1: 실행 요약(runs.jsonl)에 역할·라운드·단계를 남기려고 지휘·작업자 차례의 실행 요청에만 이 값을 싣는다.
+test("실행 요청은 지휘·작업자 차례에만 오케스트레이션 역할·라운드·단계를 싣는다", async () => {
+  const { room, calls } = withLead();
+  room.sendUserMessage("claude에게 맡겨줘");
+  await settle();
+  const id = room.orchestration.id;
+  calls[0].finish("나눠 맡깁니다.\nSTAGE: @codex\nSTAGE: @agy");
+  await settle();
+  calls[1].finish("codex 완료");
+  await settle();
+  calls[2].finish("agy 완료");
+  await settle();
+  room.sendUserMessage("@codex 이건 별개로 봐줘");
+  await settle();
+  assert.deepEqual(ids(calls), ["claude", "codex", "agy", "claude", "codex"]);
+  assert.deepEqual(calls[0].orchestration, { id, role: "lead", round: 1 });
+  assert.deepEqual(calls[1].orchestration, { id, role: "worker", round: 1, stage: 1, stageTotal: 2 });
+  assert.deepEqual(calls[2].orchestration, { id, role: "worker", round: 1, stage: 2, stageTotal: 2 });
+  assert.deepEqual(calls[3].orchestration, { id, role: "lead", round: 2 });
+  assert.equal(calls[4].orchestration, undefined, "직접 @codex 메시지는 보통 차례라 싣지 않는다");
+});

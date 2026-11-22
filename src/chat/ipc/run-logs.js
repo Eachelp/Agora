@@ -4,7 +4,7 @@
 
 const fs = require("node:fs");
 const path = require("node:path");
-const { persistRunMetrics } = require("../chat-run-metrics-store");
+const { persistRunMetrics, appendRunSummary } = require("../chat-run-metrics-store");
 
 // 세션별로 남겨두는 실행 원본 로그 개수. 진단에는 최근 실행만 필요하므로
 // 무한히 쌓이지 않게 오래된 파일부터 지웁니다.
@@ -75,7 +75,17 @@ function createRunLogWriter(store, sessionId, runId) {
   };
 }
 
-function persistInvocationMetrics({ store, sessionId, runId, agent, result }) {
+// 지표 파일의 stage 칸. 오케스트레이션 차례만 채운다: "lead r2", "worker r2 1/3".
+function stageLabel(orchestration) {
+  const { role, round, stage, stageTotal } = orchestration || {};
+  if (role === "lead") return `lead r${round}`;
+  if (role === "worker") return `worker r${round} ${stage}/${stageTotal}`;
+  return null;
+}
+
+// 실행 지표 파일(최근 100개만 남김)을 저장하고, 지우지 않는 실행 요약(runs.jsonl)에 한 줄을 더한다.
+// orchestration은 방이 지휘·작업자 차례에만 싣는 { id, role, round, stage, stageTotal }이다.
+function persistInvocationMetrics({ store, sessionId, runId, agent, result, orchestration = null }) {
   if (!result?.runMetrics) return false;
   const saved = persistRunMetrics({
     store,
@@ -84,9 +94,19 @@ function persistInvocationMetrics({ store, sessionId, runId, agent, result }) {
     provider: agent?.id || null,
     model: agent?.model || null,
     effort: agent?.effort || null,
-    stage: null,
+    stage: stageLabel(orchestration),
     metrics: result.runMetrics,
   });
+  if (saved?.metrics) {
+    appendRunSummary({
+      store,
+      sessionId,
+      metrics: saved.metrics,
+      agentId: agent?.id || null,
+      resolvedModel: result.resolvedModel,
+      orchestration,
+    });
+  }
   return Boolean(saved?.ok);
 }
 

@@ -27,6 +27,7 @@ function makeRunner() {
       runId: args.runId,
       permissionMode: args.permissionMode,
       attachments: args.attachments,
+      orchestration: args.orchestration,
       cancelled: false,
       done: false,
       index: calls.length,

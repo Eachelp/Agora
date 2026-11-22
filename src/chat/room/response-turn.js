@@ -408,6 +408,8 @@ class ResponseTurnMethods {
       // 승인한 폴더가 있을 때만 싣는다. 보통 실행의 인자 모양은 그대로 둔다(question-ipc·question-room 시험).
       ...(approvedRetry && approvedGrant?.kind === "folder" ? { grantDirs: [approvedGrant.dir] } : {}),
       ...(questionHandle ? { userQuestion: questionHandle } : {}),
+      // 지휘·작업자 차례만 역할·라운드·단계를 싣는다. 실행 요약(runs.jsonl)에 남기고, 보통 차례의 요청 모양은 그대로 둔다.
+      ...(context.orchestration ? { orchestration: { ...context.orchestration } } : {}),
     };
   }
 

@@ -196,6 +196,11 @@ class ChatStore {
     return path.join(this.sessionDir(id), "transcript.jsonl");
   }
 
+  // 실행 1건당 한 줄 요약입니다. run-logs의 로그·지표와 달리 정리하지 않아 방이 남아 있는 동안 모든 실행이 남습니다.
+  runSummaryPath(id) {
+    return path.join(this.sessionDir(id), "runs.jsonl");
+  }
+
   metaPath(id) {
     return path.join(this.sessionDir(id), "meta.json");
   }

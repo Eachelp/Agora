@@ -51,11 +51,13 @@ function persistRunMetrics({
   metrics = null,
 } = {}) {
   if (!store || !sessionId || !runId || !metrics) return { ok: false, reason: "missing-input" };
+  // 정규화한 값은 파일 쓰기에 실패해도 돌려준다. 실행 요약(appendRunSummary)이 같은 값을 쓴다.
+  let normalized = null;
   try {
     // 저장 경계에서도 같은 normalizer를 한 번 더 통과시킵니다. 성공 실행의
     // stopReason은 buildRunMetrics 계약에 따라 항상 COMPLETED이고, 실패 실행만
     // 구체적인 종료 사유를 보존합니다.
-    const normalized = buildRunMetrics({
+    normalized = buildRunMetrics({
       invocationId: runId,
       provider,
       model,
@@ -89,14 +91,70 @@ function persistRunMetrics({
     fs.writeFileSync(tmp, JSON.stringify(normalized, null, 2), "utf8");
     fs.renameSync(tmp, file);
     pruneMetricFiles(store, sessionId, file);
+    return { ok: true, file, metrics: normalized };
+  } catch (error) {
+    return { ok: false, reason: error?.message || "metrics-write-failed", metrics: normalized };
+  }
+}
+
+// 실행 1건당 한 줄 요약(runs.jsonl). 원본 로그는 최근 20개, 지표 파일은 최근 100개만 남기지만 이 파일은 정리하지 않아
+// 방이 남아 있는 동안 모든 실행을 나중에 견줄 수 있다. 한 줄은 JSON 하나다: 참가자·모델, 오케스트레이션 역할·라운드·단계,
+// 걸린 시간·사용자 대기, 토큰, 종료 사유. 값은 지표 파일과 같은 정규화(buildRunMetrics)를 거친 것을 쓴다.
+const RUN_SUMMARY_SCHEMA_VERSION = 1;
+
+function positiveInteger(value) {
+  return Number.isInteger(value) && value > 0 ? value : null;
+}
+
+function runSummaryLine({ metrics, agentId = null, resolvedModel = null, orchestration = null }) {
+  const role = orchestration?.role === "lead" || orchestration?.role === "worker" ? orchestration.role : null;
+  const stageIndex = positiveInteger(orchestration?.stage);
+  const stageTotal = positiveInteger(orchestration?.stageTotal);
+  return {
+    schemaVersion: RUN_SUMMARY_SCHEMA_VERSION,
+    runId: metrics.invocationId,
+    agentId: agentId ? String(agentId).slice(0, 80) : null,
+    model: metrics.model,
+    effort: metrics.effort,
+    // 별칭(opus 등)으로 실행했을 때 CLI가 보고한 실제 모델.
+    resolvedModel: typeof resolvedModel === "string" && resolvedModel ? resolvedModel.slice(0, 128) : null,
+    orchestration: role
+      ? {
+          id: orchestration.id ? String(orchestration.id).slice(0, 80) : null,
+          role,
+          round: positiveInteger(orchestration.round),
+          stage: role === "worker" && stageIndex && stageTotal ? { index: stageIndex, total: stageTotal } : null,
+        }
+      : null,
+    startedAt: metrics.startedAt,
+    finishedAt: metrics.finishedAt,
+    durationMs: metrics.durationMs,
+    // 질문 도구로 사용자 답을 기다린 시간과 그것을 뺀 실행 시간. 질문 도구를 쓴 실행에만 있다(지표 파일과 같다).
+    userWaitingMs: metrics.userWaitingMs ?? null,
+    modelDurationMs: metrics.modelDurationMs ?? null,
+    tokens: metrics.tokens || null,
+    ok: metrics.ok,
+    stopReason: metrics.stopReason,
+  };
+}
+
+// 실패해도 던지지 않는다. 실행 결과에는 영향이 없다.
+function appendRunSummary({ store, sessionId, metrics, agentId = null, resolvedModel = null, orchestration = null } = {}) {
+  if (!store || typeof store.runSummaryPath !== "function" || !sessionId || !metrics) return { ok: false, reason: "missing-input" };
+  try {
+    const file = store.runSummaryPath(sessionId);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.appendFileSync(file, `${JSON.stringify(runSummaryLine({ metrics, agentId, resolvedModel, orchestration }))}\n`, "utf8");
     return { ok: true, file };
   } catch (error) {
-    return { ok: false, reason: error?.message || "metrics-write-failed" };
+    return { ok: false, reason: error?.message || "run-summary-write-failed" };
   }
 }
 
 module.exports = {
   MAX_RUN_METRIC_FILES,
+  appendRunSummary,
   persistRunMetrics,
   pruneMetricFiles,
+  runSummaryLine,
 };

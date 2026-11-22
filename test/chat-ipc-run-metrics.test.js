@@ -7,6 +7,7 @@ const os = require("node:os");
 const path = require("node:path");
 
 const { persistInvocationMetrics } = require("../src/chat/chat-ipc");
+const { MAX_RUN_METRIC_FILES } = require("../src/chat/chat-run-metrics-store");
 
 function tempStore() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "agora-ipc-metrics-"));
@@ -16,8 +17,15 @@ function tempStore() {
       runLogsDir(sessionId) {
         return path.join(root, sessionId, "runs");
       },
+      runSummaryPath(sessionId) {
+        return path.join(root, sessionId, "runs.jsonl");
+      },
     },
   };
+}
+
+function readSummary(store, sessionId) {
+  return fs.readFileSync(store.runSummaryPath(sessionId), "utf8").trim().split("\n").map((line) => JSON.parse(line));
 }
 
 test("IPC 실행 경계는 runner의 runMetrics를 세션 metrics 파일로 저장한다", () => {
@@ -66,6 +74,109 @@ test("IPC 실행 경계는 runner의 runMetrics를 세션 metrics 파일로 저�
     assert.equal(metrics.durationMs, 300);
     assert.equal(metrics.commands.total, 2);
     assert.equal(metrics.tools.started, 5);
+    // 지우지 않는 실행 요약(runs.jsonl)에도 한 줄이 남는다. 보통 차례라 오케스트레이션 칸은 비어 있다.
+    assert.deepEqual(readSummary(store, "session-1"), [{
+      schemaVersion: 1,
+      runId: "run-1",
+      agentId: "claude",
+      model: "claude-model",
+      effort: "high",
+      resolvedModel: null,
+      orchestration: null,
+      startedAt: 100,
+      finishedAt: 400,
+      durationMs: 300,
+      userWaitingMs: null,
+      modelDurationMs: null,
+      tokens: null,
+      ok: true,
+      stopReason: "COMPLETED",
+    }]);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("실행 요약은 지휘·작업자 차례의 역할·라운드·단계와 토큰, 사용자 대기, 실제 모델을 남긴다", () => {
+  const { root, store } = tempStore();
+  try {
+    const tokens = { inputTokens: 10, cacheReadTokens: 200, cacheWriteTokens: 30, outputTokens: 40, reasoningTokens: 5, costUsd: 0.12 };
+    persistInvocationMetrics({
+      store,
+      sessionId: "s",
+      runId: "r1",
+      agent: { id: "codex", model: "gpt-x", effort: "xhigh" },
+      orchestration: { id: "o-1", role: "worker", round: 2, stage: 1, stageTotal: 3 },
+      result: {
+        resolvedModel: "gpt-x-2026",
+        runMetrics: { startedAt: 1000, finishedAt: 61000, userWaitingMs: 20000, ok: false, stopReason: "TIMED_OUT", tokens },
+      },
+    });
+    persistInvocationMetrics({
+      store,
+      sessionId: "s",
+      runId: "r2",
+      agent: { id: "claude", model: "opus", effort: "high" },
+      orchestration: { id: "o-1", role: "lead", round: 3 },
+      result: { runMetrics: { startedAt: 61000, finishedAt: 70000, ok: true, stopReason: "COMPLETED" } },
+    });
+    const [worker, lead] = readSummary(store, "s");
+    assert.deepEqual(worker.orchestration, { id: "o-1", role: "worker", round: 2, stage: { index: 1, total: 3 } });
+    assert.equal(worker.resolvedModel, "gpt-x-2026");
+    assert.equal(worker.durationMs, 60000);
+    assert.equal(worker.userWaitingMs, 20000);
+    assert.equal(worker.modelDurationMs, 40000);
+    assert.deepEqual(worker.tokens, tokens);
+    assert.equal(worker.ok, false);
+    assert.equal(worker.stopReason, "TIMED_OUT");
+    assert.deepEqual(lead.orchestration, { id: "o-1", role: "lead", round: 3, stage: null });
+    // 지표 파일의 stage 칸도 같은 차례를 적는다(예전에는 늘 null이었다).
+    const metricsOf = (runId) => JSON.parse(fs.readFileSync(path.join(store.runLogsDir("s"), `${runId}.metrics.json`), "utf8"));
+    assert.equal(metricsOf("r1").stage, "worker r2 1/3");
+    assert.equal(metricsOf("r2").stage, "lead r3");
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("실행 요약은 지표 파일처럼 정리하지 않아 모든 실행이 남는다", () => {
+  const { root, store } = tempStore();
+  try {
+    const total = MAX_RUN_METRIC_FILES + 5;
+    for (let i = 0; i < total; i += 1) {
+      persistInvocationMetrics({
+        store,
+        sessionId: "s",
+        runId: `r-${i}`,
+        agent: { id: "agy" },
+        result: { runMetrics: { startedAt: i, finishedAt: i + 1, ok: true } },
+      });
+    }
+    const metricFiles = fs.readdirSync(store.runLogsDir("s")).filter((name) => name.endsWith(".metrics.json"));
+    assert.equal(metricFiles.length, MAX_RUN_METRIC_FILES, "지표 파일은 최근 것만 남는다");
+    assert.deepEqual(readSummary(store, "s").map((line) => line.runId), Array.from({ length: total }, (_, i) => `r-${i}`));
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("실행 요약을 남기지 못해도 지표 저장 결과는 그대로고 던지지 않는다", () => {
+  const { root } = tempStore();
+  try {
+    const store = {
+      runLogsDir: (sessionId) => path.join(root, sessionId, "runs"),
+      runSummaryPath: () => {
+        throw new Error("쓸 수 없음");
+      },
+    };
+    const persisted = persistInvocationMetrics({
+      store,
+      sessionId: "s",
+      runId: "r1",
+      agent: { id: "claude" },
+      result: { runMetrics: { startedAt: 1, finishedAt: 2, ok: true } },
+    });
+    assert.equal(persisted, true);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
