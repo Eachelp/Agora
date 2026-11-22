@@ -7,6 +7,7 @@ const {
   agyUserAgent,
   classifyWindow,
   clearUsageCache,
+  createProviderSnapshots,
   fetchAntigravityUsage,
   fetchClaudeUsage,
   normalizeAgyQuota,
@@ -319,4 +320,147 @@ test("Claude 사용량 cache는 계정 자격 증명별로 분리한다", async 
   );
   await fetchClaudeUsage({ home });
   assert.equal(calls, 2);
+});
+
+// --- createProviderSnapshots(구조 개선 4-3에서 main.js에서 옮김) ---
+// 설정 창과 채팅 사이드바가 함께 쓰는 공급자별 계정·사용량 묶음이다. 계정 전환기·로그인 확인·CLI 버전은 가짜로 넘기고,
+// 네트워크는 global.fetch를 주소별 가짜 서버로 바꿔 막는다.
+
+const CLAUDE_USAGE_URL = "https://api.anthropic.com/api/oauth/usage";
+
+// 기본은 세 공급자 모두 로그인돼 있고 조회가 되는 상태다. 시험마다 바꿀 의존성만 overrides로 넘긴다.
+function snapshotDeps(overrides = {}) {
+  const calls = [];
+  const deps = {
+    codexAccountSwitcher: {
+      async fetchCurrentUsage(options) {
+        calls.push(["codex.fetchCurrentUsage", options]);
+        return { rateLimits: { primary: { used_percent: 40, window_minutes: 300 } } };
+      },
+    },
+    claudeAccountSwitcher: {
+      snapshotCurrent(hint) { calls.push(["claude.snapshotCurrent", hint]); },
+      listProfiles: () => [{ id: "claude-profile" }],
+    },
+    antigravityAccountSwitcher: {
+      async read() { return { token: { access_token: "agy-access", refresh_token: "agy-refresh" } }; },
+      async snapshotCurrent(hint) { calls.push(["agy.snapshotCurrent", hint]); },
+      listProfiles: () => [{ id: "agy-profile" }],
+    },
+    claudeLiveStore: { read: () => ({ claudeAiOauth: { accessToken: "claude-access", refreshToken: "claude-refresh" } }) },
+    getClaudeAuthStatus: async () => ({ email: "me@example.com", subscriptionType: "max" }),
+    providerVersion: () => "1.4.2",
+    ...overrides,
+  };
+  return { deps, calls };
+}
+
+// 공급자 서버를 주소별로 흉내 낸다. 상태 코드를 바꾸면 그 서버만 실패한다. 시험이 끝나면 fetch와 60초 캐시를 되돌린다.
+function stubUsageServers(t, { claudeStatus = 200, agyStatus = 200 } = {}) {
+  const originalFetch = global.fetch;
+  const requests = [];
+  clearUsageCache();
+  t.after(() => {
+    global.fetch = originalFetch;
+    clearUsageCache();
+  });
+  global.fetch = async (url) => {
+    requests.push(url);
+    if (url === CLAUDE_USAGE_URL) return jsonResponse({ five_hour: { utilization: 30 } }, claudeStatus);
+    if (url.endsWith("/oauth2/v2/userinfo")) return jsonResponse({ email: "agy@example.com" });
+    if (url.endsWith(":loadCodeAssist")) {
+      return jsonResponse({ cloudaicompanionProject: "project-1", currentTier: { name: "pro-tier" } }, agyStatus);
+    }
+    if (url.endsWith(":retrieveUserQuotaSummary")) {
+      return jsonResponse({ groups: [{ displayName: "Gemini", buckets: [{ displayName: "5시간", remainingFraction: 0.75 }] }] }, agyStatus);
+    }
+    throw new Error(`예상하지 못한 주소: ${url}`);
+  };
+  return requests;
+}
+
+test("사용량 묶음은 Claude → Codex → AGY 순서로 공급자마다 게이지를 돌려준다", async (t) => {
+  stubUsageServers(t);
+  const { deps } = snapshotDeps();
+  const snapshots = createProviderSnapshots(deps);
+  const usage = await snapshots.getUsageData();
+  assert.deepEqual(usage.map((entry) => [entry.id, entry.label]), [["claude", "Claude"], ["codex", "Codex"], ["agy", "AGY"]]);
+  assert.deepEqual(usage.map((entry) => entry.error), [undefined, undefined, undefined]);
+  assert.deepEqual(usage.map((entry) => entry.gauges[0].usedPercent), [30, 40, 25]);
+  // 설정 창은 같은 조회에서 저장된 계정 목록도 받는다.
+  const { claude, agy, codexUsage } = await snapshots.loadProviderSnapshots(false);
+  assert.deepEqual(claude.accounts, [{ id: "claude-profile" }]);
+  assert.deepEqual(agy.accounts, [{ id: "agy-profile" }]);
+  assert.equal(codexUsage.id, "codex");
+});
+
+test("조회가 실패하면 공급자마다 화면에 보일 이유를 단다(로그인 필요·조회 불가·토큰 만료)", async (t) => {
+  const cases = [
+    {
+      name: "Codex 사용량을 못 읽음",
+      overrides: { codexAccountSwitcher: { fetchCurrentUsage: async () => { throw new Error("offline"); } } },
+      expected: { codex: "조회 불가" },
+    },
+    {
+      name: "Claude 로그인 정보가 없음",
+      overrides: { claudeAccountSwitcher: { snapshotCurrent() { throw new Error("no login"); }, listProfiles: () => [] } },
+      expected: { claude: "로그인 필요" },
+    },
+    { name: "Claude 토큰 만료(401)", servers: { claudeStatus: 401 }, expected: { claude: "토큰 만료 (Claude를 한 번 쓰면 갱신)" } },
+    { name: "Claude 서버 오류(500)", servers: { claudeStatus: 500 }, expected: { claude: "조회 불가" } },
+    {
+      name: "AGY 로그인 정보가 없음",
+      overrides: {
+        antigravityAccountSwitcher: {
+          read: async () => { throw new Error("no login"); },
+          snapshotCurrent: async () => {},
+          listProfiles: () => [],
+        },
+      },
+      expected: { agy: "로그인 필요" },
+    },
+    { name: "AGY 서버 오류(500)", servers: { agyStatus: 500 }, expected: { agy: "조회 불가" } },
+  ];
+  for (const entry of cases) {
+    await t.test(entry.name, async (st) => {
+      stubUsageServers(st, entry.servers);
+      const { deps } = snapshotDeps(entry.overrides);
+      const usage = await createProviderSnapshots(deps).getUsageData();
+      // 실패한 공급자만 이유가 붙고, 나머지는 그대로 읽힌다.
+      assert.deepEqual(
+        Object.fromEntries(usage.map((item) => [item.id, item.error])),
+        { claude: undefined, codex: undefined, agy: undefined, ...entry.expected }
+      );
+      for (const item of usage) {
+        if (item.error) assert.deepEqual(item.gauges, [], item.id);
+        else assert.ok(item.gauges.length > 0, item.id);
+      }
+    });
+  }
+});
+
+test("새로 고침은 세 공급자의 60초 캐시를 모두 건너뛰고, 아니면 받아 둔 값을 쓴다", async (t) => {
+  const requests = stubUsageServers(t);
+  const { deps, calls } = snapshotDeps();
+  const snapshots = createProviderSnapshots(deps);
+  const count = (suffix) => requests.filter((url) => url.endsWith(suffix)).length;
+  await snapshots.getUsageData();
+  await snapshots.getUsageData();
+  assert.deepEqual([count("/oauth/usage"), count(":retrieveUserQuotaSummary")], [1, 1]);
+  await snapshots.getUsageData({ forceUsage: true });
+  assert.deepEqual([count("/oauth/usage"), count(":retrieveUserQuotaSummary")], [2, 2]);
+  // Codex는 계정 전환기가 캐시를 맡으므로 새로 고침 여부를 그대로 넘긴다.
+  assert.deepEqual(
+    calls.filter(([name]) => name === "codex.fetchCurrentUsage").map(([, options]) => options),
+    [{ force: false }, { force: false }, { force: true }]
+  );
+});
+
+test("조회한 계정의 이메일과 플랜을 계정 전환기에 남긴다", async (t) => {
+  stubUsageServers(t);
+  const { deps, calls } = snapshotDeps();
+  await createProviderSnapshots(deps).loadProviderSnapshots(false);
+  const hints = (name) => calls.filter(([entry]) => entry === name).map(([, hint]) => hint);
+  assert.deepEqual(hints("claude.snapshotCurrent").at(-1), { email: "me@example.com", plan: "max" });
+  assert.deepEqual(hints("agy.snapshotCurrent").at(-1), { email: "agy@example.com", plan: "pro-tier" });
 });
