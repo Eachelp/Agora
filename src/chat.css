@@ -2532,6 +2532,26 @@ textarea:focus-visible {
   color: var(--danger);
 }
 
+/* 접어 둔 긴 붙여넣기 글(Ctrl+V). 첨부 칩과 같은 모양이고, 글 부분을 누르면 입력창에 펼친다. */
+.attachment-pill.is-paste {
+  max-width: 340px;
+}
+
+.attachment-pill.is-paste:hover {
+  border-color: var(--accent);
+}
+
+.paste-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  padding: 0;
+  text-align: left;
+}
+
 .message-attachments {
   display: flex;
   flex-wrap: wrap;

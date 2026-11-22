@@ -1,12 +1,15 @@
-// 입력창: 작성 중 첨부, 멘션 자동완성, 입력창 높이, 메시지 보내기.
+// 입력창: 작성 중 첨부와 접어 둔 긴 붙여넣기 글, 멘션 자동완성, 입력창 높이, 메시지 보내기.
 // chat.html이 chat.js보다 먼저 싣는다. 함수 선언만 있어 싣는 순간 실행되는 코드는 없고, chat.js의 상태를 함께 쓴다.
 
+// 입력창 위 줄: 작성 중 첨부 칩 뒤에 지금 방에 접어 둔 긴 글의 칩을 그린다.
 function renderPendingAttachments() {
+  const pastes = composerPastes.get(activeSessionId) || [];
   attachmentRow.textContent = "";
-  attachmentRow.hidden = pendingAttachments.length === 0;
+  attachmentRow.hidden = pendingAttachments.length === 0 && pastes.length === 0;
   for (const attachment of pendingAttachments) {
     attachmentRow.append(makeAttachmentPill(attachment, { removable: true }));
   }
+  pastes.forEach((paste, index) => attachmentRow.append(makePastePill(paste, index)));
 }
 
 // 입력창에 붙여 넣은 것 가운데 첨부로 받을 파일: 탐색기에서 복사한 파일(경로가 있음)과 캡처 같은 그림.
@@ -39,6 +42,90 @@ async function pasteAttachments(files) {
     }
   }
   renderPendingAttachments();
+}
+
+// Ctrl+V: 파일·그림이면 첨부하고, 긴 글이면 입력창에 풀지 않고 칩으로 접는다. 둘 다 아니면 글자 붙여넣기를 그대로 둔다.
+function onComposerPaste(event) {
+  const files = pastedAttachmentFiles(event.clipboardData);
+  if (files.length > 0) {
+    event.preventDefault();
+    void pasteAttachments(files);
+    return;
+  }
+  const text = foldedPasteText(event.clipboardData);
+  if (!text) return;
+  event.preventDefault();
+  composerPastes.set(activeSessionId, [...(composerPastes.get(activeSessionId) || []), { text }]);
+  renderPendingAttachments();
+}
+
+// 접을 만큼 긴 글(1,000자 이상이거나 20줄 이상)이면 줄바꿈을 \n으로 맞추고 끝 공백을 뗀 글을, 아니면 ""를 돌려준다.
+function foldedPasteText(clipboardData) {
+  const text = String(clipboardData?.getData("text/plain") || "").replace(/\r\n?/g, "\n").trimEnd();
+  return text.length >= 1000 || text.split("\n").length >= 20 ? text : "";
+}
+
+// 접어 둔 글의 칩: 글 부분을 누르면 입력창에 펼치고, ×를 누르면 뺀다. 칩은 그린 때의 방에 묶는다.
+// 번호는 보낼 때 붙는 머리([붙여넣은 글 N])와 같다.
+function makePastePill(paste, index) {
+  const sessionId = activeSessionId;
+  const pill = document.createElement("span");
+  pill.className = "attachment-pill is-paste";
+  const open = document.createElement("button");
+  open.type = "button";
+  open.className = "paste-open";
+  const lines = paste.text.split("\n");
+  open.title = `${lines.length.toLocaleString("ko-KR")}줄 · 누르면 입력창에 펼칩니다`;
+  const icon = document.createElement("span");
+  icon.className = "attachment-icon";
+  icon.textContent = "글";
+  const first = (lines.find((line) => line.trim()) || "").trim();
+  const head = first.length > 20 ? `${first.slice(0, 20)}…` : first;
+  const name = document.createElement("span");
+  name.className = "attachment-name";
+  name.textContent = `붙여넣은 글 ${index + 1} · ${paste.text.length.toLocaleString("ko-KR")}자 · "${head}"`;
+  open.append(icon, name);
+  open.addEventListener("click", () => expandComposerPaste(sessionId, paste));
+  const remove = document.createElement("button");
+  remove.type = "button";
+  remove.className = "attachment-remove";
+  remove.textContent = "×";
+  remove.title = "붙여넣은 글 빼기";
+  remove.addEventListener("click", () => removeComposerPaste(sessionId, paste));
+  pill.append(open, remove);
+  return pill;
+}
+
+// 칩을 뺀다. 그 방이 지금 방이면 다시 그리고, 누른 단추가 사라져 초점이 떨어지지 않게 입력창으로 돌린다.
+function removeComposerPaste(sessionId, paste) {
+  const left = (composerPastes.get(sessionId) || []).filter((item) => item !== paste);
+  if (left.length > 0) composerPastes.set(sessionId, left);
+  else composerPastes.delete(sessionId);
+  if (sessionId !== activeSessionId) return;
+  renderPendingAttachments();
+  composerInput.focus();
+}
+
+// 접어 둔 글을 입력창의 캐럿 자리에 풀고 칩을 뺀다. 고른 글자가 있으면 지우지 않고 그 뒤에 넣는다.
+function expandComposerPaste(sessionId, paste) {
+  if (sessionId !== activeSessionId) return;
+  const at = composerInput.selectionEnd;
+  composerInput.value = composerInput.value.slice(0, at) + paste.text + composerInput.value.slice(at);
+  composerInput.setSelectionRange(at + paste.text.length, at + paste.text.length);
+  removeComposerPaste(sessionId, paste);
+  autoresize();
+}
+
+// 보낼 글: 쓴 본문 뒤에 접어 둔 글을 붙인 차례대로 [붙여넣은 글 N] 머리와 함께 잇는다. AI는 이 글 전체를 받는다.
+function withPastedTexts(body, pastes) {
+  return [body, ...pastes.map((paste, index) => `[붙여넣은 글 ${index + 1}]\n${paste.text}`)].filter(Boolean).join("\n\n");
+}
+
+// 전송이 실패하면 접어 둔 글을 보낸 방의 칩으로 되돌린다. 그사이 그 방에 새로 접은 글은 뒤에 둔다(붙인 차례를 지킨다).
+function restoreFailedPastes(sessionId, pastes) {
+  if (pastes.length === 0) return;
+  composerPastes.set(sessionId, [...pastes, ...(composerPastes.get(sessionId) || [])]);
+  if (sessionId === activeSessionId) renderPendingAttachments();
 }
 
 // 참가자를 부를 수 없는 이유. "사용 불가"만 적으면 무엇을 고쳐야 하는지 알 수 없다.
@@ -181,12 +268,15 @@ async function sendCurrentMessage() {
   // 응답은 보낸 방에만 적용한다. 기다리는 사이 다른 방으로 옮기면 그 방의 입력칸·
   // 첨부를 건드리지 않는다.
   const sessionId = activeSessionId;
-  const text = composerInput.value.trim();
+  const pastes = composerPastes.get(sessionId) || [];
+  const text = withPastedTexts(composerInput.value.trim(), pastes);
   if (!text && pendingAttachments.length === 0) return;
   const attachmentIds = pendingAttachments.map((attachment) => attachment.id);
   // 전송 실패 시 작성 중이던 내용을 복원하기 위해 보관해 둔다.
   const draftText = composerInput.value;
   composerInput.value = "";
+  // 접어 둔 글도 쓴 글처럼 바로 비운다(다시 눌러 같은 글이 두 번 가지 않게). 실패하면 되돌린다.
+  if (composerPastes.delete(sessionId)) renderPendingAttachments();
   closeMentionPopup();
   autoresize();
   const independent = isIndependentResponseMode;
@@ -194,8 +284,9 @@ async function sendCurrentMessage() {
     window.chatApi.send(sessionId, text, attachmentIds, independent)
   );
   if (!result) {
-    // 첨부는 전송 전까지 목록에서 빼지 않았으므로 글만 되돌린다.
+    // 첨부는 전송 전까지 목록에서 빼지 않았으므로 쓴 글과 접어 둔 글만 되돌린다.
     restoreFailedDraft(sessionId, draftText);
+    restoreFailedPastes(sessionId, pastes);
   } else if (sessionId === activeSessionId) {
     // 보낸 첨부만 뺀다. 기다리는 사이 새로 붙인 첨부는 남긴다.
     pendingAttachments = pendingAttachments.filter((attachment) => !attachmentIds.includes(attachment.id));

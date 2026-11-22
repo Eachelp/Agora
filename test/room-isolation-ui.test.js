@@ -33,6 +33,7 @@ function loadRoom() {
     isIndependentResponseMode: false,
     sessionMetaRequest: 0,
     composerDrafts: new Map(),
+    composerPastes: new Map(),
     composerInput: { value: "", style: {}, focus() {} },
     window: {
       chatApi: {
@@ -50,7 +51,7 @@ function loadRoom() {
     rendererDeclarations("call"),
     rendererDeclarations("switchActiveSession", "forgetRoom", "pendingNotices", "showPendingNotices", "restoreFailedDraft"),
     rendererDeclarations("configureAgent", "requestSessionMeta"),
-    rendererDeclarations("sendCurrentMessage"),
+    rendererDeclarations("sendCurrentMessage", "withPastedTexts", "restoreFailedPastes"),
   ].join("\n"), context);
   // applyFullState가 방을 옮길 때 하는 일: 방 전환 뒤 그 방의 상태를 채운다.
   const enter = (sessionId, room = {}) => {

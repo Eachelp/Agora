@@ -1,7 +1,8 @@
 "use strict";
 
 // 입력창 붙여넣기 첨부(Ctrl+V): 캡처처럼 경로가 없는 그림은 내용을 보내 파일로 저장하고, 탐색기에서 복사한 파일은 끌어다 놓기와
-// 같은 길로 첨부하며, 글자는 그대로 붙여 넣는다. 화면 코드는 실제 선언을 격리된 컨텍스트에서 돌리고 IPC만 대체한다.
+// 같은 길로 첨부하며, 짧은 글자는 그대로 붙여 넣는다(긴 글을 칩으로 접는 것은 composer-paste-fold.test.js가 본다).
+// 화면 코드는 실제 선언을 격리된 컨텍스트에서 돌리고 IPC만 대체한다.
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const vm = require("node:vm");
@@ -17,6 +18,7 @@ function loadUi({ addDropped, addPasted } = {}) {
   const context = {
     activeSessionId: "room-a",
     pendingAttachments: [],
+    composerPastes: new Map(),
     call: async (promise) => promise,
     flashNotice: (text) => calls.notices.push(text),
     renderPendingAttachments: () => { calls.renders += 1; },
@@ -37,7 +39,7 @@ function loadUi({ addDropped, addPasted } = {}) {
   };
   vm.createContext(context);
   vm.runInContext([
-    rendererDeclarations("pastedAttachmentFiles", "pasteAttachments"),
+    rendererDeclarations("onComposerPaste", "foldedPasteText", "pastedAttachmentFiles", "pasteAttachments"),
     rendererSection('composerInput.addEventListener("paste"', "// --- 멘션 자동완성 ---"),
   ].join("\n"), context);
   return { ui: context, calls, paste: listeners.paste };

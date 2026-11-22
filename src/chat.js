@@ -134,6 +134,8 @@ let mentionState = null;
 let noticeTimer = null;
 // 방마다 쓰던 입력 초안. 방을 옮겨도 쓰던 글이 따라가거나 사라지지 않게 한다.
 const composerDrafts = new Map();
+// 방마다 입력창 위에 접어 둔 긴 붙여넣기 글(sessionId → [{ text }]). 보낼 때 본문 뒤에 붙는다(composer.js).
+const composerPastes = new Map();
 // 방 설정(sessionMeta)을 바꾸는 요청의 순번. 늦게 온 응답이 최신 설정을 덮지 않게 한다.
 let sessionMetaRequest = 0;
 // 창 안 확인창이 열려 있으면 그 결과를 돌려줄 함수.
@@ -635,13 +637,8 @@ composerBox.addEventListener("drop", async (event) => {
   renderPendingAttachments();
 });
 
-// Ctrl+V: 캡처 그림이나 탐색기에서 복사한 파일이면 첨부하고, 글자는 그대로 붙여 넣는다.
-composerInput.addEventListener("paste", (event) => {
-  const files = pastedAttachmentFiles(event.clipboardData);
-  if (files.length === 0) return;
-  event.preventDefault();
-  void pasteAttachments(files);
-});
+// Ctrl+V: 캡처 그림·복사한 파일은 첨부하고, 긴 글은 입력창 위 칩으로 접고, 나머지 글자는 그대로 붙여 넣는다.
+composerInput.addEventListener("paste", onComposerPaste);
 
 // --- 멘션 자동완성 --- 함수: renderer/chat/composer.js
 

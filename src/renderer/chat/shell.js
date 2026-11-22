@@ -94,9 +94,10 @@ function switchActiveSession(nextId) {
   autoresize();
 }
 
-// 삭제한 방의 초안을 지운다.
+// 삭제한 방의 초안(쓰던 글, 접어 둔 붙여넣기 글)과 보류 안내를 지운다.
 function forgetRoom(sessionId) {
   composerDrafts.delete(sessionId);
+  composerPastes.delete(sessionId);
   pendingNotices.delete(sessionId);
 }
 
