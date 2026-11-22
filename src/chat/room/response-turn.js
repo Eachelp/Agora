@@ -162,8 +162,8 @@ class ResponseTurnMethods {
           // 못 붙였으면 프롬프트도 도구 없는 모양으로(ask_user를 쓰라고 해 놓고 없으면 안 된다).
           if (!questionHandle) runPrompt = buildPrompt(false);
         }
-        const request = { runId, runPrompt, emitEvent, approvedRetry, approvedGrant, questionHandle };
-        run = this.runAgent(this.turnRunRequest(turn, context, request));
+        const runInput = { runId, runPrompt, emitEvent, approvedRetry, approvedGrant, questionHandle };
+        run = this.runAgent(this.turnRunRequest(turn, context, runInput));
         const questionRun = this.questionRuns.get(runId);
         if (questionRun) questionRun.run = run;
         this.cancels.add(run.cancel);
@@ -292,6 +292,8 @@ class ResponseTurnMethods {
       orchestrationRole,
       questionPurpose,
       questionToolPossible,
+      // 기억을 쓰는 차례인지는 기억 대기 뒤 runResponseTurn이 정한다. 프롬프트·스트림 필터·답 읽기가 그 값을 쓴다.
+      rememberable: false,
     };
   }
 

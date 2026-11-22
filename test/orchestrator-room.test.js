@@ -352,3 +352,21 @@ test("O28 중지(stopAll)가 오케스트레이션을 끝낼 때, 화면이 받�
   workerCall.endCancelled();
   await settle();
 });
+
+// 설계 §(6): 작업자가 되물을 길은 응답 끝 ASK_USER(지휘 AI에게 전달)뿐이라, 작업자 차례는 질문 도구를 붙일 수 있는지
+// "other" 목적으로만 묻는다(실제 질문 도구는 "other"에 붙지 않는다). 지휘 AI 차례는 쓰기 방의 자유 대화라 "chat"으로 묻는다.
+test("작업자 차례는 질문 도구 목적을 other로 묻고, 지휘 AI는 chat으로 묻는다", async () => {
+  const purposes = [];
+  // withLead는 options를 마지막에 펼쳐 meta를 덮으므로, 쓰기 방 설정까지 담아 makeRoom으로 직접 만든다.
+  const { room, calls } = makeRoom({
+    meta: { orchestrator: { enabled: true, leadId: "claude" }, permissionMode: "workspace-write" },
+    questionTool: { broker: {}, canAttach: (agent, purpose) => { purposes.push(agent.id + ":" + purpose); return false; } },
+  });
+  room.sendUserMessage("claude에게 맡겨줘");
+  await settle();
+  assert.ok(room.orchestration, "지휘 차례로 시작한다");
+  calls[0].finish("@codex 맡아줘");
+  await settle();
+  assert.deepEqual(ids(calls), ["claude", "codex"]);
+  assert.deepEqual(purposes, ["claude:chat", "codex:other"]);
+});
