@@ -111,7 +111,7 @@
 | 1-3 | 완료(2026-11-22) | 열린 방의 기억·작업 기록 문맥 새로 고침, AnchorMind 기억 불러오기·남기기, 기록 담당 요약 저장 함수 9개를 `ipc/project-memory.js`(135줄)로 옮김. 방 만들기도 쓰는 저장 실패 안내 표시(`saveFailureNoticed`)는 `chat-ipc.js`에 두고 `ctx`로 넘김. 옮긴 선언은 기계 비교로 같음. `chat-ipc.js` 2,127→2,017줄 |
 | 1-4 | 완료(2026-11-22) | 방 만들기와 방 상태(`getRoom`·`roomMeta`·`sessionState`·`recordDiscussion` 등 9개)와 그것만 쓰던 최상위 `publicMeta`·`QUESTION_EVENT_KINDS`를 `ipc/rooms.js`(355줄)로 옮김. `publicMeta`는 `chat-ipc.js`가 계속 내보냄. 옮긴 선언은 기계 비교로 같음. 앞 단계에서 한 줄로 만든 100자 넘는 목록 6곳을 이름마다 한 줄로 고침. `chat-ipc.js` 2,017→1,718줄 |
 | 1-5 | 완료(2026-11-22) | 채널 59개를 영역별 모듈 7개(`ipc/channels-app.js`·`channels-projects.js`·`channels-workflow.js`·`channels-anchormind.js`·`channels-attachments.js`·`channels-conversation.js`·`channels-room-settings.js`, 52~288줄)로 옮김. 각 모듈은 `register…Channels(ctx)` 하나를 내놓고, `registerIpcHandlers`는 이 일곱을 부름. 채널 59개 모두 기계 비교로 같음. 처리기를 글자로 찾던 시험 2곳이 `ctx.`를 허용하게 고침(그중 `anchormind-ipc`는 처리기를 못 찾으면 실패하게 함). `chat-ipc.js` 1,718→727줄이라 크기 시험의 표에서 뺌 |
-| 1-6 | 시작 전 | |
+| 1-6 | 완료(2026-11-22) | 공급자 목록 갱신·재확인을 `ipc/providers.js`(73줄)로, 프로젝트·대화 목록 도우미와 둘러보기 상태(`browsingReadOnly`)를 `ipc/sessions.js`(182줄)로 옮김. 옮긴 선언은 기계 비교로 같음. **1단계 완료 기준 충족:** `chat-ipc.js` 2,698→519줄, `src/chat/ipc/` 새 파일 16개 모두 355줄 이하, 시험이 꺼내 쓰는 이름 그대로 |
 | 2-1 ~ 2-6 | 시작 전 | |
 | 3-1 ~ 3-7 | 시작 전 | |
 | 4-1 ~ 4-3 | 시작 전 | |
@@ -126,3 +126,5 @@
 - 0단계 독립 검수(2026-11-22): 막힐 문제는 없었습니다. 샌드박스 밖에서는 손자 확인 시험 3개를 포함한 종료 시험 50개가 모두 통과했습니다. 중간 3건은 (1) 이어 붙인 묶음에서 `indexOf`로 구간을 자르는 시험은 파일을 나누면 엉뚱한 코드가 섞이거나 헛되이 통과할 수 있다, (2) 화면 파일을 나누면 ESLint `no-undef`가 파일 사이의 공용 이름을 막는다, (3) 화면 묶음이 `chat.html`의 스크립트를 놓칠 수 있다였습니다. (1)·(3)과 낮음 항목은 바로 고쳤고(8절), (2)는 3-0으로 넣었습니다.
 - `codex-proxy`의 "마커가 없으면 파일을 건드리지 않는다" 시험은 원래 수정 시각을 읽어 두기만 하고 비교하지 않았습니다. 수정 시각을 과거로 고정한 뒤 그대로인지 보게 해서, 같은 내용으로 다시 써도 잡힙니다.
 - `chat-project-ipc` 시험은 `const canonicalWorkspace = canonicalWorkspaceForMeta(meta)`라는 글자를 찾습니다. 1-2에서 `makeRunAgent`를 옮기면 이 줄에 `ctx.`가 붙으므로 시험의 정규식을 함께 고칩니다.
+- 1단계에서 소스를 글자로 찾는 시험 3곳(`chat-project-ipc`, `agora-ui`, `anchormind-ipc`)이 이름 앞의 `ctx.` 때문에 깨져 정규식을 고쳤습니다. 그중 `anchormind-ipc`는 처리기를 못 찾으면 빈 값끼리 비교해 헛되이 통과하는 시험이라, 먼저 찾았는지 확인하게 했습니다.
+- 1단계의 코드 이동은 커밋하지 않은 임시 도구로 했습니다. 도구는 범위 분석으로 바깥 이름만 `ctx.`로 바꾸고, 옮긴 뒤에는 옮기기 전 선언·채널과 글자를 비교했습니다(`ctx.`와 들여쓰기만 다름).

@@ -1,22 +1,16 @@
-const fs = require("node:fs");
 const { ChatStore } = require("./chat-store");
 const {
   ProjectStore,
-  UNCATEGORIZED_PROJECT_ID,
   sessionDefaultsFromProject,
   migrateSessionsToProjects,
 } = require("../agora/project-store");
 const {
   WorkflowStore,
-  TASK_STATUSES,
-  ROLE_DEFS,
 } = require("../agora/workflow-store");
 const { MemoryStore } = require("../agora/memory-store");
 const {
   createCapabilityService,
-  toPublicProviders,
 } = require("../providers/provider-capabilities");
-const { toDiagnostics } = require("../providers/provider-diagnostics");
 const { concreteModelOptions } = require("./chat-agents");
 const {
   DEFAULT_DISCUSSION_RUN_BUDGET,
@@ -52,13 +46,11 @@ const { registerAnchorMindChannels } = require("./ipc/channels-anchormind");
 const { registerAttachmentChannels } = require("./ipc/channels-attachments");
 const { registerConversationChannels } = require("./ipc/channels-conversation");
 const { registerRoomSettingsChannels } = require("./ipc/channels-room-settings");
+const { createProviderUpdates } = require("./ipc/providers");
+const { createSessionList } = require("./ipc/sessions");
 
 // 채팅 기능 전체(저장소·세션·프로바이더 실행·IPC·창)를 묶는 조립 모듈.
 // main.js는 createChatFeature() 한 번과 openWindow()/shutdown()만 호출합니다.
-
-// 앱을 켜 둔 동안 CLI 버전·로그인·모델 목록을 다시 확인하는 간격입니다.
-// (버전 확인은 가볍고, 모델 카탈로그는 캐시 TTL이 지났을 때만 다시 조회합니다.)
-const PROVIDER_RECHECK_INTERVAL_MS = 60 * 60 * 1000;
 
 function createChatFeature(options) {
   const { electron, onWindowReady } = options;
@@ -205,62 +197,6 @@ function createChatFeature(options) {
     return { model, effort, readOnly };
   }
 
-  // renderer로 가는 공급자 목록은 전부 여기서 만든다(첫 화면 상태·broadcast·재탐지).
-  function providersPayload(records) {
-    return {
-      providers: toPublicProviders(records, { claudeObservations: claudeObservations() }),
-      diagnostics: toDiagnostics(records),
-    };
-  }
-
-  // 모델 목록이 바뀌면 방 참가자의 모델 해석(fable → 실제 옵션 등)도 다시 계산하고
-  // 화면에 새 목록을 밀어 넣습니다. 열려 있는 모델 선택은 다시 열어야 반영됩니다.
-  function publishProviders(records, { modelsChanged = false } = {}) {
-    for (const sessionId of rooms.keys()) refreshRoomAgents(sessionId);
-    broadcast("chat:providers", { ...providersPayload(records), modelsChanged });
-  }
-
-  // discover()가 캐시로 응답해 둔 오래된 모델 카탈로그를 뒤에서 다시 조회합니다.
-  // 시작(chat:state)을 막지 않으려고 기다리지 않고, 실제로 바뀌었을 때만 알립니다.
-  async function refreshStaleModelCatalogs(service) {
-    if (typeof service?.refreshStaleCatalogs !== "function") return;
-    if (typeof service.hasStaleCatalogs === "function" && !service.hasStaleCatalogs()) return;
-    try {
-      const result = await service.refreshStaleCatalogs();
-      if (result?.changed && !shuttingDown) publishProviders(result.records, { modelsChanged: true });
-    } catch (error) {
-      console.warn("[agora] 모델 목록 갱신 실패:", error?.message || error);
-    }
-  }
-
-  // 앱을 켜 둔 채 CLI를 업데이트하거나 로그인이 바뀐 경우를 잡기 위해 주기적으로
-  // 버전·로그인을 다시 확인합니다. 캐시가 유효하면 카탈로그 조회는 생기지 않습니다.
-  async function recheckProviders() {
-    if (shuttingDown) return;
-    const service = ensureCapabilityService();
-    if (typeof service?.discover !== "function") return;
-    try {
-      const before = JSON.stringify(providersPayload(await service.discover()));
-      const records = await service.discover({ recheck: true });
-      if (shuttingDown) return;
-      if (JSON.stringify(providersPayload(records)) !== before) publishProviders(records);
-      await refreshStaleModelCatalogs(service);
-    } catch (error) {
-      console.warn("[agora] CLI 재확인 실패:", error?.message || error);
-    }
-  }
-
-  function startProviderRecheck() {
-    // 종료 뒤에 들어온 요청이 타이머를 되살리면, shutdown()은 이미 한 번
-    // 지웠으므로 아무도 걷어 가지 않는 interval이 남는다.
-    if (shuttingDown) return;
-    if (providerRecheckTimer || !Number.isFinite(PROVIDER_RECHECK_INTERVAL_MS)) return;
-    providerRecheckTimer = setInterval(() => {
-      recheckProviders();
-    }, PROVIDER_RECHECK_INTERVAL_MS);
-    if (typeof providerRecheckTimer.unref === "function") providerRecheckTimer.unref();
-  }
-
   // 창이 있어 실제로 보냈으면 true. 안내처럼 "받았는지"가 중요한 쪽이 이 값을 본다.
   function broadcast(channel, payload) {
     if (chatWindow && !chatWindow.isDestroyed()) {
@@ -278,159 +214,6 @@ function createChatFeature(options) {
 
   // 저장 실패 안내는 방마다 한 번만 낸다. 다시 저장에 성공하면 다음 실패 때 또 알린다.
   const saveFailureNoticed = new Set();
-
-  function projectIdForMeta(meta) {
-    const projects = ensureProjectStore();
-    if (meta?.projectId && projects?.hasProject(meta.projectId)) return meta.projectId;
-    return UNCATEGORIZED_PROJECT_ID;
-  }
-
-  // 읽기 전용 저장소는 설정 파일을 못 쓰므로, 둘러보는 중인 대화는 메모리에만 둔다.
-  // (그러지 않으면 화면은 고른 대화를 그리는데 활성 대화는 옛것으로 남아 전송·이벤트가 엉뚱한 방으로 간다)
-  let browsingReadOnly = null;
-
-  function getActiveProjectId() {
-    const projects = ensureProjectStore();
-    if (!ensureStore() || !projects) return null;
-    if (store.readOnly && browsingReadOnly && projects.hasProject(browsingReadOnly.projectId)) {
-      return browsingReadOnly.projectId;
-    }
-    const configured = store.getConfig().activeProjectId;
-    if (configured && projects.hasProject(configured)) return configured;
-    const activeSessionId = store.getConfig().activeSessionId;
-    const activeMeta = activeSessionId && store.hasSession(activeSessionId)
-      ? store.readMeta(activeSessionId)
-      : null;
-    if (activeMeta) return projectIdForMeta(activeMeta);
-    return projects.getProject(UNCATEGORIZED_PROJECT_ID)?.id || projects.listProjects()[0]?.id || null;
-  }
-
-  function setActiveProjectId(projectId) {
-    if (!ensureStore() || store.readOnly || !projectId) return;
-    store.patchConfig({ activeProjectId: projectId });
-  }
-
-  function listSessionsForProject(projectId) {
-    if (!ensureStore() || !projectId) return [];
-    return store.listSessions().filter((entry) => projectIdForMeta(entry) === projectId);
-  }
-
-  // 프로젝트 workspace 변경을 프로젝트에 속한 모든 세션 meta에 일괄 반영합니다.
-  // 워크스페이스의 유일한 출처는 프로젝트이며 세션 개별 폴더 설계는 없습니다.
-  // workspace를 설정할 때는 세션의 기존 권한을 유지하고, 해제할 때만 chat으로
-  // 되돌립니다(해제 전에 workspace 권한으로 실행 중이던 세션 보호).
-  function syncProjectWorkspaceToSessions(projectId, workspace) {
-    if (!ensureStore() || !projectId) return;
-    for (const entry of listSessionsForProject(projectId)) {
-      const patch = { workspace };
-      if (workspace == null) {
-        patch.permissionMode = "chat";
-      }
-      store.updateMeta(entry.id, patch);
-      refreshRoomAgents(entry.id);
-    }
-  }
-
-  function workflowForProject(projectId = getActiveProjectId()) {
-    const workflow = ensureWorkflowStore();
-    if (!workflow || !projectId) {
-      return {
-        decisions: [],
-        tasks: [],
-        roles: ROLE_DEFS,
-        statuses: TASK_STATUSES,
-        readOnly: Boolean(workflowStoreError),
-      };
-    }
-    return workflow.forProject(projectId);
-  }
-
-  function getActiveSessionId(projectId = getActiveProjectId()) {
-    if (!ensureStore() || !projectId) return null;
-    if (store.readOnly && browsingReadOnly?.projectId === projectId && store.hasSession(browsingReadOnly.sessionId)) {
-      return browsingReadOnly.sessionId;
-    }
-    const config = store.getConfig();
-    const configured = config.activeSessionIdsByProject?.[projectId];
-    if (configured && store.hasSession(configured) && projectIdForMeta(store.readMeta(configured)) === projectId) {
-      return configured;
-    }
-    if (config.activeSessionId && store.hasSession(config.activeSessionId)) {
-      const meta = store.readMeta(config.activeSessionId);
-      if (projectIdForMeta(meta) === projectId) return config.activeSessionId;
-    }
-    const first = listSessionsForProject(projectId)[0];
-    return first ? first.id : null;
-  }
-
-  function setActiveSessionId(sessionId) {
-    if (!ensureStore() || !sessionId) return;
-    const meta = store.readMeta(sessionId);
-    if (!meta) return;
-    const projectId = projectIdForMeta(meta);
-    if (store.readOnly) {
-      browsingReadOnly = { projectId, sessionId };
-      return;
-    }
-    const activeSessionIdsByProject = {
-      ...(store.getConfig().activeSessionIdsByProject || {}),
-      [projectId]: sessionId,
-    };
-    store.patchConfig({ activeProjectId: projectId, activeSessionId: sessionId, activeSessionIdsByProject });
-  }
-
-  function createSessionForProject(projectId = getActiveProjectId()) {
-    const projects = ensureProjectStore();
-    const project = projects?.getProject(projectId) || projects?.getProject(UNCATEGORIZED_PROJECT_ID);
-    return store.createSession(sessionDefaultsFromProject(project));
-  }
-
-  async function chooseWorkspace(title, parent = chatWindow) {
-    const result = await dialog.showOpenDialog(parent || undefined, {
-      properties: ["openDirectory"],
-      title,
-    });
-    if (result.canceled || !result.filePaths?.[0]) return null;
-    try {
-      const workspace = fs.realpathSync(result.filePaths[0]);
-      if (!fs.statSync(workspace).isDirectory()) throw new Error("not a directory");
-      return workspace;
-    } catch {
-      throw new Error("선택한 폴더를 확인할 수 없습니다.");
-    }
-  }
-
-  // 프로젝트 트리 사이드바용: 모든 세션을 프로젝트별로 묶어 내려줍니다.
-  // 사용자의 답을 기다리는 질문 카드가 있는 방에는 표시를 단다(다른 방을 보고 있어도 사이드바에서 알 수 있게).
-  // 이미 방이 들고 있는 상태에서 계산하므로 따로 조회하거나 주기적으로 확인하지 않는다.
-  function withQuestionWaiting(entry) {
-    return rooms.get(entry.id)?.hasPendingQuestion() ? { ...entry, waitingQuestion: true } : entry;
-  }
-
-  function sessionsByProjectPayload() {
-    if (!ensureStore()) return {};
-    const grouped = {};
-    for (const entry of store.listSessions()) {
-      const projectId = projectIdForMeta(entry);
-      if (!grouped[projectId]) grouped[projectId] = [];
-      grouped[projectId].push(withQuestionWaiting(entry));
-    }
-    return grouped;
-  }
-
-  function sessionsPayload() {
-    const activeProjectId = getActiveProjectId();
-    const list = listSessionsForProject(activeProjectId);
-    return {
-      projects: ensureProjectStore()?.listProjects() || [],
-      workflow: workflowForProject(activeProjectId),
-      activeProjectId,
-      sessions: list.map(withQuestionWaiting),
-      sessionsByProject: sessionsByProjectPayload(),
-      activeSessionId: getActiveSessionId(activeProjectId),
-      readOnly: Boolean(store?.readOnly || storeError || projectStoreError || workflowStoreError || memoryStoreError),
-    };
-  }
 
   // 렌더러가 구조화 토론 UI를 그릴 때 쓰는 Preset 목록. 정의는
   // discussion-protocol.js 한 곳에만 있고 렌더러는 이 요약본만 본다.
@@ -656,8 +439,17 @@ function createChatFeature(options) {
     get projectStoreError() {
       return projectStoreError;
     },
+    get workflowStoreError() {
+      return workflowStoreError;
+    },
     get memoryStoreError() {
       return memoryStoreError;
+    },
+    get providerRecheckTimer() {
+      return providerRecheckTimer;
+    },
+    set providerRecheckTimer(value) {
+      providerRecheckTimer = value;
     },
     get chatWindow() {
       return chatWindow;
@@ -675,21 +467,9 @@ function createChatFeature(options) {
     ensureMemoryStore,
     ensureCapabilityService,
     resolveLeadSettings,
-    providersPayload,
-    publishProviders,
     broadcast,
     showSystemNotice,
     saveFailureNoticed,
-    projectIdForMeta,
-    getActiveProjectId,
-    setActiveProjectId,
-    syncProjectWorkspaceToSessions,
-    workflowForProject,
-    getActiveSessionId,
-    setActiveSessionId,
-    createSessionForProject,
-    chooseWorkspace,
-    sessionsPayload,
     fullState,
     requireSession,
     requireProject,
@@ -697,12 +477,24 @@ function createChatFeature(options) {
     requireSessionForProject,
     wrap,
   };
-  const { claudeObservations } = Object.assign(ctx, createClaudeModelRecords(ctx));
+  Object.assign(ctx, createClaudeModelRecords(ctx));
   Object.assign(ctx, createAttachmentHelpers(ctx));
   Object.assign(ctx, createWorkflowContext(ctx));
   Object.assign(ctx, createRunAgent(ctx));
   Object.assign(ctx, createProjectMemory(ctx));
-  const { refreshRoomAgents, sessionState } = Object.assign(ctx, createRooms(ctx));
+  const { sessionState } = Object.assign(ctx, createRooms(ctx));
+  const {
+    providersPayload,
+    refreshStaleModelCatalogs,
+    startProviderRecheck,
+  } = Object.assign(ctx, createProviderUpdates(ctx));
+  const {
+    projectIdForMeta,
+    getActiveProjectId,
+    getActiveSessionId,
+    chooseWorkspace,
+    sessionsPayload,
+  } = Object.assign(ctx, createSessionList(ctx));
 
   return {
     registerIpcHandlers,
