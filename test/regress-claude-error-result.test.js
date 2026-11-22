@@ -8,7 +8,7 @@ const path = require("node:path");
 const { createChatFeature } = require("../src/chat/chat-ipc");
 const { ProcessHarnessAdapter } = require("../src/harness/process-harness-adapter");
 const { runAgentProcess } = require("../src/chat/chat-agent-runner");
-const { parseClaudeLine } = require("../src/chat/chat-events");
+const { parseClaudeLine } = require("../src/providers/claude");
 const { detectRateLimit } = require("../src/chat/rate-limit-signal");
 
 function resultLine(result, extra = {}) {

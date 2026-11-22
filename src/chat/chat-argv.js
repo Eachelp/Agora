@@ -1,10 +1,13 @@
-// 프로바이더별 실행 인자를 만드는 순수 모듈입니다.
+// 실행 인자를 만드는 순수 모듈입니다. 공급자별 인자(claudeArgv·codexArgv·agyArgv)는 src/providers/의 공급자 파일이 만듭니다.
 // - 사용자 프롬프트는 절대 argv에 싣지 않습니다(항상 stdin).
 // - 위험 플래그는 사용자가 에이전트별 자동 승인을 명시한 workspace-write에서만 허용합니다.
 // - 모델/노력 문자열은 허용 문자만 통과시켜 .cmd 셸 경유 시 주입을 차단합니다.
 
 const path = require("node:path");
 const { processProviderPolicy } = require("./chat-provider-policy");
+const { claudeArgv } = require("../providers/claude");
+const { codexArgv } = require("../providers/codex");
+const { agyArgv, agyModelForEffort, agyEffortForModel } = require("../providers/agy");
 
 const PERMISSION_MODES = Object.freeze(["chat", "workspace-read", "workspace-write"]);
 const PERMISSION_RANK = Object.freeze({
@@ -66,125 +69,6 @@ function attachmentKind(attachment) {
 
 function canInline(attachment) {
   return attachmentKind(attachment) === "text" && Number(attachment.size) <= INLINE_TEXT_LIMIT;
-}
-
-// 화면에서는 노력 단계를 접어 모델 한 줄로 보여 주므로, 실제 호출 때 CLI가 아는
-// 변형 id로 되돌립니다. (gemini-3.7-flash + high → gemini-3.7-flash-high)
-// 접히지 않은 모델은 그대로 통과합니다.
-function agyModelForEffort(provider, model, effort) {
-  if (!model) return model;
-  const option = (provider?.modelOptions || []).find((entry) => entry?.id === model);
-  const variants = option?.effortModels;
-  if (!variants) return model;
-  // 접힌 모델은 반드시 변형 id로 되돌려야 합니다. 접힌 id(gemini-3.1-pro)는 CLI가 모릅니다.
-  // 요청한 단계가 그 모델에 없으면(3.1 Pro에는 medium이 없음) 실제 있는 단계로 떨어집니다.
-  return variants[effort]
-    || variants.medium
-    || variants[(option.efforts || [])[0]]
-    || Object.values(variants)[0]
-    || model;
-}
-
-function agyEffortForModel(provider, model, effort) {
-  if (!model || !effort) return effort;
-  // Claude·GPT-OSS에는 --effort를 붙이지 않습니다. Claude Thinking·GPT-OSS는 고정
-  // 변형이라 오래된 capability cache가 잘못된 effort 목록을 갖고 있어도 받지 않고,
-  // Claude 5.5는 agyModelForEffort가 고른 변형 id(claude-opus-5-5-high)가 이미 단계를
-  // 정합니다. 변형 id와 다른 --effort를 함께 넘기면 CLI가 오류로 끝납니다
-  // (agy 1.2.16 확인: --model claude-opus-5-5-low --effort high).
-  if (/^(claude-|gpt-oss-)/i.test(model)) return null;
-  const option = (provider?.modelOptions || []).find((entry) => entry?.id === model);
-  if (option && Array.isArray(option.efforts)) {
-    return option.efforts.includes(effort) ? effort : null;
-  }
-  return effort;
-}
-
-function claudeArgv({ permissionMode, workspace, model, effort, attachmentsDir, hasPathDeliveries, autoApprove, extraDirs = [] }) {
-  const argv = [
-    "-p",
-    "--no-session-persistence",
-    "--output-format",
-    "stream-json",
-    "--include-partial-messages",
-    "--verbose",
-  ];
-  if (model) argv.push("--model", model);
-  if (effort) argv.push("--effort", effort);
-
-  // Skill은 사용자 스킬(~/.claude/skills·플러그인)의 지시문을 불러오는 도구다.
-  // 파일·셸에 닿지 않으므로 대화 모드에서도 허용한다 — grill-me처럼 대화만으로
-  // 도는 스킬을 "X 스킬 써 줘"로 부를 수 있게. 스킬 안에서 Read·Bash 등을
-  // 쓰려는 단계는 아래 도구 목록에 없으면 여전히 막힌다.
-  if (permissionMode === "chat") {
-    // 파일/셸 접근이 불가능한 순수 대화 모드.
-    argv.push("--tools", "Skill", "--strict-mcp-config");
-    return argv;
-  }
-  if (permissionMode === "workspace-read") {
-    argv.push("--tools", "Read,Grep,Glob,Skill", "--strict-mcp-config");
-    argv.push("--add-dir", workspace);
-    if (hasPathDeliveries && attachmentsDir) argv.push("--add-dir", attachmentsDir);
-    return argv;
-  }
-  // workspace-write: 편집 자동 승인까지만. Bash 등 파괴 가능 도구는 기본 정책에 맡기고
-  // 위험 우회 플래그는 autoApprove를 명시한 경우에만 아래 allowlist로 제한합니다.
-  argv.push("--permission-mode", "acceptEdits", "--strict-mcp-config");
-  if (autoApprove) argv.push("--dangerously-skip-permissions");
-  argv.push("--add-dir", workspace);
-  if (hasPathDeliveries && attachmentsDir) argv.push("--add-dir", attachmentsDir);
-  for (const dir of extraDirs) argv.push("--add-dir", dir);
-  return argv;
-}
-
-function codexArgv({ permissionMode, workspace, model, effort, outputFile, imagePaths, autoApprove, extraDirs = [] }) {
-  const argv = ["exec", "-", "--skip-git-repo-check", "--ephemeral", "--color", "never", "--json"];
-  if (outputFile) argv.push("-o", outputFile);
-  if (model) argv.push("--model", model);
-  if (effort) argv.push("-c", `model_reasoning_effort=${effort}`);
-  for (const imagePath of imagePaths) argv.push("--image", imagePath);
-
-  if (permissionMode === "chat") {
-    argv.push("--sandbox", "read-only");
-    return argv;
-  }
-  if (permissionMode === "workspace-read") {
-    argv.push("--sandbox", "read-only", "--cd", workspace);
-    return argv;
-  }
-  if (autoApprove) argv.push("--dangerously-bypass-approvals-and-sandbox", "--cd", workspace);
-  else argv.push("--sandbox", "workspace-write", "--cd", workspace);
-  // 승인한 폴더는 샌드박스 안에서 쓰기를 더 연다(codex exec --add-dir).
-  for (const dir of extraDirs) argv.push("--add-dir", dir);
-  return argv;
-}
-
-// agy 1.1.10 검증 플래그 기반 매핑. 위험 플래그(--dangerously-skip-permissions)는
-// autoApprove가 명시된 workspace-write에서만 허용합니다.
-// - chat: plan 모드(수정 불가) + 샌드박스 + 슬래시 명령 차단
-// - workspace-read: plan 모드 + 샌드박스 + add-dir
-// - workspace-write: accept-edits 모드 + 샌드박스 + add-dir
-function agyArgv({ permissionMode, workspace, model, effort, attachmentsDir, hasPathDeliveries, autoApprove, extraDirs = [] }) {
-  // agy 1.1.10의 --print는 다음 argv를 필수 프롬프트로 소비합니다. 실제
-  // 프롬프트는 runner가 모든 옵션 뒤에 붙입니다.
-  const argv = ["--sandbox", "--disable-slash-commands", "--output-format", "stream-json", "--print-timeout", "10h"];
-  if (model) argv.push("--model", model);
-  if (effort) argv.push("--effort", effort);
-
-  if (permissionMode === "chat") {
-    argv.push("--mode", "plan");
-    return argv;
-  }
-  if (permissionMode === "workspace-read") {
-    argv.push("--mode", "plan", "--add-dir", workspace);
-    if (hasPathDeliveries && attachmentsDir) argv.push("--add-dir", attachmentsDir);
-    return argv;
-  }
-  argv.push("--mode", "accept-edits", "--add-dir", workspace);
-  if (autoApprove) argv.push("--dangerously-skip-permissions");
-  if (hasPathDeliveries && attachmentsDir) argv.push("--add-dir", attachmentsDir);
-  for (const dir of extraDirs) argv.push("--add-dir", dir);
-  return argv;
 }
 
 // 실행 중 질문 도구(MCP)를 이 실행에만 붙이는 인자. 사용자의 CLI 설정 파일은 건드리지 않는다.
@@ -406,13 +290,10 @@ module.exports = {
   PERMISSION_MODES,
   PERMISSION_RANK,
   QUESTION_TOOL_TIMEOUT_SEC,
-  agyModelForEffort,
   INLINE_TEXT_LIMIT,
   buildAgentInvocation,
   assertSafeArgv,
   normalizeChoice,
   minPermissionMode,
-  agyEffortForModel,
   attachmentKind,
 };
-

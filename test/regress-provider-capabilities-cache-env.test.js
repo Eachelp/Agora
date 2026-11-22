@@ -7,11 +7,11 @@ const assert = require("node:assert/strict");
 const crypto = require("node:crypto");
 const path = require("node:path");
 const {
-  AGY_MODEL_OPTIONS_VERSION,
   PROVIDER_DEFS,
   createCapabilityService,
   withCommonCliPaths,
 } = require("../src/providers/provider-capabilities");
+const { AGY_MODEL_OPTIONS_VERSION } = require("../src/providers/agy");
 
 const win = path.win32;
 const WIN_ENV = { LOCALAPPDATA: "C:\\Users\\u\\AppData\\Local", ProgramFiles: "C:\\Program Files" };

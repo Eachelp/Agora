@@ -80,14 +80,22 @@ test("README가 .agora 저장소·권한·첨부·AGY 구분을 문서화한다"
 });
 
 test("위험 우회 플래그는 명시적 자동 승인 경로에만 있다", () => {
-  // 파일을 나누거나 옮겨도 빠지지 않게 src 전체를 본다. 위험 플래그를 다루는 곳은 chat-argv.js 하나다.
+  // 파일을 나누거나 옮겨도 빠지지 않게 src 전체를 본다. 위험 플래그는 공급자 파일의 명령 인자(claudeArgv·codexArgv·agyArgv)가
+  // autoApprove일 때만 붙이고, chat-argv.js가 workspace-write가 아니면 autoApprove를 거절하고 허용 목록 밖의 플래그를 막는다.
+  const providerArgvFiles = ["src/providers/claude.js", "src/providers/codex.js", "src/providers/agy.js"];
   const targets = jsFilesUnder("src");
   assert.ok(targets.includes("src/chat/chat-argv.js") && targets.includes("src/chat/chat-ipc.js"));
+  assert.ok(providerArgvFiles.every((file) => targets.includes(file)));
   for (const target of targets) {
     const source = fs.readFileSync(path.join(ROOT, target), "utf8");
     if (target === "src/chat/chat-argv.js") {
       assert.match(source, /autoApprove/);
       assert.match(source, /permissionMode !== "workspace-write"/);
+    } else if (providerArgvFiles.includes(target)) {
+      // 위험 플래그를 넣는 줄마다 autoApprove 조건이 붙어 있어야 한다.
+      const flagLines = source.split("\n").filter((line) => /["']--dangerously/.test(line));
+      assert.equal(flagLines.length, 1, target + "의 위험 우회 플래그 줄은 하나여야 합니다");
+      for (const line of flagLines) assert.match(line, /^\s*if \(autoApprove\) /, target + ": " + line.trim());
     } else {
       assert.ok(!source.includes('"--dangerously') && !source.includes("'--dangerously"), target + "에 위험 우회 플래그가 있습니다");
     }

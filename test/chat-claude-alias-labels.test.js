@@ -8,7 +8,7 @@ const { ChatStore } = require("../src/chat/chat-store");
 const {
   claudeAliasFallbackLabel,
   claudeAliasOverrideLabel,
-} = require("../src/providers/provider-capabilities");
+} = require("../src/providers/claude");
 
 const EFFORTS = ["default", "low", "medium", "high"];
 const CLAUDE_ALIASES = ["fable", "opus", "sonnet", "haiku"];

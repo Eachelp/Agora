@@ -6,7 +6,8 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 
-const { parseAgyLine, createLineParser } = require("../src/chat/chat-events");
+const { createLineParser } = require("../src/chat/chat-events");
+const { parseAgyLine } = require("../src/providers/agy");
 
 const CID = "e069598f-d168-497f-b632-ec7bf9d99331";
 

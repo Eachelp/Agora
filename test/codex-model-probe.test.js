@@ -8,7 +8,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { EventEmitter } = require("node:events");
 
-const { probeCodexModelCatalog } = require("../src/providers/provider-capabilities");
+const { probeCodexModelCatalog } = require("../src/providers/codex");
 
 function makeChild() {
   const child = new EventEmitter();

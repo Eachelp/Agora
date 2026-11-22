@@ -1,7 +1,10 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 
-const { parseClaudeLine, parseCodexLine, parseAgyLine, createLineParser } = require("../src/chat/chat-events");
+const { createLineParser } = require("../src/chat/chat-events");
+const { parseClaudeLine } = require("../src/providers/claude");
+const { parseCodexLine } = require("../src/providers/codex");
+const { parseAgyLine } = require("../src/providers/agy");
 
 test("claude: 텍스트 델타 스트림 이벤트", () => {
   const line = JSON.stringify({

@@ -1,0 +1,416 @@
+"use strict";
+
+// Claude Code CLI(claude)에 관한 지식: 모델 별칭과 표시명, 공급자 정의, CLI 후보 경로, 명령 인자, 출력(stream-json) 해석.
+// 탐지 서비스(provider-capabilities.js), 명령 인자 조립(chat/chat-argv.js), 출력 해석기(chat/chat-events.js)가 가져다 쓴다.
+
+const path = require("node:path");
+const {
+  parseJsonLine,
+  truncateLabel,
+  commandStarted,
+  commandFinished,
+  toolStarted,
+  toolFinished,
+  isCommandTool,
+} = require("./output-events");
+
+// --- 모델 별칭과 표시명 ---
+
+const CLAUDE_EFFORTS = Object.freeze(["default", "low", "medium", "high", "xhigh", "max"]);
+const CLAUDE_ALIAS_LABELS = Object.freeze({
+  fable: "Fable",
+  opus: "Opus",
+  sonnet: "Sonnet",
+  haiku: "Haiku",
+});
+// Claude는 모델을 별칭(fable/opus/sonnet)으로 고릅니다. 별칭은 설치된 CLI가 아는
+// 그 계열의 최신 모델을 가리키므로 실행 id는 그대로 유지합니다. UI는 GPT/Gemini와
+// 맞춰 계열명만 기본 표시하고, 실제 실행에서 확인한 resolved model이 있으면
+// Fable 5.1 / Opus 5 / Sonnet 4.6처럼 버전을 덧붙입니다.
+const CLAUDE_MODEL_OPTIONS = Object.freeze([
+  Object.freeze({ id: "default", label: "Claude 기본값 (CLI 설정 따름)", efforts: CLAUDE_EFFORTS }),
+  Object.freeze({ id: "fable", label: "Fable", efforts: CLAUDE_EFFORTS }),
+  Object.freeze({ id: "opus", label: "Opus", efforts: CLAUDE_EFFORTS }),
+  Object.freeze({ id: "sonnet", label: "Sonnet", efforts: CLAUDE_EFFORTS }),
+  Object.freeze({ id: "haiku", label: "Haiku", efforts: CLAUDE_EFFORTS }),
+]);
+
+// Claude의 최신 별칭은 고정 버전으로 바꾸지 않습니다. 대신 stream-json init에서
+// 실제로 보고된 모델 id를 사람이 읽는 표시명으로만 바꿉니다.
+// 날짜 suffix(예: claude-opus-5-20260901)는 버전으로 오인하지 않도록 minor는
+// 1~2자리 숫자일 때만 붙입니다.
+function claudeResolvedModelLabel(alias, resolvedModel) {
+  const family = String(alias || "").trim().toLowerCase();
+  const familyLabel = CLAUDE_ALIAS_LABELS[family];
+  if (!familyLabel) return null;
+  const match = String(resolvedModel || "").trim().match(
+    new RegExp(`^claude-${family}-(\\d+)(?:-(\\d{1,2}))?(?:-|$)`, "i")
+  );
+  if (!match) return null;
+  return `${familyLabel} ${match[1]}${match[2] ? `.${match[2]}` : ""}`;
+}
+
+const CLAUDE_DEFAULT_MODEL_ENV = Object.freeze({
+  fable: "ANTHROPIC_DEFAULT_FABLE_MODEL",
+  opus: "ANTHROPIC_DEFAULT_OPUS_MODEL",
+  sonnet: "ANTHROPIC_DEFAULT_SONNET_MODEL",
+  haiku: "ANTHROPIC_DEFAULT_HAIKU_MODEL",
+});
+
+function parseClaudeCliVersion(version) {
+  const match = String(version || "").match(/\b(\d+)\.(\d+)\.(\d+)\b/);
+  return match ? match.slice(1, 4).map(Number) : null;
+}
+
+function claudeCliAtLeast(version, minimum) {
+  const actual = parseClaudeCliVersion(version);
+  if (!actual) return false;
+  for (let i = 0; i < 3; i += 1) {
+    if (actual[i] > minimum[i]) return true;
+    if (actual[i] < minimum[i]) return false;
+  }
+  return true;
+}
+
+// ANTHROPIC_DEFAULT_*_MODEL 값 끝의 컨텍스트 표시(예: [1m])는 모델 id가 아니다.
+function stripClaudeContextSuffix(model) {
+  return String(model || "").trim().replace(/\[[^\]]+\]$/, "");
+}
+
+// firstParty(Anthropic API)에서 별칭이 가리키는 모델이 바뀐 CLI 버전. Claude Code
+// 변경 기록의 "now the default <계열> model" 항목을 그대로 옮긴 것이고, 계열마다 새
+// 버전이 앞에 옵니다. 새 모델이 기본이 되면 이 표에 한 줄을 더합니다. 표가 뒤처져도
+// 그 별칭을 한 번 실행하면 실제로 확인한 값이 이 추측을 덮습니다.
+//   https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md
+const CLAUDE_ALIAS_DEFAULTS = Object.freeze({
+  fable: Object.freeze([
+    Object.freeze({ since: [2, 1, 257], model: "claude-fable-5-1" }),
+  ]),
+  opus: Object.freeze([
+    Object.freeze({ since: [2, 1, 280], model: "claude-opus-5-5" }),
+    Object.freeze({ since: [2, 1, 219], model: "claude-opus-5" }),
+  ]),
+  sonnet: Object.freeze([
+    Object.freeze({ since: [2, 1, 284], model: "claude-sonnet-5-5" }),
+    Object.freeze({ since: [2, 1, 197], model: "claude-sonnet-5" }),
+  ]),
+});
+
+// 지금 CLI에서 별칭이 가리킨다고 변경 기록이 말하는 표의 행({ since, model }).
+// provider별 alias 매핑이 다르므로 firstParty 외에는 추측하지 않습니다.
+function claudeAliasGuess(alias, { version, apiProvider } = {}) {
+  if (String(apiProvider || "").toLowerCase() !== "firstparty") return null;
+  const family = String(alias || "").trim().toLowerCase();
+  const rows = Object.hasOwn(CLAUDE_ALIAS_DEFAULTS, family) ? CLAUDE_ALIAS_DEFAULTS[family] : [];
+  return rows.find((entry) => claudeCliAtLeast(version, entry.since)) || null;
+}
+
+// 사용자/조직이 ANTHROPIC_DEFAULT_*_MODEL로 별칭을 덮어쓴 경우의 표시명. 대개 지금 그
+// 별칭을 실행하면 CLI가 쓰는 모델이므로, 예전 실행에서 확인한 값보다 앞섭니다. (관리
+// 정책 availableModels가 그 모델을 막으면 CLI는 따르지 않는데, 앱은 그 정책을 읽지 않습니다.)
+function claudeAliasOverrideLabel(alias, env = {}) {
+  const family = String(alias || "").trim().toLowerCase();
+  const envKey = CLAUDE_DEFAULT_MODEL_ENV[family];
+  if (!envKey) return null;
+  return claudeResolvedModelLabel(family, stripClaudeContextSuffix(env?.[envKey]));
+}
+
+// Claude Code는 alias가 가리키는 버전을 provider와 CLI 버전에 따라 바꿉니다.
+// 실제 실행에서 system/init이 보고한 resolved model이 가장 정확하므로 이 값은
+// "아직 그 alias를 실행하지 않은 경우"의 표시용 힌트로만 씁니다.
+// 사용자/조직이 ANTHROPIC_DEFAULT_*_MODEL로 별칭을 덮어썼다면 그 값을 최우선합니다.
+function claudeAliasFallbackLabel(alias, { version, apiProvider, env = {} } = {}) {
+  const family = String(alias || "").trim().toLowerCase();
+  if (!CLAUDE_DEFAULT_MODEL_ENV[family]) return null;
+
+  const overriddenLabel = claudeAliasOverrideLabel(family, env);
+  if (overriddenLabel) return overriddenLabel;
+
+  return claudeResolvedModelLabel(family, claudeAliasGuess(family, { version, apiProvider })?.model);
+}
+
+// 실행에서 확인한 모델과 함께 저장하는 맥락. 별칭이 가리키는 모델은 CLI 버전과 API
+// 공급자에 따라 바뀌므로, 나중에 그 확인값을 아직 믿어도 되는지 이것으로 따집니다.
+// 탐지 기록(version·authApiProvider)에서 만들 때도, 저장해 둔 값을 다시 읽을 때도
+// 이 함수를 거쳐 알아볼 수 없는 값은 버립니다.
+function claudeObservationContext({ cliVersion, apiProvider } = {}) {
+  const version = parseClaudeCliVersion(cliVersion);
+  const provider = typeof apiProvider === "string" ? apiProvider.trim() : "";
+  return {
+    ...(version ? { cliVersion: version.join(".") } : {}),
+    ...(/^[A-Za-z0-9._-]{1,40}$/.test(provider) ? { apiProvider: provider } : {}),
+  };
+}
+
+// `claude --help`의 --model 설명에서 모델 별칭을 뽑습니다. 도움말은
+//   "alias for the latest model (e.g. 'fable', 'opus', or 'sonnet') or a model's
+//    full name (e.g. 'claude-fable-5')"
+// 처럼 별칭 목록과 전체 이름 **예시 하나**를 함께 적습니다. 별칭은 열거된 목록이라
+// 그대로 쓰고, 전체 이름은 예시일 뿐 목록이 아니며(도움말이 갱신되지 않아 옛 버전을
+// 가리키기도 합니다) 별칭과 같은 계열이 두 줄로 보여 헷갈리므로 올리지 않습니다.
+function parseClaudeHelpModels(helpText) {
+  const modelSection = String(helpText || "")
+    .match(/--model[\s\S]{0,500}?(?=\n\s{2}--|\n\s{2}-[a-z])/i)?.[0] || "";
+  const aliasSection = modelSection.split(/full\s+name/i)[0];
+  const aliases = [...aliasSection.matchAll(/'([A-Za-z0-9][A-Za-z0-9._:/-]{1,63})'/g)]
+    .map((match) => match[1])
+    .filter((id) => !/^claude-/i.test(id));
+  if (aliases.length === 0) return null;
+  // 도움말은 별칭을 **예시로** 들 뿐 전체 목록을 약속하지 않습니다. claude 2.1.x
+  // 도움말은 fable/opus/sonnet 셋만 적어 haiku가 빠지는데, 파싱 결과를 그대로
+  // 목록으로 쓰면 haiku를 골라 둔 사용자가 resolvedModel의 계열 폴백에 걸려
+  // 아무 안내 없이 fable로 옮겨 갑니다 — 아래 폴백 목록 주석이 경고하는 바로 그
+  // 상황이 조회 실패가 아니라 조회 성공 경로에서 벌어집니다. 그래서 우리가 아는
+  // 별칭은 순서까지 그대로 두고, 도움말이 새로 알려 준 별칭만 뒤에 더합니다.
+  const known = CLAUDE_MODEL_OPTIONS
+    .map((option) => option.id)
+    .filter((id) => id !== "default");
+  const discovered = aliases.filter((alias) => !known.includes(alias));
+  return ["default", ...known, ...discovered];
+}
+
+// Claude 별칭(fable/opus/sonnet/haiku)의 표시명은 여기 한 곳에서만 정합니다. 앞선 것이
+// 이깁니다.
+//   1) 환경변수로 덮어쓴 값: 대개 지금 실행하면 CLI가 쓰는 모델.
+//   2) 실행에서 마지막으로 확인한 모델: 계정·게이트웨이 사정까지 반영된 실제 값. 단,
+//      확인한 뒤로 별칭이 옮겨 갔을 수 있으면 건너뜁니다(claudeObservationHolds).
+//   3) CLI 버전으로 추측한 값: 아직 돌려 보지 않은 별칭의 힌트.
+//   4) 계열명(option.label).
+// 예전에는 1·3만 여기서 정하고 2는 chat-ipc가 나중에 덧씌웠습니다. 그래서 덧씌우는
+// 단계를 빠뜨린 경로(앱을 켠 첫 화면)는 확인한 값을 잃었고, 덧씌운 경로는 환경변수로
+// 고정한 값까지 예전 확인값으로 가렸습니다.
+function claudeAliasDisplayLabel(record, alias, observations) {
+  if (!Object.hasOwn(CLAUDE_ALIAS_LABELS, alias)) return null;
+  const observation = observations?.[alias];
+  const observedLabel = observation && claudeObservationHolds(record, alias, observation)
+    ? claudeResolvedModelLabel(alias, observation.model)
+    : null;
+  return record.claudeAliasOverrideLabels?.[alias]
+    || observedLabel
+    || record.claudeAliasLabels?.[alias]
+    || null;
+}
+
+// 실행에서 확인한 값이 지금도 이 별칭의 모델을 말해 주는지.
+//  - 확인할 때와 API 공급자가 다르면 별칭 매핑 자체가 다릅니다.
+//  - 추측표에서 지금 CLI에 맞는 행이 확인한 CLI보다 새 버전부터라면, 확인한 뒤에 별칭이
+//    새 모델로 옮겨 간 것이므로 추측이 더 새 정보입니다. CLI 버전 없이 남은 예전 기록도
+//    언제 확인했는지 모르므로 추측이 있으면 추측을 따릅니다.
+// 추측표보다 새 CLI에서 확인한 값(표가 아직 모르는 새 모델)과, 같은 CLI에서 계정·조직
+// 사정으로 추측과 다르게 돈 값은 그대로 믿습니다.
+function claudeObservationHolds(record, alias, observation) {
+  const observedProvider = String(observation.apiProvider || "").toLowerCase();
+  const currentProvider = String(record.authApiProvider || "").toLowerCase();
+  if (observedProvider && currentProvider && observedProvider !== currentProvider) return false;
+  const guess = claudeAliasGuess(alias, { version: record.version, apiProvider: record.authApiProvider });
+  return !guess || claudeCliAtLeast(observation.cliVersion, guess.since);
+}
+
+// --- 공급자 정의 ---
+
+const definition = Object.freeze({
+  id: "claude",
+  name: "Claude",
+  color: "#d97757",
+  aliases: Object.freeze(["claude"]),
+  command: "claude",
+  installHint: "Claude Code CLI가 필요합니다. https://claude.com/claude-code 참고",
+  installUrl: "https://claude.com/claude-code",
+  authProbeArgs: Object.freeze(["auth", "status"]),
+  loginCommand: "claude auth login",
+  // 별칭 목록은 발견 시 `claude --help`로 갱신되며, 아래는 그 폴백입니다.
+  // 조회에 실패했을 때 쓰는 기본 목록. CLAUDE_MODEL_OPTIONS와 같은 집합이어야
+  // 한다 — 여기서 haiku가 빠져 있으면 haiku를 골라 둔 사용자가 조회 실패 한 번에
+  // 조용히 다른 모델로 옮겨 간다.
+  models: Object.freeze(["default", "fable", "opus", "sonnet", "haiku"]),
+  modelOptions: CLAUDE_MODEL_OPTIONS,
+  modelsFromHelp: true,
+  efforts: CLAUDE_EFFORTS,
+  allowCustomModel: false,
+  supportsImages: "workspace-read-required",
+  permissions: Object.freeze({
+    chat: Object.freeze({ supported: true, enforcement: "tool-policy" }),
+    "workspace-read": Object.freeze({ supported: true, enforcement: "tool-policy" }),
+    "workspace-write": Object.freeze({ supported: true, enforcement: "tool-policy" }),
+  }),
+});
+
+// --- CLI 후보 경로 ---
+
+function cliCandidates(platform, env, home) {
+  const pathApi = platform === "win32" ? path.win32 : path.posix;
+  if (platform === "win32") return [pathApi.join(home, ".local", "bin", "claude.exe")];
+  return [
+    pathApi.join(home, ".local", "bin", "claude"),
+    "/opt/homebrew/bin/claude",
+    "/usr/local/bin/claude",
+  ];
+}
+
+// --- 명령 인자 ---
+
+function claudeArgv({ permissionMode, workspace, model, effort, attachmentsDir, hasPathDeliveries, autoApprove, extraDirs = [] }) {
+  const argv = [
+    "-p",
+    "--no-session-persistence",
+    "--output-format",
+    "stream-json",
+    "--include-partial-messages",
+    "--verbose",
+  ];
+  if (model) argv.push("--model", model);
+  if (effort) argv.push("--effort", effort);
+
+  // Skill은 사용자 스킬(~/.claude/skills·플러그인)의 지시문을 불러오는 도구다.
+  // 파일·셸에 닿지 않으므로 대화 모드에서도 허용한다 — grill-me처럼 대화만으로
+  // 도는 스킬을 "X 스킬 써 줘"로 부를 수 있게. 스킬 안에서 Read·Bash 등을
+  // 쓰려는 단계는 아래 도구 목록에 없으면 여전히 막힌다.
+  if (permissionMode === "chat") {
+    // 파일/셸 접근이 불가능한 순수 대화 모드.
+    argv.push("--tools", "Skill", "--strict-mcp-config");
+    return argv;
+  }
+  if (permissionMode === "workspace-read") {
+    argv.push("--tools", "Read,Grep,Glob,Skill", "--strict-mcp-config");
+    argv.push("--add-dir", workspace);
+    if (hasPathDeliveries && attachmentsDir) argv.push("--add-dir", attachmentsDir);
+    return argv;
+  }
+  // workspace-write: 편집 자동 승인까지만. Bash 등 파괴 가능 도구는 기본 정책에 맡기고
+  // 위험 우회 플래그는 autoApprove를 명시한 경우에만 아래 allowlist로 제한합니다.
+  argv.push("--permission-mode", "acceptEdits", "--strict-mcp-config");
+  if (autoApprove) argv.push("--dangerously-skip-permissions");
+  argv.push("--add-dir", workspace);
+  if (hasPathDeliveries && attachmentsDir) argv.push("--add-dir", attachmentsDir);
+  for (const dir of extraDirs) argv.push("--add-dir", dir);
+  return argv;
+}
+
+// --- 출력 해석 ---
+
+// CLI가 보고한 모델 id만 통과시킵니다(argv 안전 문자와 같은 범위).
+const SAFE_MODEL_ID = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,63}$/;
+
+function parseClaudeLine(line) {
+  const event = parseJsonLine(line);
+  if (!event || typeof event !== "object") return null;
+
+  if (event.type === "stream_event" && event.event) {
+    const inner = event.event;
+    if (inner.type === "content_block_delta" && inner.delta?.type === "text_delta") {
+      return { kind: "delta", text: String(inner.delta.text || "") };
+    }
+    if (inner.type === "content_block_start" && inner.content_block?.type === "tool_use") {
+      return { kind: "status", label: `도구: ${truncateLabel(inner.content_block.name)}` };
+    }
+    return null;
+  }
+
+  if (event.type === "assistant" && Array.isArray(event.message?.content)) {
+    for (const block of event.message.content) {
+      if (block?.type === "tool_use" && block.name) {
+        if (isCommandTool(block.name) && block.input?.command) {
+          return commandStarted(block.input.command, block.id || null);
+        }
+        return toolStarted({ tool: block.name, input: block.input, toolUseId: block.id });
+      }
+    }
+    return null;
+  }
+
+  if (event.type === "result") {
+    // API 오류(로그인 만료·429·한도)는 subtype이 "success"인 채 is_error:true로 온다.
+    // 성공 검사를 먼저 하면 오류 문구가 정상 답변으로 저장되므로 오류를 먼저 본다.
+    if (event.is_error || (event.subtype && event.subtype !== "success")) {
+      // subtype이 "success"인 채 result가 비어 오면 "success"라는 단어가 오류 문구가 되므로 쓰지 않는다.
+      const fallback = event.subtype && event.subtype !== "success" ? event.subtype : "Claude가 오류로 실행을 마쳤지만 내용을 알려 주지 않았습니다.";
+      return { kind: "error", message: truncateLabel(event.result || fallback, 200) };
+    }
+    if (event.subtype === "success" && typeof event.result === "string") {
+      return { kind: "final", text: event.result };
+    }
+    return null;
+  }
+
+  if (event.type === "user" && Array.isArray(event.message?.content)) {
+    const result = event.message.content.find((block) => block?.type === "tool_result");
+    if (result) {
+      return toolFinished({
+        toolUseId: result.tool_use_id,
+        output: result.content,
+        error: result.is_error ? result.content : null,
+        exitCode: result.exit_code,
+      });
+    }
+  }
+
+  // stream-json의 첫 줄(system/init)은 --model 별칭(fable)이 실제로 어떤 모델로
+  // 풀렸는지(model) 알려준다. 응답 헤더에 "fable · claude-fable-5-1"처럼 보여 주기
+  // 위한 정보라 본문에는 영향이 없다.
+  if (event.type === "system" && event.subtype === "init") {
+    const model = typeof event.model === "string" ? event.model.trim() : "";
+    return model && SAFE_MODEL_ID.test(model) ? { kind: "session-info", model } : null;
+  }
+
+  return null;
+}
+
+function createClaudeLineParser() {
+  const pending = new Map();
+  return (line) => {
+    const parsed = parseClaudeLine(line);
+    if (!parsed) return null;
+
+    if ((parsed.kind === "command-started" || parsed.kind === "tool-started") && parsed.toolUseId) {
+      pending.set(parsed.toolUseId, parsed);
+      return parsed;
+    }
+
+    if (parsed.kind === "tool-finished" && parsed.toolUseId) {
+      const started = pending.get(parsed.toolUseId) || null;
+      pending.delete(parsed.toolUseId);
+      if (started?.kind === "command-started") {
+        return commandFinished({
+          command: started.command,
+          toolUseId: parsed.toolUseId,
+          exitCode: parsed.exitCode,
+          stdout: parsed.outputTail,
+          stderr: parsed.errorTail,
+          startedAt: started.startedAt,
+        });
+      }
+      if (started?.kind === "tool-started") {
+        return {
+          ...parsed,
+          tool: parsed.tool || started.tool,
+          target: started.target || null,
+          startedAt: parsed.startedAt ?? started.startedAt,
+        };
+      }
+    }
+
+    return parsed;
+  };
+}
+
+// provider-native id 추출기(harness metadata 전용). 실환경에서 확인된 위치만 읽고,
+// JSON 전체를 임의 recursive search하지 않는다.
+function extractClaudeSessionId(raw) {
+  return typeof raw.session_id === "string" ? raw.session_id : null;
+}
+
+module.exports = {
+  definition,
+  cliCandidates,
+  CLAUDE_ALIAS_LABELS,
+  claudeResolvedModelLabel,
+  claudeAliasOverrideLabel,
+  claudeAliasFallbackLabel,
+  claudeObservationContext,
+  parseClaudeHelpModels,
+  claudeAliasDisplayLabel,
+  claudeArgv,
+  parseClaudeLine,
+  createClaudeLineParser,
+  extractClaudeSessionId,
+};

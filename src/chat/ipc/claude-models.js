@@ -7,7 +7,7 @@
 const {
   claudeResolvedModelLabel,
   claudeObservationContext,
-} = require("../../providers/provider-capabilities");
+} = require("../../providers/claude");
 
 const CLAUDE_MODEL_ALIASES = Object.freeze(["fable", "opus", "sonnet", "haiku"]);
 

@@ -4,20 +4,20 @@ const path = require("node:path");
 const winPath = path.win32;
 
 const {
-  AGY_MODEL_OPTIONS_VERSION,
   MODEL_CATALOG_TTL_MS,
   cliCandidates,
-  collapseEffortVariants,
   guiEvidencePaths,
   createCapabilityService,
-  parseClaudeHelpModels,
-  probeAgyModelCatalog,
-  claudeResolvedModelLabel,
-  claudeAliasFallbackLabel,
-  claudeObservationContext,
   resolveEffortVariant,
   toPublicProviders,
 } = require("../src/providers/provider-capabilities");
+const {
+  parseClaudeHelpModels,
+  claudeResolvedModelLabel,
+  claudeAliasFallbackLabel,
+  claudeObservationContext,
+} = require("../src/providers/claude");
+const { AGY_MODEL_OPTIONS_VERSION, collapseEffortVariants, probeAgyModelCatalog } = require("../src/providers/agy");
 
 const WIN_ENV = {
   LOCALAPPDATA: "C:\\Users\\u\\AppData\\Local",
