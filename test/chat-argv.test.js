@@ -450,3 +450,14 @@ test("승인한 폴더는 쓰기 권한에서만 --add-dir로 더 열고, 위험
   assert.equal(build("agy", { permissionMode: "workspace-write", workspace: WORKSPACE, extraDirs: ["relative/dir"] }).ok, false);
 });
 
+test("만든 명령 인자에 권한 우회 값이 들어가면 안전 검사가 실행 전에 막는다", () => {
+  // 모델·노력 이름은 허용 문자 검사를 지나도, 인자 자리에서 권한 우회 값이 되면 던진다(fail-closed).
+  for (const id of ["claude", "codex", "agy"]) {
+    assert.throws(() => build(id, { model: "bypassPermissions" }), /금지된/, id);
+  }
+  // 노력이 --effort 값 자리에 놓이는 공급자도 같다(Codex는 -c 설정값 안에 들어가 우회 값이 아니다).
+  for (const id of ["claude", "agy"]) {
+    assert.throws(() => build(id, { effort: "dangerouslyHigh" }), /금지된/, id);
+  }
+});
+

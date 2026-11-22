@@ -555,8 +555,6 @@ async function discoverClaude({ version = "2.1.285", apiProvider = "firstParty",
   return { records, labels };
 }
 
-// 표시명 우선순위는 toPublicProviders 한 곳에서 정한다. 예전에는 실행에서 확인한 값을
-// chat-ipc가 나중에 덧씌워서, 환경변수로 고정한 별칭까지 예전 확인값으로 가려졌다.
 test("AGY 모델 목록 조회가 실패해 기본 목록을 쓸 때도 models는 접힌 모델 id와 같다", async () => {
   const agyPath = winPath.join(WIN_ENV.LOCALAPPDATA, "agy", "bin", "agy.exe");
   const { service } = makeService({
@@ -592,14 +590,20 @@ test("Claude 로그인 확인 출력에서 로그아웃과 API 공급자를 읽�
   const bedrock = await discoverWith(JSON.stringify({ loggedIn: true, apiProvider: " bedrock " }));
   assert.equal(bedrock.authStatus, "authenticated");
   assert.equal(bedrock.authApiProvider, "bedrock");
+  // loggedIn 칸이 없는 JSON은 로그아웃이 아니다(로그아웃은 loggedIn: false일 때만).
+  const noLoginField = await discoverWith(JSON.stringify({ apiProvider: "vertex" }));
+  assert.equal(noLoginField.authStatus, "authenticated");
+  assert.equal(noLoginField.authApiProvider, "vertex");
   // 안전한 이름이 아닌 API 공급자와 JSON이 아닌 예전 출력은 공급자를 비운다.
-  for (const stdout of [JSON.stringify({ loggedIn: true, apiProvider: "bad provider!" }), "Logged in as someone"]) {
+  for (const stdout of [JSON.stringify({ loggedIn: true, apiProvider: "bad provider!" }), "{}", "Logged in as someone"]) {
     const record = await discoverWith(stdout);
     assert.equal(record.authStatus, "authenticated", stdout);
     assert.equal("authApiProvider" in record, false, stdout);
   }
 });
 
+// 표시명 우선순위는 toPublicProviders 한 곳에서 정한다. 예전에는 실행에서 확인한 값을
+// chat-ipc가 나중에 덧씌워서, 환경변수로 고정한 별칭까지 예전 확인값으로 가려졌다.
 test("Claude 별칭 표시명은 환경변수 > 실행에서 확인한 값 > CLI 버전 추측 순으로 정한다", async () => {
   const { records, labels } = await discoverClaude({
     env: { ANTHROPIC_DEFAULT_SONNET_MODEL: "claude-sonnet-4-6[1m]" },

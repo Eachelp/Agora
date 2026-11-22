@@ -156,7 +156,8 @@ function buildAgentInvocation(input = {}) {
   if (normalizedModel === undefined) return { ok: false, error: "모델 이름 형식이 올바르지 않습니다." };
   const normalizedEffort = normalizeChoice(effort);
   if (normalizedEffort === undefined) return { ok: false, error: "속도/노력 값 형식이 올바르지 않습니다." };
-  // 공급자 파일의 명령 조립 설명. processProviderPolicy()를 지난 공급자는 모두 있다.
+  // 공급자 파일의 명령 조립 설명. processProviderPolicy()는 id 앞뒤 공백을 지우고 보므로, 정책을 지났어도
+  // 공백이 낀 id는 설명을 찾지 못한다(실제 id는 공급자 정의에서 와서 그런 일은 없다).
   const invocation = providerModule(provider.id)?.invocation || null;
   // 화면의 (모델, 노력)을 CLI에 넘길 값으로 바꾼다(지금은 AGY만 변형 id로 바꾼다).
   const choice = invocation?.modelAndEffort
@@ -175,7 +176,7 @@ function buildAgentInvocation(input = {}) {
 
   const cwd = permissionMode === "chat" ? chatCwd : workspace;
   if (!invocation) {
-    // processProviderPolicy()가 위에서 차단하므로 도달할 수 없습니다.
+    // 정책을 지났지만 공급자 파일의 설명이 없는 경우(공백이 낀 id). 바꾸기 전에도 같은 오류였다.
     return { ok: false, error: "지원되지 않는 Agent Harness입니다.", stopReason: "UNSUPPORTED_PROCESS_PROVIDER" };
   }
   // 공급자마다 쓰는 값만 읽는다(Codex는 출력 파일과 이미지, Claude·AGY는 첨부 사본 폴더).

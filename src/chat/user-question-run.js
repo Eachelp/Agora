@@ -6,6 +6,7 @@
 // 실행이 끝나면(성공·중지·삭제·종료 모두) cleanup()을 부른다.
 
 const path = require("node:path");
+const { providerModule } = require("../providers/registry");
 
 const SERVER_KEY = "agora_user_question";
 const TOOL_BASE_NAME = "ask_user";
@@ -33,8 +34,10 @@ function resolveMcpScript(dir = __dirname) {
 
 // 붙일 수 있는 실행인지 판단한다(붙이지 못하는 이유도 함께). 가장 안전한 부분집합만 허용한다.
 // reason은 사용자에게 보여도 되는 쉬운 말이다. 원인이 된 오류 글은 detail에 따로 담아 로그에만 쓴다.
+// 공급자는 질문 도구 인자를 아는 쪽(공급자 파일의 invocation.questionToolArgs: Claude·Codex)만 된다. 명령 조립(chat-argv.js)도
+// 같은 설명을 보고 인자를 붙이므로, 공급자를 더할 때 두 곳을 따로 고치지 않는다.
 function questionToolSupport({ providerId, needsShell = false, purpose, hasBroker = true } = {}) {
-  if (providerId !== "claude" && providerId !== "codex") return { ok: false, reason: "이 AI는 작업 중 질문 기능을 지원하지 않습니다." };
+  if (typeof providerModule(providerId)?.invocation?.questionToolArgs !== "function") return { ok: false, reason: "이 AI는 작업 중 질문 기능을 지원하지 않습니다." };
   if (!ATTACHABLE_PURPOSES.includes(purpose)) return { ok: false, reason: "이 종류의 응답에는 작업 중 질문 기능을 붙이지 않습니다." };
   if (needsShell) return { ok: false, code: "shell", reason: "이 AI는 설치 방식 때문에 작업 중 질문 기능을 쓸 수 없습니다." };
   if (!hasBroker) return { ok: false, reason: "작업 중 질문 기능을 준비하지 못했습니다." };
