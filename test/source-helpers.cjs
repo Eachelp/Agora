@@ -62,11 +62,12 @@ function chatIpcSource() {
 }
 
 // 묶음에서 start가 처음 나오는 파일을 찾아, 같은 파일 안에서 그 뒤에 처음 나오는 end 앞까지 자른다
-// (includeEnd면 end까지 넣는다). 표지를 못 찾거나 end가 그 파일에 없으면 던진다.
+// (includeEnd면 end까지 넣는다). end를 생략하면 그 파일 끝까지 자른다. 표지를 못 찾거나 end가 그 파일에 없으면 던진다.
 function sectionOf(scripts, start, end, { includeEnd = false } = {}) {
   for (const { file, text } of scripts) {
     const from = text.indexOf(start);
     if (from < 0) continue;
+    if (end === undefined) return text.slice(from);
     const to = text.indexOf(end, from + start.length);
     if (to < 0) throw new Error(file + ": \"" + start + "\" 뒤에서 끝 표지 \"" + end + "\"를 찾지 못했습니다.");
     return text.slice(from, includeEnd ? to + end.length : to);

@@ -49,7 +49,7 @@ function loadUi() {
   };
   vm.createContext(context);
   vm.runInContext([
-    section("function renderTyping()", "// --- 첨부 (작성 중) ---"),
+    section("function renderTyping()"),
     section("window.chatApi.onTyping(", "window.chatApi.onUserQuestion?.("),
   ].join("\n"), context);
   return { ui: context, handlers, cancels };

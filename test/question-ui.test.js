@@ -81,9 +81,9 @@ function loadUi() {
   vm.runInContext([
     section("function isNearBottom()", "// 마크다운 기호를 걷어내"),
     section("const questionCards = questionCard.createQuestionCards({", "const typingAgents"),
-    section("const LIVE_DISPLAY_LIMIT_CHARS", "function handleRunEvent("),
+    section("const LIVE_DISPLAY_LIMIT_CHARS", "// --- 타이핑 표시 ---"),
     section("function handleRunEvent(", "// 방이 바쁜지."),
-    section("function roomIsBusy(", "// --- 첨부 (작성 중) ---"),
+    section("function roomIsBusy("),
     section("function buildSessionItem(", "function sessionMoreAnchor("),
     section("function applyFullState(", "// --- 이벤트 구독 ---"),
     section("window.chatApi.onUserQuestion?.(", "window.chatApi.onReset("),

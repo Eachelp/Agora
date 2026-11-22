@@ -225,7 +225,7 @@ test("F14 접힌 시스템 알림은 뒤에 다른 메시지가 붙어도 다시
   };
   vm.createContext(context);
   vm.runInContext(
-    [section("function mergeIntoPreviousSystem(", "function appendMessage(")].join("\n"),
+    [section("const SYSTEM_RUN_VISIBLE = 3;", "// --- 실시간 실행 이벤트"), section("function mergeIntoPreviousSystem(", "function appendMessage(")].join("\n"),
     context
   );
   let key = 0;

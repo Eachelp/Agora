@@ -120,7 +120,8 @@
 | 2-6 | 완료(2026-11-22) | 1/2: `runResponseTurn`과 이것만 쓰던 도우미를 `room/response-turn.js`로 글자 그대로 옮김. 2/2: 그 파일 안에서 `runResponseTurn`(434→123줄)을 단계 함수로 나눔. `await`는 모두 `runResponseTurn`에 남기고 단계 함수는 동기라 실행 순서가 같음: 실행 설정 `prepareTurnSettings`, 프롬프트 조립 `turnPromptBuilder`, 실행 시작 `startTurnRun`, 실행 요청 `turnRunRequest`, 승인 불가 사유 `unapprovableResult`, 실패 기록 `recordFailedTurn`, 답 읽기·기록 `readTurnReply`·`recordTurnReply`. 줄 비교로 바뀐 줄이 연결 줄뿐임을 확인. 미세한 차이 하나: 실행 이벤트 함수가 바깥 `let runId` 대신 자기 시도의 `runId`를 씀(승인 재시도는 앞 실행이 끝난 뒤 시작하므로 실제로는 같음). **2단계 완료 기준 충족:** `chat-room.js` 2,853→625줄, `runResponseTurn` 123줄, 오케스트레이터 속성 시험 통과 |
 | 3-0 | 완료(2026-11-22) | `eslint.config.js`가 채팅 화면 묶음(`chat.js`와 `src/renderer/chat/`)의 최상위 이름을 읽어 서로에게 전역으로 알려 주고, 묶음 파일의 `no-unused-vars`는 `vars: "local"`로 봄. 파서는 ESLint 위치에서 찾은 `espree`. 임시 파일 두 개로 다른 파일의 상태·함수 공유는 통과하고 오타 이름은 `no-undef`로 잡히는 것을 확인 |
 | 3-2 | 완료(2026-11-22) | 사용량 함수 8개(`loadUsage`·`renderUsageStrip`·`openUsagePopover` 등)를 `src/renderer/chat/usage.js`(240줄)로 옮기고 `chat.html`이 `chat.js` 바로 앞에서 싣게 함. 옮긴 함수는 글자까지 같고 `chat.js`에 남은 함수 아닌 문장 215개는 순서까지 같음. 오프스크린 캡처 8장(대화·작업 기록·오케스트레이터·사용량·프로젝트 설정·참가자·토론·환경 진단)이 기준 화면과 바이트까지 같음. `chat.js` 5,271→5,035줄 |
-| 3-1, 3-3 ~ 3-7 | 시작 전 | |
+| 3-3 | 완료(2026-11-22) | 메시지 그리기 함수 19개를 `renderer/chat/messages.js`(667줄)로, 실시간 실행 이벤트·실패 말풍선·입력 중 표시 함수 9개를 `renderer/chat/live-runs.js`(247줄)로 옮김. 함수는 글자까지 같고 남은 문장은 순서까지 같음. 구간이 파일 경계를 넘은 시험 3곳(`question-ui`·`reply-now-ui`·`regress-chat-renderer-state`)은 원래 구간의 선언이 그대로 실리도록 구간을 고침(`rendererSection`은 끝 표지를 생략하면 그 파일 끝까지 자름). 화면 8장 기준과 같음. `chat.js` 5,035→4,134줄 |
+| 3-1, 3-4 ~ 3-7 | 시작 전 | |
 | 4-1 ~ 4-3 | 시작 전 | |
 | 5-1 ~ 5-3 | 시작 전 | |
 
