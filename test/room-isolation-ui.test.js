@@ -8,7 +8,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
-const { chatRendererSource, rendererSection: section } = require("./source-helpers.cjs");
+const { chatRendererSource, rendererSection: section, rendererDeclarations } = require("./source-helpers.cjs");
 
 const ROOT = path.join(__dirname, "..");
 const source = chatRendererSource();
@@ -47,10 +47,10 @@ function loadRoom() {
   };
   vm.createContext(context);
   vm.runInContext([
-    section("async function call(", "// --- 세션 사이드바 ---"),
-    section("function switchActiveSession(", "function syncComposerLock("),
-    section("async function configureAgent(", "const WORKFLOW_STATUS_LABELS"),
-    section("async function sendCurrentMessage(", 'composerInput.addEventListener("input"'),
+    rendererDeclarations("call"),
+    rendererDeclarations("switchActiveSession", "forgetRoom", "pendingNotices", "showPendingNotices", "restoreFailedDraft"),
+    rendererDeclarations("configureAgent", "requestSessionMeta"),
+    rendererDeclarations("sendCurrentMessage"),
   ].join("\n"), context);
   // applyFullState가 방을 옮길 때 하는 일: 방 전환 뒤 그 방의 상태를 채운다.
   const enter = (sessionId, room = {}) => {

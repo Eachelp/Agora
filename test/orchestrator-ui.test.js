@@ -9,7 +9,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 const { FakeNode, makeDocument } = require("./question-fake-dom.cjs");
-const { chatRendererSource, chatIpcSource, rendererSection: section } = require("./source-helpers.cjs");
+const { chatRendererSource, chatIpcSource, rendererSection: section, rendererDeclarations } = require("./source-helpers.cjs");
 
 const ROOT = path.join(__dirname, "..");
 const read = (file) => fs.readFileSync(path.join(ROOT, file), "utf8");
@@ -149,8 +149,10 @@ function loadOrchestratorBlock(agents, initialMeta, providers = []) {
   vm.runInContext(
     [
       // 지휘 모델 칸이 저장된 변형 id를 접어 읽으므로 foldSavedModel까지 함께 들여온다.
-      section("function providerById(id)", "// 노력 변형 id(gemini-3.8-flash-high)를 사람이 읽기 좋은 라벨로"),
-      section("function orchestratorLeadCandidates()", "// 참가자 칩 툴팁."),
+      rendererDeclarations("providerById", "modelOptionsForProvider", "effortOptionsForModel", "foldSavedModel"),
+      rendererDeclarations("orchestratorLeadCandidates", "openOrchestratorPopover", "renderOrchestrationStatus"),
+      // 칩 클릭과 'AI끼리 계속 부르기' 체크 연결(chat.js에서 싣는 순간 실행되는 문장)
+      section('orchestratorChip.addEventListener("click"', "// --- 에이전트 칩 + 팝오버 ---"),
       section("window.chatApi.onOrchestration(", "window.chatApi.onUserQuestion?.("),
     ].join("\n"),
     context
@@ -336,7 +338,7 @@ test("방을 옮기면(스냅숏 없이도) 이전 방의 라운드·실행 횟�
     closePopover() {}, closeMentionPopup() {}, settleConfirm() {}, parkApproval() {}, autoresize() {},
   };
   vm.createContext(context);
-  vm.runInContext(section("function switchActiveSession(", "function syncComposerLock("), context);
+  vm.runInContext(rendererDeclarations("switchActiveSession", "forgetRoom", "pendingNotices", "showPendingNotices", "restoreFailedDraft"), context);
   context.switchActiveSession("room-b");
   assert.equal(context.orchestration, null, "이전 방(room-a)의 스냅숏이 room-b로 넘어가면 안 된다");
 });
