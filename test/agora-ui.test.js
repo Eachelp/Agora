@@ -153,7 +153,7 @@ test("사이드바는 프로젝트 토글 트리 하나로 통합된다", () => 
   assert.match(renderer, /function revealActiveSession/);
   // 백엔드는 프로젝트별 세션 목록을 내려주고, 새 채팅은 대상 프로젝트를 지정할 수 있습니다.
   assert.match(ipc, /sessionsByProject: sessionsByProjectPayload\(\)/);
-  assert.match(ipc, /createSessionForProject\(projectId \? requireProject\(projectId\)\.id : undefined\)/);
+  assert.match(ipc, /createSessionForProject\(projectId \? (?:ctx\.)?requireProject\(projectId\)\.id : undefined\)/);
 });
 
 // 접기 버튼이 사이드바와 대화 사이 경계선 위에 떠 있으면 목록을 가리고, 접었을 때

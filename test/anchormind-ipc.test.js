@@ -334,8 +334,10 @@ test("preload·main.js 연결: 채널 이름과 넘기는 값, 입구 만들기�
     const member = new RegExp(`anchorMind${name}: \\(([^)]*)\\) =>\\s*ipcRenderer\\.invoke\\(INVOKE\\.ANCHORMIND_${name.toUpperCase()}(?:, \\{ ([^}]*) \\})?\\)`).exec(chatPreload);
     assert.ok(member, name);
     assert.equal(member[2] ?? "", member[1], `${name}: 넘기는 값의 키는 인자 이름과 같다`);
-    const handler = new RegExp(`"chat:anchormind:${name.toLowerCase()}",\\s*wrap\\(async \\((?:\\{ ([^}]*) \\})?\\)`).exec(chatIpc);
-    assert.equal(handler?.[1] ?? "", member[1], `${name}: 처리기가 구조분해하는 키도 같다`);
+    // 처리기는 src/chat/ipc/channels-anchormind.js에서 ctx.wrap으로 등록된다. 못 찾으면 빈 값끼리 비교해 헛되이 통과하므로 먼저 확인한다.
+    const handler = new RegExp(`"chat:anchormind:${name.toLowerCase()}",\\s*(?:ctx\\.)?wrap\\(async \\((?:\\{ ([^}]*) \\})?\\)`).exec(chatIpc);
+    assert.ok(handler, `${name}: 처리기를 찾지 못했다`);
+    assert.equal(handler[1] ?? "", member[1], `${name}: 처리기가 구조분해하는 키도 같다`);
   }
   assert.match(chatPreload, /onAnchorMindStatus: \(handler\) => subscribe\("chat:anchormind-status", handler\)/);
   assert.match(read("src/settings-preload.js"), /ANCHORMIND: "settings:anchormind"[\s\S]*anchorMind: \(value\) => ipcRenderer\.invoke\(CHANNELS\.ANCHORMIND, value\)/);
