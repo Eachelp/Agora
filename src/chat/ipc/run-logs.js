@@ -90,7 +90,8 @@ function stageLabel(orchestration) {
 
 // 실행 지표 파일(최근 100개만 남김)을 저장하고, 지우지 않는 실행 요약(runs.jsonl)에 한 줄을 더한다.
 // orchestration은 방이 지휘·작업자 차례에만 싣는 { id, role, round, stage, stageTotal }이다.
-function persistInvocationMetrics({ store, sessionId, runId, agent, result, orchestration = null }) {
+// retryOf는 승인 뒤 다시 실행한 실행에만 방이 싣는 앞 실행의 runId다.
+function persistInvocationMetrics({ store, sessionId, runId, agent, result, orchestration = null, retryOf = null }) {
   if (!result?.runMetrics) return false;
   const saved = persistRunMetrics({
     store,
@@ -110,6 +111,7 @@ function persistInvocationMetrics({ store, sessionId, runId, agent, result, orch
       agentId: agent?.id || null,
       resolvedModel: result.resolvedModel,
       orchestration,
+      retryOf,
     });
   }
   return Boolean(saved?.ok);

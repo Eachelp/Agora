@@ -30,6 +30,8 @@ function createRunAgent(ctx) {
       userQuestion = null,
       // 지휘·작업자 차례면 방이 { id, role, round, stage, stageTotal }을 싣는다. 실행 요약(runs.jsonl)에 남긴다.
       orchestration = null,
+      // 승인 뒤 다시 실행하면 방이 승인을 요청한 앞 실행의 runId를 싣는다. 실행 요약에 남겨 한 차례의 두 줄을 잇는다.
+      retryOf = null,
     }) => {
       const record = ctx.ensureCapabilityService().getRecord(agent.id);
       const meta = ctx.store?.readMeta(sessionId);
@@ -167,6 +169,7 @@ function createRunAgent(ctx) {
             agent,
             result: enrichedResult,
             orchestration,
+            retryOf,
           });
           return enrichedResult.ok
             ? { ...enrichedResult, deliveries: invocation.deliveries, metricsPersisted }

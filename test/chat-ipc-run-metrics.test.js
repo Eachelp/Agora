@@ -80,6 +80,7 @@ test("IPC 실행 경계는 runner의 runMetrics를 세션 metrics 파일로 저�
     assert.deepEqual(readSummary(store, "session-1"), [{
       schemaVersion: 1,
       runId: "run-1",
+      retryOf: null,
       agentId: "claude",
       model: "claude-model",
       effort: "high",
@@ -197,7 +198,7 @@ test("metrics 저장 실패는 실행 결과를 던지지 않고 false로만 보
 
 // 실제 연결: 방이 실행 요청에 실은 orchestration이 run-agent를 지나 실제 ChatStore의 runs.jsonl(방 폴더)까지 간다.
 // 위의 시험들은 가짜 저장소를 쓰므로, 저장소 경로나 run-agent의 전달이 끊겨도 통과할 수 있다.
-test("run-agent는 방이 실은 오케스트레이션 값을 실제 저장소의 runs.jsonl까지 넘긴다", async () => {
+test("run-agent는 방이 실은 오케스트레이션 값과 승인 재시도 연결을 실제 저장소의 runs.jsonl까지 넘긴다", async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "agora-run-summary-"));
   try {
     const store = new ChatStore({ root }).init();
@@ -229,6 +230,7 @@ test("run-agent는 방이 실은 오케스트레이션 값을 실제 저장소�
       emitEvent() {},
       permissionMode: "chat",
       orchestration: { id: "o-9", role: "worker", round: 1, stage: 2, stageTotal: 2 },
+      retryOf: "r-0",
     });
     const result = await run.promise;
     assert.equal(result.metricsPersisted, true, result.error || "");
@@ -237,6 +239,7 @@ test("run-agent는 방이 실은 오케스트레이션 값을 실제 저장소�
     const lines = fs.readFileSync(file, "utf8").trim().split("\n").map((line) => JSON.parse(line));
     assert.equal(lines.length, 1);
     assert.equal(lines[0].runId, "r-1");
+    assert.equal(lines[0].retryOf, "r-0", "승인을 요청한 앞 실행과 이어진다");
     assert.deepEqual(lines[0].orchestration, { id: "o-9", role: "worker", round: 1, stage: { index: 2, total: 2 } });
     const metrics = JSON.parse(fs.readFileSync(path.join(store.runLogsDir(session.id), "r-1.metrics.json"), "utf8"));
     assert.equal(metrics.stage, "worker r1 2/2");

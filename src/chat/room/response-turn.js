@@ -139,6 +139,8 @@ class ResponseTurnMethods {
     let approvedRetry = false;
     // 승인한 요청의 범위(approvalGrant). 다시 실행할 때 무엇을 열지 정한다.
     let approvedGrant = null;
+    // 승인 뒤 다시 실행할 때 승인을 요청한 앞 실행의 runId. 실행 요약(runs.jsonl)이 한 차례의 두 줄을 잇는다.
+    let retryOf = null;
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const started = this.startTurnRun(turn, context, generation);
       runId = started.runId;
@@ -163,7 +165,7 @@ class ResponseTurnMethods {
           // 못 붙였으면 프롬프트도 도구 없는 모양으로(ask_user를 쓰라고 해 놓고 없으면 안 된다).
           if (!questionHandle) runPrompt = buildPrompt(false);
         }
-        const runInput = { runId, runPrompt, emitEvent, approvedRetry, approvedGrant, questionHandle };
+        const runInput = { runId, runPrompt, emitEvent, approvedRetry, approvedGrant, questionHandle, retryOf };
         run = this.runAgent(this.turnRunRequest(turn, context, runInput));
         const questionRun = this.questionRuns.get(runId);
         if (questionRun) questionRun.run = run;
@@ -215,6 +217,7 @@ class ResponseTurnMethods {
         break;
       }
       approvedRetry = true;
+      retryOf = runId;
     }
 
     // 세대가 바뀌었으면(중지/초기화) 결과를 버립니다. 늦게 도착한 응답이
@@ -393,7 +396,7 @@ class ResponseTurnMethods {
   }
 
   // CLI 실행 요청. 승인 재시도면 승인한 범위(approvedGrant)만큼 더 연다.
-  turnRunRequest(turn, context, { runId, runPrompt, emitEvent, approvedRetry, approvedGrant, questionHandle }) {
+  turnRunRequest(turn, context, { runId, runPrompt, emitEvent, approvedRetry, approvedGrant, questionHandle, retryOf = null }) {
     const { agent, permissionMode } = turn;
     return {
       agent,
@@ -411,6 +414,8 @@ class ResponseTurnMethods {
       ...(questionHandle ? { userQuestion: questionHandle } : {}),
       // 지휘·작업자 차례만 역할·라운드·단계를 싣는다. 실행 요약(runs.jsonl)에 남기고, 보통 차례의 요청 모양은 그대로 둔다.
       ...(context.orchestration ? { orchestration: { ...context.orchestration } } : {}),
+      // 승인 뒤 다시 실행한 요청만 앞 실행의 runId를 싣는다(보통 실행의 요청 모양은 그대로).
+      ...(retryOf ? { retryOf } : {}),
     };
   }
 

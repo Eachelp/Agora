@@ -15,6 +15,7 @@ function makeTurnRoom(options = {}) {
     const inner = base.runAgent(args);
     const call = base.calls.at(-1);
     call.emitEvent = args.emitEvent;
+    call.request = args;
     const outcome = Promise.withResolvers();
     call.end = (result) => outcome.resolve(result);
     inner.promise.then(outcome.resolve);
@@ -238,6 +239,27 @@ test("승인을 기다리는 동안 중지돼 세대가 바뀌면 승인이 풀�
   assert.equal(calls.length, 1, "승인 뒤 러너를 다시 부르지 않는다");
   assert.equal(agentBubbles(room).length, 0, "성공이든 실패든 말풍선을 남기지 않는다");
   assert.deepEqual(room.pendingApprovalList(), []);
+});
+
+test("승인 뒤 다시 실행한 요청은 승인을 요청한 앞 실행의 runId를 싣고, 보통 실행 요청에는 그 칸이 없다", async () => {
+  const { room, calls } = makeTurnRoom({ ids: ["claude"], meta: { permissionMode: "workspace-write" } });
+  const [outcome, first] = await startTurn(room, calls);
+  assert.equal("retryOf" in first.request, false, "처음 실행은 보통 요청 모양 그대로다");
+  first.fail("도구 실행 권한이 필요합니다", {
+    approvalRequired: true,
+    approval: { summary: "파일 쓰기 권한", detail: "report.md를 만든다" },
+  });
+  await settle();
+  const [request] = room.pendingApprovalList();
+  assert.equal(room.resolveApproval(request.approvalId, "approve"), true);
+  await settle();
+
+  assert.equal(calls.length, 2, "승인 뒤 한 번 더 실행한다");
+  const retry = calls[1];
+  assert.notEqual(retry.runId, first.runId, "다시 실행은 새 실행 번호를 받는다");
+  assert.equal(retry.request.retryOf, first.runId, "실행 요약이 두 줄을 이을 수 있게 앞 실행을 가리킨다");
+  retry.finish("승인 뒤 끝냈습니다");
+  assert.equal((await outcome).ok, true);
 });
 
 test("지휘 차례는 방의 지휘 모델이 있으면 참가자의 옛 resolvedModel을 비우고 지휘 모델로 기록하며, 작업자 차례는 참가자 설정 그대로이다", async () => {

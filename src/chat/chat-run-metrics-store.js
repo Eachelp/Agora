@@ -107,13 +107,15 @@ function positiveInteger(value) {
   return Number.isInteger(value) && value > 0 ? value : null;
 }
 
-function runSummaryLine({ metrics, agentId = null, resolvedModel = null, orchestration = null }) {
+function runSummaryLine({ metrics, agentId = null, resolvedModel = null, orchestration = null, retryOf = null }) {
   const role = orchestration?.role === "lead" || orchestration?.role === "worker" ? orchestration.role : null;
   const stageIndex = positiveInteger(orchestration?.stage);
   const stageTotal = positiveInteger(orchestration?.stageTotal);
   return {
     schemaVersion: RUN_SUMMARY_SCHEMA_VERSION,
     runId: metrics.invocationId,
+    // 승인 뒤 다시 실행한 실행이면 승인을 요청한 앞 실행의 runId. 한 차례가 남긴 두 줄을 잇는다(아니면 null).
+    retryOf: typeof retryOf === "string" && retryOf ? retryOf.slice(0, 120) : null,
     agentId: agentId ? String(agentId).slice(0, 80) : null,
     model: metrics.model,
     effort: metrics.effort,
@@ -140,12 +142,12 @@ function runSummaryLine({ metrics, agentId = null, resolvedModel = null, orchest
 }
 
 // 실패해도 던지지 않는다. 실행 결과에는 영향이 없다.
-function appendRunSummary({ store, sessionId, metrics, agentId = null, resolvedModel = null, orchestration = null } = {}) {
+function appendRunSummary({ store, sessionId, metrics, agentId = null, resolvedModel = null, orchestration = null, retryOf = null } = {}) {
   if (!store || typeof store.runSummaryPath !== "function" || !sessionId || !metrics) return { ok: false, reason: "missing-input" };
   try {
     const file = store.runSummaryPath(sessionId);
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.appendFileSync(file, `${JSON.stringify(runSummaryLine({ metrics, agentId, resolvedModel, orchestration }))}\n`, "utf8");
+    fs.appendFileSync(file, `${JSON.stringify(runSummaryLine({ metrics, agentId, resolvedModel, orchestration, retryOf }))}\n`, "utf8");
     return { ok: true, file };
   } catch (error) {
     return { ok: false, reason: error?.message || "run-summary-write-failed" };
