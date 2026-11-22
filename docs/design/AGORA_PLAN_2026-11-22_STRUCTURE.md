@@ -113,7 +113,8 @@
 | 1-5 | 완료(2026-11-22) | 채널 59개를 영역별 모듈 7개(`ipc/channels-app.js`·`channels-projects.js`·`channels-workflow.js`·`channels-anchormind.js`·`channels-attachments.js`·`channels-conversation.js`·`channels-room-settings.js`, 52~288줄)로 옮김. 각 모듈은 `register…Channels(ctx)` 하나를 내놓고, `registerIpcHandlers`는 이 일곱을 부름. 채널 59개 모두 기계 비교로 같음. 처리기를 글자로 찾던 시험 2곳이 `ctx.`를 허용하게 고침(그중 `anchormind-ipc`는 처리기를 못 찾으면 실패하게 함). `chat-ipc.js` 1,718→727줄이라 크기 시험의 표에서 뺌 |
 | 1-6 | 완료(2026-11-22) | 공급자 목록 갱신·재확인을 `ipc/providers.js`(73줄)로, 프로젝트·대화 목록 도우미와 둘러보기 상태(`browsingReadOnly`)를 `ipc/sessions.js`(182줄)로 옮김. 옮긴 선언은 기계 비교로 같음. **1단계 완료 기준 충족:** `chat-ipc.js` 2,698→519줄, `src/chat/ipc/` 새 파일 16개 모두 355줄 이하, 시험이 꺼내 쓰는 이름 그대로 |
 | 2-1 | 완료(2026-11-22) | 질문·승인 메서드 19개와 그것만 쓰던 최상위 상수·함수(`approvalGrant` 등 6개)를 `src/chat/room/questions.js`(303줄)의 `QuestionMethods`로 옮김. `chat-room.js`는 클래스 뒤에서 `attachMethods(ChatRoom, QuestionMethods)`로 붙임(`room/attach-methods.js`: 설명자 그대로 옮기고 이름이 겹치면 던짐). 옮긴 메서드·선언 26개는 글자까지 같음. `chat-room.js` 2,853→2,566줄 |
-| 2-2 ~ 2-6 | 시작 전 | |
+| 2-2 | 완료(2026-11-22) | 차례 대기열 메서드 31개를 둘로 나눠 옮김: 예약과 대기열 상태·끼어들기·취소 17개는 `room/turn-queue.js`(275줄, `TurnQueueMethods`), 대기열 돌리기·실행 단위·쉬는지 확인 14개는 `room/turn-pump.js`(278줄, `TurnPumpMethods`). 글자까지 같음. `chat-room.js` 2,566→2,037줄 |
+| 2-3 ~ 2-6 | 시작 전 | |
 | 3-1 ~ 3-7 | 시작 전 | |
 | 4-1 ~ 4-3 | 시작 전 | |
 | 5-1 ~ 5-3 | 시작 전 | |
