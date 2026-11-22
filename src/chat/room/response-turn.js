@@ -102,8 +102,133 @@ class ResponseTurnMethods {
 
   async runResponseTurn(agent, context = {}, generation = this.generation) {
     // 큐에서 기다리는 사이 참가자가 비활성화되거나 CLI가 사라졌다면 실행하지 않습니다.
+    const turn = this.prepareTurnSettings(agent, context);
+    if (!turn) return;
+    agent = turn.agent;
+    const { responseAgentMeta, orchestrationRole, questionPurpose, questionToolPossible } = turn;
+    // AnchorMind 기억을 쓰는 차례만 여기서 최대 3초 기다린다. 쓰지 않는 차례(null)는 await 없이 지나가 지금과 같은 순간에 시작한다.
+    let anchorMemoryContext = "";
+    const memoryPending = this.anchorMemoryFor(context);
+    if (memoryPending) {
+      const memory = await waitAnchorMemory(memoryPending);
+      // 기다리는 사이 세대가 바뀌었거나(중지·잠깐·초기화) 오케스트레이션이 끝났으면 시작하지 않는다. run-start 전이라 거둘 초안이 없다.
+      if (generation !== this.generation) return;
+      if (context.orchestration && this.orchestration?.id !== context.orchestration.id) return;
+      // 이유는 실패가 이어지는 동안 한 번만 알리고, 기억을 받으면(관련 기억이 없었어도) 다음 실패 때 다시 알린다(chat-ipc saveFailureNoticed와 같은 규칙).
+      if (memory.reason && !this.anchorMemoryNoticed) this.appendSystem(`${memory.reason} 기억 없이 진행합니다.`);
+      this.anchorMemoryNoticed = Boolean(memory.reason);
+      anchorMemoryContext = memory.block;
+    }
+    // 기억을 쓰는 차례(작업자는 빼고)는 오래 남길 것을 답 끝 REMEMBER 줄로 고르게 하고 그 줄을 읽어 넘긴다. 토론 발언은 확정된 사실이 아니라 주장이라
+    // 기억을 읽기만 하고 저장하지 않는다(토론의 결과는 기록관 요약이 맡는다). 쓰지 않는 차례는 지금과 같다.
+    turn.rememberable = Boolean(memoryPending && this.rememberMemory) && orchestrationRole !== "worker" && !context.discussion;
+    let prompt;
+    let buildPrompt;
+    try {
+      buildPrompt = this.turnPromptBuilder(turn, context, anchorMemoryContext);
+      prompt = buildPrompt(questionToolPossible);
+    } catch (error) {
+      const stopReason = error?.code || "PROMPT_BUILD_FAILED";
+      this.appendSystem(`프롬프트를 만들지 못해 응답을 시작하지 않았습니다. (${error?.message || "알 수 없는 오류"})`);
+      return { ok: false, stopReason, error: error?.message || stopReason };
+    }
+
+    let result;
+    let runId;
+    let approvedRetry = false;
+    // 승인한 요청의 범위(approvalGrant). 다시 실행할 때 무엇을 열지 정한다.
+    let approvedGrant = null;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const started = this.startTurnRun(turn, context, generation);
+      runId = started.runId;
+      const emitEvent = started.emitEvent;
+      let run;
+      let runPrompt = prompt;
+      let questionHandle = null;
+      try {
+        if (typeof this.prepareAgent === "function") {
+          await this.prepareAgent({ agent, runId });
+          if (generation !== this.generation) {
+            this.discardLiveRun(runId, agent);
+            return;
+          }
+        }
+        if (questionToolPossible) {
+          questionHandle = await this.beginQuestionRun(agent, runId, context.turnId, questionPurpose);
+          if (generation !== this.generation) {
+            this.discardLiveRun(runId, agent);
+            return;
+          }
+          // 못 붙였으면 프롬프트도 도구 없는 모양으로(ask_user를 쓰라고 해 놓고 없으면 안 된다).
+          if (!questionHandle) runPrompt = buildPrompt(false);
+        }
+        const request = { runId, runPrompt, emitEvent, approvedRetry, approvedGrant, questionHandle };
+        run = this.runAgent(this.turnRunRequest(turn, context, request));
+        const questionRun = this.questionRuns.get(runId);
+        if (questionRun) questionRun.run = run;
+        this.cancels.add(run.cancel);
+        result = await run.promise;
+        // 별칭(fable)으로 실행했더라도 CLI가 보고한 실제 모델을 응답 헤더에 남깁니다.
+        if (typeof result?.resolvedModel === "string" && result.resolvedModel) {
+          responseAgentMeta.resolvedModel = result.resolvedModel;
+        }
+      } catch (error) {
+        const detail = error?.message || (error == null ? "" : String(error));
+        result = { ok: false, error: detail || "에이전트 실행 중 내부 오류가 발생했습니다." };
+      } finally {
+        if (run) this.cancels.delete(run.cancel);
+        // 질문 도구가 붙었던 실행이면 남은 질문을 정리하고 중계소 등록을 푼다(중지로 이미 정리됐어도 안전하다).
+        this.closeQuestionRun(runId, { submitting: result?.ok ? "answered" : "interrupted" });
+        this.setTyping(agent.id, false);
+        this.trackRunEnd(generation);
+      }
+      if (generation !== this.generation || result?.cancelled) {
+        this.discardLiveRun(runId, agent);
+        return;
+      }
+      emitEvent({ kind: "run-end", ok: Boolean(result?.ok) });
+      if (result?.rateLimited) this.noteRateLimitedRun(runId, agent, context);
+      if (!result?.approvalRequired || agent.autoApprove || approvedRetry) break;
+      // 승인할 수 없는 권한이면 카드를 띄우지 않고 무엇을 바꿔야 하는지 사유를 단 실패로 끝낸다(unapprovableResult).
+      const unapprovable = this.unapprovableResult(turn, result);
+      if (unapprovable) {
+        result = unapprovable;
+        break;
+      }
+      // 이 실행의 결과 메시지는 오지 않는다(승인 뒤 다시 실행). 승인을 기다리는 동안 점선
+      // 초안 말풍선이 응답 중으로 남지 않게 거둔다.
+      this.discardLiveRun(runId, agent);
+      approvedGrant = approvalGrant(result.approval);
+      const approved = await this.requestApproval(agent, result.approval);
+      if (generation !== this.generation) return;
+      if (!approved) {
+        // 사유만 바꾸고 진단 정보는 남긴다. 실패 문구가 "원본 로그를 확인해
+        // 주세요"라고 안내하는데 정작 그 로그 이름과 부분 출력을 여기서
+        // 버리면, 거부한 사용자만 아무 단서도 못 보게 된다.
+        result = {
+          ...result,
+          ok: false,
+          approvalRequired: false,
+          error: "권한 요청을 거부했습니다.",
+        };
+        break;
+      }
+      approvedRetry = true;
+    }
+
+    // 세대가 바뀌었으면(중지/초기화) 결과를 버립니다. 늦게 도착한 응답이
+    // 새 대화에 끼어드는 것을 막는 stale-run 가드입니다.
+    if (generation !== this.generation || result?.cancelled) return;
+
+    if (!result?.ok) return this.recordFailedTurn(turn, context, result, runId);
+    return this.recordTurnReply(turn, context, result, runId);
+  }
+
+  // 실행 설정: 이 차례에 쓸 참가자 설정(지휘 차례면 지휘 모델·노력·읽기 전용), 응답 머리글, 권한, 질문 도구를 정한다.
+  // 큐에서 기다리는 사이 참가자가 꺼졌거나 CLI가 사라졌으면 null이다.
+  prepareTurnSettings(agent, context) {
     const currentAgent = this.findAgent(agent.id);
-    if (!currentAgent || !currentAgent.available || currentAgent.enabled === false) return;
+    if (!currentAgent || !currentAgent.available || currentAgent.enabled === false) return null;
     agent = {
       ...currentAgent,
       ...(context.agentConfig || {}),
@@ -157,262 +282,198 @@ class ResponseTurnMethods {
     } catch {
       // 질문 도구를 붙일 수 있는지 알 수 없으면 붙이지 않고 진행한다.
     }
-    // AnchorMind 기억을 쓰는 차례만 여기서 최대 3초 기다린다. 쓰지 않는 차례(null)는 await 없이 지나가 지금과 같은 순간에 시작한다.
-    let anchorMemoryContext = "";
-    const memoryPending = this.anchorMemoryFor(context);
-    if (memoryPending) {
-      const memory = await waitAnchorMemory(memoryPending);
-      // 기다리는 사이 세대가 바뀌었거나(중지·잠깐·초기화) 오케스트레이션이 끝났으면 시작하지 않는다. run-start 전이라 거둘 초안이 없다.
-      if (generation !== this.generation) return;
-      if (context.orchestration && this.orchestration?.id !== context.orchestration.id) return;
-      // 이유는 실패가 이어지는 동안 한 번만 알리고, 기억을 받으면(관련 기억이 없었어도) 다음 실패 때 다시 알린다(chat-ipc saveFailureNoticed와 같은 규칙).
-      if (memory.reason && !this.anchorMemoryNoticed) this.appendSystem(`${memory.reason} 기억 없이 진행합니다.`);
-      this.anchorMemoryNoticed = Boolean(memory.reason);
-      anchorMemoryContext = memory.block;
-    }
-    // 기억을 쓰는 차례(작업자는 빼고)는 오래 남길 것을 답 끝 REMEMBER 줄로 고르게 하고 그 줄을 읽어 넘긴다. 토론 발언은 확정된 사실이 아니라 주장이라
-    // 기억을 읽기만 하고 저장하지 않는다(토론의 결과는 기록관 요약이 맡는다). 쓰지 않는 차례는 지금과 같다.
-    const rememberable = Boolean(memoryPending && this.rememberMemory) && orchestrationRole !== "worker" && !context.discussion;
-    let prompt;
-    let buildPrompt;
-    try {
-      buildPrompt = (userQuestionTool) => buildAgentPrompt({
-        agent,
-        agents: this.enabledAgents(),
-        messages: context.discussionSummaryMessages || this.promptMessages(context.promptLimit, context.independent, context.turnRootId),
-        maxMessages: this.maxPromptMessages,
-        permissionMode,
-        projectContext: this.meta.projectContext,
-        memoryContext: this.meta.memoryContext,
-        anchorMemoryContext,
-        anchorMemoryRemember: rememberable,
-        rulesContext: this.meta.rulesContext,
-        workflowContext: this.meta.workflowContext,
-        discussion: context.discussion || null,
-        discussionSummary: context.discussionSummary || null,
-        simplifyMeta: context.simplifyMeta || null,
-        broadcast: context.broadcast || null,
-        // 독립 발언 묶음으로 동시에 도는 턴이면, 각자 자기 폴더에서만 쓰도록
-        // 계약을 준다(폴더 이름은 담당자 id — 누가 만들었는지 그대로 남는다).
-        // 단위의 실제 크기가 1이면(구성원이 갈아끼워지거나 취소됐으면) 함께 도는 참가자가 없으므로 계약도 없다.
-        parallel: context.parallelGroupId && context.parallelTotal !== 1
-          ? { folder: agent.id, total: context.parallelTotal || 0 }
-          : null,
-        // 같은 단위가 아닌, 지금 돌고 있는 다른 턴(쓰기 방의 동시 작업 계약과 "아직 대화에 없는 답" 안내).
-        concurrentWork: context.concurrentWork || [],
-        // 시작 시점 기록을 쓰는 턴(빠른 턴, 독립 발언 턴)이 답할 사용자 메시지.
-        replyTarget: context.replyTarget || null,
-        handoff: context.handoff || null,
-        // 토론·결론 종합·쉽게 설명에서는 @멘션 호출을 끈다. 연쇄 깊이 상한도 여기서 막는다
-        // ('AI끼리 계속 부르기'가 켜져 있으면 scheduleMentionReplies가 깊이 상한을 보지 않으므로 여기서도 막지 않는다).
-        // 지휘 AI는 상한 없이 늘 호출할 수 있고(§(13) 불변식 4), 작업자는 늘 못 부른다(불변식 3).
-        mentionsEnabled: orchestrationRole === "lead"
-          ? true
-          : orchestrationRole === "worker"
-            ? false
-            : !context.discussion && !context.discussionSummary && !context.simplifyMeta
-              && (this.meta.keepCalling || mentionDepth < this.mentionChainLimit),
-        userQuestionTool,
-        orchestration: context.orchestration
-          ? {
-              role: orchestrationRole,
-              leadId: this.orchestration?.leadId || null,
-              maxStages: MAX_ORCHESTRATION_STAGES,
-              readOnly: leadReadOnly,
-              canCallSelf: leadCanCallSelf,
-              stage: context.orchestration.stageTotal > 1
-                ? { index: context.orchestration.stage, total: context.orchestration.stageTotal }
-                : null,
-            }
-          : null,
-        // 작업자 결과·보류 메시지 블록(설계 §(7)) — 기본값 []이면 기존 턴은 한 글자도 안 바뀐다.
-        extraLines: context.extraLines || [],
-      });
-      prompt = buildPrompt(questionToolPossible);
-    } catch (error) {
-      const stopReason = error?.code || "PROMPT_BUILD_FAILED";
-      this.appendSystem(`프롬프트를 만들지 못해 응답을 시작하지 않았습니다. (${error?.message || "알 수 없는 오류"})`);
-      return { ok: false, stopReason, error: error?.message || stopReason };
-    }
+    return {
+      agent,
+      leadReadOnly,
+      leadCanCallSelf,
+      responseAgentMeta,
+      permissionMode,
+      mentionDepth,
+      orchestrationRole,
+      questionPurpose,
+      questionToolPossible,
+    };
+  }
 
-    let result;
-    let runId;
-    let approvedRetry = false;
-    // 승인한 요청의 범위(approvalGrant). 다시 실행할 때 무엇을 열지 정한다.
-    let approvedGrant = null;
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      this.runSeq += 1;
-      runId = `r${this.sessionId || "s"}-${this.runSeq}`;
-      // 지휘 차례의 끝 제어 줄(STAGE·DONE …)과 기억을 쓰는 차례의 끝 REMEMBER 줄은 최종 말풍선에서 빠지므로 흘러가는 초안에서도 숨긴다.
-      const leadStream = orchestrationRole === "lead" || rememberable
-        ? createLeadStreamFilter({ control: orchestrationRole === "lead", remember: rememberable })
-        : null;
-      const publish = (event) => this.emit("run-event", {
-        runId,
-        agentId: agent.id,
-        model: responseAgentMeta.model,
-        effort: responseAgentMeta.effort,
-        ...event,
-      });
-      const emitEvent = (event) => {
-        if (generation !== this.generation || !event) return;
-        this.noteProgressStall(runId, agent, context, event);
-        if (leadStream && event.kind === "delta") {
-          const shown = leadStream.push(event.text);
-          if (shown) publish({ ...event, text: shown });
-          return;
-        }
-        if (leadStream && event.kind === "run-end") {
-          const rest = leadStream.end();
-          if (rest) publish({ kind: "delta", text: rest });
-        }
-        publish(event);
-      };
-      this.setTyping(agent.id, true);
-      this.trackRunStart(generation);
-      emitEvent({ kind: "run-start" });
-      let run;
-      let runPrompt = prompt;
-      let questionHandle = null;
-      try {
-        if (typeof this.prepareAgent === "function") {
-          await this.prepareAgent({ agent, runId });
-          if (generation !== this.generation) {
-            this.discardLiveRun(runId, agent);
-            return;
+  // 프롬프트 조립: 질문 도구를 붙이는지(userQuestionTool)만 달리해 다시 만들 수 있게 함수로 돌려준다.
+  // 대화 기록·참가자·지휘 AI는 부를 때 읽는다.
+  turnPromptBuilder(turn, context, anchorMemoryContext) {
+    const { agent, permissionMode, mentionDepth, orchestrationRole, leadReadOnly, leadCanCallSelf, rememberable } = turn;
+    return (userQuestionTool) => buildAgentPrompt({
+      agent,
+      agents: this.enabledAgents(),
+      messages: context.discussionSummaryMessages || this.promptMessages(context.promptLimit, context.independent, context.turnRootId),
+      maxMessages: this.maxPromptMessages,
+      permissionMode,
+      projectContext: this.meta.projectContext,
+      memoryContext: this.meta.memoryContext,
+      anchorMemoryContext,
+      anchorMemoryRemember: rememberable,
+      rulesContext: this.meta.rulesContext,
+      workflowContext: this.meta.workflowContext,
+      discussion: context.discussion || null,
+      discussionSummary: context.discussionSummary || null,
+      simplifyMeta: context.simplifyMeta || null,
+      broadcast: context.broadcast || null,
+      // 독립 발언 묶음으로 동시에 도는 턴이면, 각자 자기 폴더에서만 쓰도록
+      // 계약을 준다(폴더 이름은 담당자 id — 누가 만들었는지 그대로 남는다).
+      // 단위의 실제 크기가 1이면(구성원이 갈아끼워지거나 취소됐으면) 함께 도는 참가자가 없으므로 계약도 없다.
+      parallel: context.parallelGroupId && context.parallelTotal !== 1
+        ? { folder: agent.id, total: context.parallelTotal || 0 }
+        : null,
+      // 같은 단위가 아닌, 지금 돌고 있는 다른 턴(쓰기 방의 동시 작업 계약과 "아직 대화에 없는 답" 안내).
+      concurrentWork: context.concurrentWork || [],
+      // 시작 시점 기록을 쓰는 턴(빠른 턴, 독립 발언 턴)이 답할 사용자 메시지.
+      replyTarget: context.replyTarget || null,
+      handoff: context.handoff || null,
+      // 토론·결론 종합·쉽게 설명에서는 @멘션 호출을 끈다. 연쇄 깊이 상한도 여기서 막는다
+      // ('AI끼리 계속 부르기'가 켜져 있으면 scheduleMentionReplies가 깊이 상한을 보지 않으므로 여기서도 막지 않는다).
+      // 지휘 AI는 상한 없이 늘 호출할 수 있고(§(13) 불변식 4), 작업자는 늘 못 부른다(불변식 3).
+      mentionsEnabled: orchestrationRole === "lead"
+        ? true
+        : orchestrationRole === "worker"
+          ? false
+          : !context.discussion && !context.discussionSummary && !context.simplifyMeta
+            && (this.meta.keepCalling || mentionDepth < this.mentionChainLimit),
+      userQuestionTool,
+      orchestration: context.orchestration
+        ? {
+            role: orchestrationRole,
+            leadId: this.orchestration?.leadId || null,
+            maxStages: MAX_ORCHESTRATION_STAGES,
+            readOnly: leadReadOnly,
+            canCallSelf: leadCanCallSelf,
+            stage: context.orchestration.stageTotal > 1
+              ? { index: context.orchestration.stage, total: context.orchestration.stageTotal }
+              : null,
           }
-        }
-        if (questionToolPossible) {
-          questionHandle = await this.beginQuestionRun(agent, runId, context.turnId, questionPurpose);
-          if (generation !== this.generation) {
-            this.discardLiveRun(runId, agent);
-            return;
-          }
-          // 못 붙였으면 프롬프트도 도구 없는 모양으로(ask_user를 쓰라고 해 놓고 없으면 안 된다).
-          if (!questionHandle) runPrompt = buildPrompt(false);
-        }
-        run = this.runAgent({
-          agent,
-          prompt: runPrompt,
-          runId,
-          attachments: context.attachments || [],
-          emitEvent,
-          permissionMode,
-          // 자동 승인은 workspace-write에서만 실제 argv에 반영된다(IPC 경계가 다시 막는다).
-          // 승인한 요청이 폴더면 그 폴더만 더 열고(grantDirs), 좁힐 수 없는 요청일 때만
-          // 모든 확인을 끈다 — 카드가 그 차이를 미리 알린다(approvalGrant).
-          autoApprove: agent.autoApprove || (approvedRetry && approvedGrant?.kind !== "folder"),
-          // 승인한 폴더가 있을 때만 싣는다. 보통 실행의 인자 모양은 그대로 둔다(question-ipc·question-room 시험).
-          ...(approvedRetry && approvedGrant?.kind === "folder" ? { grantDirs: [approvedGrant.dir] } : {}),
-          ...(questionHandle ? { userQuestion: questionHandle } : {}),
-        });
-        const questionRun = this.questionRuns.get(runId);
-        if (questionRun) questionRun.run = run;
-        this.cancels.add(run.cancel);
-        result = await run.promise;
-        // 별칭(fable)으로 실행했더라도 CLI가 보고한 실제 모델을 응답 헤더에 남깁니다.
-        if (typeof result?.resolvedModel === "string" && result.resolvedModel) {
-          responseAgentMeta.resolvedModel = result.resolvedModel;
-        }
-      } catch (error) {
-        const detail = error?.message || (error == null ? "" : String(error));
-        result = { ok: false, error: detail || "에이전트 실행 중 내부 오류가 발생했습니다." };
-      } finally {
-        if (run) this.cancels.delete(run.cancel);
-        // 질문 도구가 붙었던 실행이면 남은 질문을 정리하고 중계소 등록을 푼다(중지로 이미 정리됐어도 안전하다).
-        this.closeQuestionRun(runId, { submitting: result?.ok ? "answered" : "interrupted" });
-        this.setTyping(agent.id, false);
-        this.trackRunEnd(generation);
-      }
-      if (generation !== this.generation || result?.cancelled) {
-        this.discardLiveRun(runId, agent);
+        : null,
+      // 작업자 결과·보류 메시지 블록(설계 §(7)) — 기본값 []이면 기존 턴은 한 글자도 안 바뀐다.
+      extraLines: context.extraLines || [],
+    });
+  }
+
+  // 실행 하나를 시작한다: 실행 번호를 매기고, 화면에 흘려보낼 이벤트 함수를 만들고, 입력 중 표시와 run-start를 낸다.
+  startTurnRun(turn, context, generation) {
+    const { agent, responseAgentMeta, orchestrationRole, rememberable } = turn;
+    this.runSeq += 1;
+    const runId = `r${this.sessionId || "s"}-${this.runSeq}`;
+    // 지휘 차례의 끝 제어 줄(STAGE·DONE …)과 기억을 쓰는 차례의 끝 REMEMBER 줄은 최종 말풍선에서 빠지므로 흘러가는 초안에서도 숨긴다.
+    const leadStream = orchestrationRole === "lead" || rememberable
+      ? createLeadStreamFilter({ control: orchestrationRole === "lead", remember: rememberable })
+      : null;
+    const publish = (event) => this.emit("run-event", {
+      runId,
+      agentId: agent.id,
+      model: responseAgentMeta.model,
+      effort: responseAgentMeta.effort,
+      ...event,
+    });
+    const emitEvent = (event) => {
+      if (generation !== this.generation || !event) return;
+      this.noteProgressStall(runId, agent, context, event);
+      if (leadStream && event.kind === "delta") {
+        const shown = leadStream.push(event.text);
+        if (shown) publish({ ...event, text: shown });
         return;
       }
-      emitEvent({ kind: "run-end", ok: Boolean(result?.ok) });
-      if (result?.rateLimited) this.noteRateLimitedRun(runId, agent, context);
-      if (!result?.approvalRequired || agent.autoApprove || approvedRetry) break;
-      // 승인 재시도는 다음 실행에 자동 승인을 실어 보내는 것이고, 자동 승인은
-      // workspace-write에서만 유효하다(chat-argv.js). 그 아래 권한에서 승인 카드를
-      // 띄우면 사용자가 승인해도 같은 실행이 같은 이유로 실패한다 — 카드를 띄우지
-      // 않고, 무엇을 바꿔야 하는지 사유로 알린다.
-      if (permissionMode !== "workspace-write") {
-        // 방 권한은 쓰기인데 이 응답만 대화 전용으로 돈 경우(결론 종합·쉽게 설명)는
-        // 방 설정을 올려도 풀리지 않는다. 읽기 전용으로 설정한 지휘 차례도 같다. 무엇을 바꿔야 하는지 구분해 알린다.
-        const cappedByTurn = this.meta.permissionMode === "workspace-write";
-        result = {
-          ...result,
-          ok: false,
-          error: cappedByTurn
-            ? (leadReadOnly
-              ? "지휘 AI는 읽기 전용으로 설정돼 있어 도구 실행 권한을 승인할 수 없습니다. 고치는 일은 STAGE로 작업자에게 맡기거나, 오케스트레이터 설정에서 '지휘 AI는 읽기만'을 끄세요."
-              : "이 응답은 대화 전용이라 도구 실행 권한을 승인할 수 없습니다.")
-            : "이 도구 실행에는 파일 변경 권한이 필요합니다. 방 권한을 '워크스페이스 쓰기'로 올린 뒤 다시 시도해 주세요.",
-        };
-        break;
+      if (leadStream && event.kind === "run-end") {
+        const rest = leadStream.end();
+        if (rest) publish({ kind: "delta", text: rest });
       }
-      // 이 실행의 결과 메시지는 오지 않는다(승인 뒤 다시 실행). 승인을 기다리는 동안 점선
-      // 초안 말풍선이 응답 중으로 남지 않게 거둔다.
-      this.discardLiveRun(runId, agent);
-      approvedGrant = approvalGrant(result.approval);
-      const approved = await this.requestApproval(agent, result.approval);
-      if (generation !== this.generation) return;
-      if (!approved) {
-        // 사유만 바꾸고 진단 정보는 남긴다. 실패 문구가 "원본 로그를 확인해
-        // 주세요"라고 안내하는데 정작 그 로그 이름과 부분 출력을 여기서
-        // 버리면, 거부한 사용자만 아무 단서도 못 보게 된다.
-        result = {
-          ...result,
-          ok: false,
-          approvalRequired: false,
-          error: "권한 요청을 거부했습니다.",
-        };
-        break;
-      }
-      approvedRetry = true;
-    }
+      publish(event);
+    };
+    this.setTyping(agent.id, true);
+    this.trackRunStart(generation);
+    emitEvent({ kind: "run-start" });
+    return { runId, emitEvent };
+  }
 
-    // 세대가 바뀌었으면(중지/초기화) 결과를 버립니다. 늦게 도착한 응답이
-    // 새 대화에 끼어드는 것을 막는 stale-run 가드입니다.
-    if (generation !== this.generation || result?.cancelled) return;
+  // CLI 실행 요청. 승인 재시도면 승인한 범위(approvedGrant)만큼 더 연다.
+  turnRunRequest(turn, context, { runId, runPrompt, emitEvent, approvedRetry, approvedGrant, questionHandle }) {
+    const { agent, permissionMode } = turn;
+    return {
+      agent,
+      prompt: runPrompt,
+      runId,
+      attachments: context.attachments || [],
+      emitEvent,
+      permissionMode,
+      // 자동 승인은 workspace-write에서만 실제 argv에 반영된다(IPC 경계가 다시 막는다).
+      // 승인한 요청이 폴더면 그 폴더만 더 열고(grantDirs), 좁힐 수 없는 요청일 때만
+      // 모든 확인을 끈다 — 카드가 그 차이를 미리 알린다(approvalGrant).
+      autoApprove: agent.autoApprove || (approvedRetry && approvedGrant?.kind !== "folder"),
+      // 승인한 폴더가 있을 때만 싣는다. 보통 실행의 인자 모양은 그대로 둔다(question-ipc·question-room 시험).
+      ...(approvedRetry && approvedGrant?.kind === "folder" ? { grantDirs: [approvedGrant.dir] } : {}),
+      ...(questionHandle ? { userQuestion: questionHandle } : {}),
+    };
+  }
 
-    if (!result?.ok) {
-      // 실패한 실행에서도 화면에 보였던 중간 출력과 진단 정보를 잃지 않습니다.
-      // 출력 상한 때문에 끊긴 경우는 timeout/프로바이더 실패와 구분해 표시합니다.
-      const failureKind = result?.outputLimited
-        ? "output-limit"
-        : result?.timedOut
-          ? "timeout"
-          : "error";
-      // 승인 요청으로 끝났는데 자동 승인이 켜져 있으면 이 결과가 그대로 실패로
-      // 그려진다. 그때 사유만 적으면 "무슨 권한인지"를 알 수 없으므로 CLI가 준
-      // 원문을 함께 남긴다(길면 잘라서).
-      const approvalDetail = result?.approvalRequired ? String(result.approval?.detail || "").trim() : "";
-      const failureText = result?.error
-        ? (approvalDetail ? `${result.error}\n\n${approvalDetail.slice(-1000)}` : result.error)
-        : "알 수 없는 오류 (원본 로그를 확인해 주세요)";
-      this.appendMessage({
-        authorType: "agent",
-        author: agent.id,
-        text: failureText,
-        error: true,
-        failureKind,
-        ...(result?.partialText ? { partialText: result.partialText } : {}),
-        ...(context.turnRootId ? { turnRootId: context.turnRootId } : {}),
-        ...(result?.output ? { runOutput: result.output } : {}),
-        runId,
-        agentMeta: responseAgentMeta,
-      });
-      return {
-        ok: false,
-        stopReason: result?.stopReason || (result?.outputLimited ? "OUTPUT_LIMITED" : result?.timedOut ? "TIMED_OUT" : "TRANSPORT_FAILED"),
-        error: result?.error || "에이전트 실행에 실패했습니다.",
-        // 실패 전까지 받은 응답. 오케스트레이션 결과 블록이 오류 문구와 함께 지휘 AI에게 넘긴다.
-        ...(result?.partialText ? { partialText: String(result.partialText) } : {}),
-        evidence: result?.evidence || null,
-        transport: result?.cancelled ? "CANCELLED" : result?.timedOut ? "TIMED_OUT" : result?.outputLimited ? "OUTPUT_LIMITED" : "FAILED",
-      };
-    }
+  // 승인 요청으로 끝났지만 이 차례에서는 승인해도 풀리지 않으면, 무엇을 바꿔야 하는지 사유를 단 실패 결과. 승인할 수 있으면 null.
+  unapprovableResult(turn, result) {
+    // 승인 재시도는 다음 실행에 자동 승인을 실어 보내는 것이고, 자동 승인은
+    // workspace-write에서만 유효하다(chat-argv.js). 그 아래 권한에서 승인 카드를
+    // 띄우면 사용자가 승인해도 같은 실행이 같은 이유로 실패한다 — 카드를 띄우지
+    // 않고, 무엇을 바꿔야 하는지 사유로 알린다.
+    if (turn.permissionMode === "workspace-write") return null;
+    // 방 권한은 쓰기인데 이 응답만 대화 전용으로 돈 경우(결론 종합·쉽게 설명)는
+    // 방 설정을 올려도 풀리지 않는다. 읽기 전용으로 설정한 지휘 차례도 같다. 무엇을 바꿔야 하는지 구분해 알린다.
+    const cappedByTurn = this.meta.permissionMode === "workspace-write";
+    return {
+      ...result,
+      ok: false,
+      error: cappedByTurn
+        ? (turn.leadReadOnly
+          ? "지휘 AI는 읽기 전용으로 설정돼 있어 도구 실행 권한을 승인할 수 없습니다. 고치는 일은 STAGE로 작업자에게 맡기거나, 오케스트레이터 설정에서 '지휘 AI는 읽기만'을 끄세요."
+          : "이 응답은 대화 전용이라 도구 실행 권한을 승인할 수 없습니다.")
+        : "이 도구 실행에는 파일 변경 권한이 필요합니다. 방 권한을 '워크스페이스 쓰기'로 올린 뒤 다시 시도해 주세요.",
+    };
+  }
 
+  // 실패한 실행: 실패 말풍선을 남기고, 호출한 쪽(오케스트레이션 등)에 돌려줄 실패 결과를 만든다.
+  recordFailedTurn(turn, context, result, runId) {
+    const { agent, responseAgentMeta } = turn;
+    // 실패한 실행에서도 화면에 보였던 중간 출력과 진단 정보를 잃지 않습니다.
+    // 출력 상한 때문에 끊긴 경우는 timeout/프로바이더 실패와 구분해 표시합니다.
+    const failureKind = result?.outputLimited
+      ? "output-limit"
+      : result?.timedOut
+        ? "timeout"
+        : "error";
+    // 승인 요청으로 끝났는데 자동 승인이 켜져 있으면 이 결과가 그대로 실패로
+    // 그려진다. 그때 사유만 적으면 "무슨 권한인지"를 알 수 없으므로 CLI가 준
+    // 원문을 함께 남긴다(길면 잘라서).
+    const approvalDetail = result?.approvalRequired ? String(result.approval?.detail || "").trim() : "";
+    const failureText = result?.error
+      ? (approvalDetail ? `${result.error}\n\n${approvalDetail.slice(-1000)}` : result.error)
+      : "알 수 없는 오류 (원본 로그를 확인해 주세요)";
+    this.appendMessage({
+      authorType: "agent",
+      author: agent.id,
+      text: failureText,
+      error: true,
+      failureKind,
+      ...(result?.partialText ? { partialText: result.partialText } : {}),
+      ...(context.turnRootId ? { turnRootId: context.turnRootId } : {}),
+      ...(result?.output ? { runOutput: result.output } : {}),
+      runId,
+      agentMeta: responseAgentMeta,
+    });
+    return {
+      ok: false,
+      stopReason: result?.stopReason || (result?.outputLimited ? "OUTPUT_LIMITED" : result?.timedOut ? "TIMED_OUT" : "TRANSPORT_FAILED"),
+      error: result?.error || "에이전트 실행에 실패했습니다.",
+      // 실패 전까지 받은 응답. 오케스트레이션 결과 블록이 오류 문구와 함께 지휘 AI에게 넘긴다.
+      ...(result?.partialText ? { partialText: String(result.partialText) } : {}),
+      evidence: result?.evidence || null,
+      transport: result?.cancelled ? "CANCELLED" : result?.timedOut ? "TIMED_OUT" : result?.outputLimited ? "OUTPUT_LIMITED" : "FAILED",
+    };
+  }
+
+  // 성공한 답 읽기: 답 끝의 제어 줄(토론 신호, REMEMBER, 지휘 AI의 STAGE·DONE, ASK_USER)을 읽어 떼어 내고 말풍선 글을 정한다.
+  // 역할 없는 토론에서 덧붙일 말이 없다고(PASS) 답했으면 passed다(말풍선을 남기지 않는다).
+  readTurnReply(turn, context, result) {
+    const { orchestrationRole, leadCanCallSelf, rememberable } = turn;
     let rawText = String(result.text || "").trim();
     let discussionSignal = null;
     if (context.discussion) {
@@ -461,11 +522,19 @@ class ResponseTurnMethods {
           // 단계의 결과이므로 기록으로 남긴다.
           text = "(이 단계에서 덧붙일 내용이 없습니다.)";
         } else {
-          return { ok: true, discussionSignal };
+          return { passed: true, discussionSignal };
         }
       }
     }
+    return { text, discussionSignal, remembered, orchestrationControl, controlRequest };
+  }
 
+  // 성공한 답 기록: 말풍선을 남기고 고른 기억을 넘긴 뒤, 멘션 호출과 답변 대기를 건다.
+  recordTurnReply(turn, context, result, runId) {
+    const { agent, responseAgentMeta, orchestrationRole, mentionDepth } = turn;
+    const reply = this.readTurnReply(turn, context, result);
+    if (reply.passed) return { ok: true, discussionSignal: reply.discussionSignal };
+    const { text, discussionSignal, remembered, orchestrationControl, controlRequest } = reply;
     // 호출한 쪽(토론 결론 종합 등)이 이 발화를 가리킬 수 있도록 id를 돌려준다.
     const appended = this.appendMessage({
       authorType: "agent",
