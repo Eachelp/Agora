@@ -9,7 +9,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
-const { chatRendererScripts, chatRendererSource } = require("./source-helpers.cjs");
+const { chatRendererScripts, chatRendererSource, rendererSection } = require("./source-helpers.cjs");
 
 const ROOT = path.join(__dirname, "..");
 const read = (file) => fs.readFileSync(path.join(ROOT, file), "utf8");
@@ -250,8 +250,7 @@ test("프로젝트 설정에는 전문 모드 역할·자동 보완 항목이 �
   const renderer = chatRendererSource();
   assert.doesNotMatch(renderer, /전문 모드 역할 설정|전문 실행 자동 보완|기획 검수 \(선택\)|defaultRoles|autoRevisions/);
   // 저장 패치에는 이름·공통 맥락·권한·기본 에이전트만 실린다(생략된 필드는 백엔드가 보존한다).
-  const save = renderer.slice(renderer.indexOf("window.chatApi.projectsUpdate(project.id, {"));
-  const patch = save.slice(0, save.indexOf("}));"));
+  const patch = rendererSection("window.chatApi.projectsUpdate(project.id, {", "}));");
   assert.match(patch, /name: name\.value/);
   assert.match(patch, /defaultAgents/);
   assert.doesNotMatch(patch, /defaultRoles|autoRevisions/);

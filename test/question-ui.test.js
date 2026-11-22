@@ -9,18 +9,10 @@ const path = require("node:path");
 const vm = require("node:vm");
 const questionCard = require("../src/question-card");
 const { FakeNode, makeDocument } = require("./question-fake-dom.cjs");
-const { chatRendererSource } = require("./source-helpers.cjs");
+const { rendererSection: section } = require("./source-helpers.cjs");
 
 const ROOT = path.join(__dirname, "..");
-const source = chatRendererSource();
 const html = fs.readFileSync(path.join(ROOT, "src", "chat.html"), "utf8");
-
-function section(start, end) {
-  const from = source.indexOf(start);
-  const to = source.indexOf(end, from + start.length);
-  assert.ok(from >= 0 && to > from, "구간을 찾지 못했습니다: " + start);
-  return source.slice(from, to);
-}
 
 // 대화 영역(chatScroll)의 크기 모델. 질문 카드가 떠 있으면 입력 영역이 커져 대화 영역이 455px에서 167px로 줄어든다
 // (900x700 창에서 잰 값). 스크롤 위치는 브라우저처럼 범위 밖이면 끝으로 당겨진다(영역이 다시 커져도 바닥에 있던 사람은 바닥에 남는다).

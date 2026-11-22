@@ -8,17 +8,10 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 const { UiNode, makeUiDocument } = require("./regress-ui-dom.cjs");
-const { chatRendererSource } = require("./source-helpers.cjs");
+const { chatRendererSource, rendererSection: section } = require("./source-helpers.cjs");
 
 const read = (file) => fs.readFileSync(path.join(__dirname, "..", file), "utf8");
 const source = chatRendererSource();
-
-function section(start, end) {
-  const from = source.indexOf(start);
-  const to = source.indexOf(end, from + start.length);
-  assert.ok(from >= 0 && to > from, "구간을 찾지 못했습니다: " + start);
-  return source.slice(from, to);
-}
 
 const settle = async () => { for (let i = 0; i < 4; i += 1) await new Promise((resolve) => setImmediate(resolve)); };
 const plain = (value) => JSON.parse(JSON.stringify(value));

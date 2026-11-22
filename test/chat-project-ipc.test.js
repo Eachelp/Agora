@@ -4,7 +4,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { createChatFeature } = require("../src/chat/chat-ipc");
-const { chatIpcSource } = require("./source-helpers.cjs");
+const { chatIpcSource, ipcSection } = require("./source-helpers.cjs");
 
 // Deterministic capability service so CI results do not depend on locally installed CLIs.
 function fakeRecord(id) {
@@ -351,7 +351,7 @@ test("makeRunAgent passes canonical workspace to provider invocation builder", (
     /buildAgentInvocation/,
     "buildAgentInvocation must receive the canonical workspace"
   );
-  const builderCall = source.slice(source.indexOf("buildAgentInvocation"));
+  const builderCall = ipcSection("buildAgentInvocation({", "});");
   assert.ok(
     builderCall.includes("workspace: canonicalWorkspace"),
     "buildAgentInvocation must receive the canonical workspace"

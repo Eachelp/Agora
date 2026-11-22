@@ -9,18 +9,11 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 const { FakeNode, makeDocument } = require("./question-fake-dom.cjs");
-const { chatRendererSource, chatIpcSource } = require("./source-helpers.cjs");
+const { chatRendererSource, chatIpcSource, rendererSection: section } = require("./source-helpers.cjs");
 
 const ROOT = path.join(__dirname, "..");
 const read = (file) => fs.readFileSync(path.join(ROOT, file), "utf8");
 const source = chatRendererSource();
-
-function section(start, end) {
-  const from = source.indexOf(start);
-  const to = source.indexOf(end, from + start.length);
-  assert.ok(from >= 0 && to > from, `구간을 찾지 못했습니다: ${start}`);
-  return source.slice(from, to);
-}
 
 // 칩 강조·입력창 안내문만 떼어 둔다(renderHeader 전체는 provider·권한 선택 등 상관없는
 // 의존이 많다 — 바뀐 자리만 함수로 감싸 돌린다).

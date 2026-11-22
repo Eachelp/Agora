@@ -3,6 +3,8 @@
 // 시험이 소스를 글자로 읽거나 채팅 화면 스크립트를 vm에서 돌릴 때 쓰는 도우미.
 // chat.js와 chat-ipc.js는 여러 파일로 나눌 예정이라(docs/design/AGORA_PLAN_2026-11-22_STRUCTURE.md)
 // 시험은 파일 하나 대신 묶음을 읽는다. 코드를 묶음 안의 다른 파일로 옮겨도 시험이 깨지지 않는다.
+// 구간을 잘라 볼 때는 rendererSection·ipcSection을 쓴다. 이어 붙인 글자에서 indexOf로 자르면
+// 시작과 끝 표지가 다른 파일로 갈렸을 때 엉뚱한 코드가 섞이거나 빈 구간이 된다.
 
 const fs = require("node:fs");
 const path = require("node:path");
@@ -13,16 +15,35 @@ function readSource(file) {
   return fs.readFileSync(path.join(ROOT, file), "utf8");
 }
 
+// dir 아래(하위 폴더 포함)의 .js 파일을 저장소 기준 경로로, 이름순으로 돌려준다.
+function jsFilesUnder(dir) {
+  const abs = path.join(ROOT, dir);
+  if (!fs.existsSync(abs)) return [];
+  return fs
+    .readdirSync(abs, { recursive: true })
+    .map((name) => String(name).replace(/\\/g, "/"))
+    .filter((name) => name.endsWith(".js"))
+    .sort()
+    .map((name) => dir + "/" + name);
+}
+
 // 채팅 화면 묶음: chat.html이 싣는 스크립트 중 chat.js와 src/renderer/chat/ 아래 파일을 싣는 순서대로 돌려준다.
 // chat-markdown.js·usage-view.js처럼 설정 창과 함께 쓰는 보조 파일은 넣지 않는다(시험이 따로 읽는다).
+// 묶음은 전역을 함께 쓰는 일반 스크립트라고 보고 읽는다. 그래서 주석 처리한 줄은 빼고, 모듈 스크립트나
+// chat.html이 싣지 않는 src/renderer/chat/ 파일이 있으면 시험이 헛되이 통과하지 않게 던진다.
 function chatRendererScripts() {
-  const html = readSource("src/chat.html");
-  const files = [...html.matchAll(/<script\b[^>]*\bsrc="\.\/([^"]+)"/g)]
-    .map((match) => match[1])
-    .filter((src) => src === "chat.js" || src.startsWith("renderer/chat/"))
-    .map((src) => "src/" + src);
+  const html = readSource("src/chat.html").replace(/<!--[\s\S]*?-->/g, "");
+  const files = [];
+  for (const match of html.matchAll(/<script\b([^>]*)>/g)) {
+    const src = /\bsrc\s*=\s*(["'])(?:\.\/)?([^"']+)\1/.exec(match[1])?.[2];
+    if (src !== "chat.js" && !src?.startsWith("renderer/chat/")) continue;
+    if (/\btype\s*=\s*["']?module\b/.test(match[1])) throw new Error(src + ": 화면 묶음은 일반 스크립트만 읽습니다(type=\"module\" 안 됨).");
+    files.push("src/" + src);
+  }
   // 묶음이 비면 "들어 있지 않다"를 보는 시험이 아무것도 읽지 않고 통과하므로 막는다.
   if (!files.includes("src/chat.js")) throw new Error("chat.html에서 chat.js를 찾지 못했습니다.");
+  const unlisted = jsFilesUnder("src/renderer/chat").filter((file) => !files.includes(file));
+  if (unlisted.length) throw new Error("chat.html이 싣지 않는 화면 파일: " + unlisted.join(", "));
   return files.map((file) => ({ file, text: readSource(file) }));
 }
 
@@ -30,18 +51,46 @@ function chatRendererSource() {
   return chatRendererScripts().map((script) => script.text).join("\n");
 }
 
-// IPC 묶음: chat-ipc.js와 src/chat/ipc/ 아래 파일(이름순).
+// IPC 묶음: chat-ipc.js와 src/chat/ipc/ 아래 파일(하위 폴더 포함, 이름순).
+// chat-ipc.js에서 나눈 코드는 이 폴더 아래에 둔다. 밖에 두면 IPC 코드를 읽는 시험이 보지 못한다.
 function chatIpcFiles() {
-  const dir = path.join(ROOT, "src", "chat", "ipc");
-  const extra = fs.existsSync(dir)
-    ? fs.readdirSync(dir).filter((name) => name.endsWith(".js")).sort().map((name) => "src/chat/ipc/" + name)
-    : [];
-  return ["src/chat/chat-ipc.js", ...extra];
+  return ["src/chat/chat-ipc.js", ...jsFilesUnder("src/chat/ipc")];
 }
 
 function chatIpcSource() {
   return chatIpcFiles().map(readSource).join("\n");
 }
 
-module.exports = { ROOT, readSource, chatRendererScripts, chatRendererSource, chatIpcFiles, chatIpcSource };
+// 묶음에서 start가 처음 나오는 파일을 찾아, 같은 파일 안에서 그 뒤에 처음 나오는 end 앞까지 자른다
+// (includeEnd면 end까지 넣는다). 표지를 못 찾거나 end가 그 파일에 없으면 던진다.
+function sectionOf(scripts, start, end, { includeEnd = false } = {}) {
+  for (const { file, text } of scripts) {
+    const from = text.indexOf(start);
+    if (from < 0) continue;
+    const to = text.indexOf(end, from + start.length);
+    if (to < 0) throw new Error(file + ": \"" + start + "\" 뒤에서 끝 표지 \"" + end + "\"를 찾지 못했습니다.");
+    return text.slice(from, includeEnd ? to + end.length : to);
+  }
+  throw new Error("시작 표지를 찾지 못했습니다: " + start);
+}
+
+function rendererSection(start, end, options) {
+  return sectionOf(chatRendererScripts(), start, end, options);
+}
+
+function ipcSection(start, end, options) {
+  return sectionOf(chatIpcFiles().map((file) => ({ file, text: readSource(file) })), start, end, options);
+}
+
+module.exports = {
+  ROOT,
+  readSource,
+  jsFilesUnder,
+  chatRendererScripts,
+  chatRendererSource,
+  chatIpcFiles,
+  chatIpcSource,
+  rendererSection,
+  ipcSection,
+};
 

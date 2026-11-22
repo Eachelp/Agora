@@ -5,14 +5,12 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const vm = require("node:vm");
-const { chatRendererSource } = require("./source-helpers.cjs");
-
-const source = chatRendererSource();
+const { rendererSection } = require("./source-helpers.cjs");
 
 function loadScroller() {
-  const from = source.indexOf("let pinnedToBottom = true;");
-  const to = source.indexOf("// --- 초기화 ---", from);
-  assert.ok(from >= 0 && to > from);
+  const scroller = rendererSection("let pinnedToBottom = true;", "// --- 초기화 ---");
+  // isNearBottom은 앞쪽에 있으므로 함께 싣는다.
+  const nearBottom = rendererSection("function isNearBottom()", "function scrollToBottom(");
   const listeners = {};
   let resize = null;
   const chatScroll = {
@@ -26,8 +24,7 @@ function loadScroller() {
     ResizeObserver: class { constructor(callback) { resize = callback; } observe() {} },
   };
   vm.createContext(context);
-  // isNearBottom은 앞쪽에 있으므로 함께 싣는다.
-  vm.runInContext(source.slice(source.indexOf("function isNearBottom()"), source.indexOf("function scrollToBottom(")) + source.slice(from, to), context);
+  vm.runInContext(nearBottom + scroller, context);
   return {
     chatScroll,
     // 사용자가 직접 스크롤한다.

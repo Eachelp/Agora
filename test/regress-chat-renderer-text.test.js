@@ -7,16 +7,7 @@ const assert = require("node:assert/strict");
 const vm = require("node:vm");
 const chatMarkdown = require("../src/chat-markdown");
 const { UiNode, makeUiDocument } = require("./regress-ui-dom.cjs");
-const { chatRendererSource } = require("./source-helpers.cjs");
-
-const source = chatRendererSource();
-
-function section(start, end) {
-  const from = source.indexOf(start);
-  const to = source.indexOf(end, from + start.length);
-  assert.ok(from >= 0 && to > from, "구간을 찾지 못했습니다: " + start);
-  return source.slice(from, to);
-}
+const { rendererSection: section } = require("./source-helpers.cjs");
 
 function load(code, extra = {}) {
   const timers = [];

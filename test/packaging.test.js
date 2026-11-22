@@ -2,7 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
-const { chatRendererSource, chatIpcFiles } = require("./source-helpers.cjs");
+const { chatRendererSource, jsFilesUnder } = require("./source-helpers.cjs");
 
 const ROOT = path.join(__dirname, "..");
 const packageJson = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
@@ -80,19 +80,16 @@ test("README가 .agora 저장소·권한·첨부·AGY 구분을 문서화한다"
 });
 
 test("위험 우회 플래그는 명시적 자동 승인 경로에만 있다", () => {
-  const targets = [
-    "src/chat/chat-argv.js",
-    ...chatIpcFiles(),
-    "src/chat/chat-agent-runner.js",
-    "src/providers/provider-capabilities.js",
-  ];
+  // 파일을 나누거나 옮겨도 빠지지 않게 src 전체를 본다. 위험 플래그를 다루는 곳은 chat-argv.js 하나다.
+  const targets = jsFilesUnder("src");
+  assert.ok(targets.includes("src/chat/chat-argv.js") && targets.includes("src/chat/chat-ipc.js"));
   for (const target of targets) {
     const source = fs.readFileSync(path.join(ROOT, target), "utf8");
     if (target === "src/chat/chat-argv.js") {
       assert.match(source, /autoApprove/);
       assert.match(source, /permissionMode !== "workspace-write"/);
     } else {
-      assert.ok(!source.includes('"--dangerously') && !source.includes("'--dangerously"));
+      assert.ok(!source.includes('"--dangerously') && !source.includes("'--dangerously"), target + "에 위험 우회 플래그가 있습니다");
     }
   }
 });

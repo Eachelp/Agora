@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
-const { chatRendererSource, chatIpcSource } = require("./source-helpers.cjs");
+const { chatRendererSource, chatIpcSource, rendererSection, ipcSection } = require("./source-helpers.cjs");
 
 const ROOT = path.join(__dirname, "..");
 const read = (file) => fs.readFileSync(path.join(ROOT, file), "utf8");
@@ -160,15 +160,13 @@ test("사이드바는 프로젝트 토글 트리 하나로 통합된다", () => 
 // 창 왼쪽 끝에 반쯤 잘렸다. 접기는 사이드바 머리줄에, 펼치기는 대화 제목 앞에 둔다.
 test("사이드바 접기는 머리줄에, 펼치기는 대화 제목 앞에 있다", () => {
   const html = read("src/chat.html");
-  const renderer = chatRendererSource();
   const css = read("src/chat.css");
   const head = html.slice(html.indexOf('class="sidebar-head"'), html.indexOf('id="project-list"'));
   assert.match(head, /id="sidebar-toggle"/, "접기 버튼은 사이드바 머리줄에 있어야 합니다");
   const resizer = html.slice(html.indexOf('id="sidebar-resizer"'), html.indexOf('class="chat-main"'));
   assert.doesNotMatch(resizer, /<button/, "경계선 손잡이 안에 버튼을 두지 않습니다");
   assert.match(html, /class="room-info">\s*<button\s+class="sidebar-open"\s+id="sidebar-open"[^>]*hidden/);
-  const setter = renderer.slice(renderer.indexOf("function setSidebarCollapsed"));
-  const body = setter.slice(0, setter.indexOf("\n}\n"));
+  const body = rendererSection("function setSidebarCollapsed", "\n}\n");
   // 접힌 사이드바는 폭만 0이라 inert로 막지 않으면 Tab이 보이지 않는 버튼으로 들어간다.
   assert.match(body, /sidebarEl\.inert = collapsed/);
   assert.match(body, /sidebarOpenButton\.hidden = !collapsed/);
@@ -213,10 +211,7 @@ test("창 blur 시 composer focus를 실제로 놓고 복귀 시 되돌린다", 
 });
 
 test("자동 승인은 패널에서 명시적으로 확인한 뒤에만 저장한다", async () => {
-  const source = chatRendererSource();
-  const start = source.indexOf('    const autoApproveToggle = document.createElement("input");');
-  const end = source.indexOf('\n    if (provider.status === "gui-only"', start);
-  assert.ok(start > 0 && end > start);
+  const body = rendererSection('    const autoApproveToggle = document.createElement("input");', '\n    if (provider.status === "gui-only"');
   const calls = [];
   function element() {
     return { hidden: false, append() {}, focus() {}, addEventListener(type, handler) { this[type] = handler; } };
@@ -228,7 +223,7 @@ test("자동 승인은 패널에서 명시적으로 확인한 뒤에만 저장�
     configureAgent: async (id, patch) => { calls.push(patch.autoApprove); return { meta: {} }; },
     window: { confirm() { throw new Error("Native confirm must not open"); } },
   });
-  vm.runInContext(source.slice(start, end), context);
+  vm.runInContext(body, context);
   await vm.runInContext('autoApproveToggle.checked = false; autoApproveToggle.change()', context);
   assert.deepEqual(calls, [false]);
   vm.runInContext('autoApproveToggle.checked = true; autoApproveToggle.change()', context);
@@ -248,15 +243,12 @@ test("자동 승인은 패널에서 명시적으로 확인한 뒤에만 저장�
 });
 
 test("모델 설정을 닫는 첫 클릭이 입력칸에 그대로 전달된다", () => {
-  const renderer = chatRendererSource();
   const css = read("src/chat.css");
   assert.match(css, /\.popover-backdrop\.is-pass-through\s*\{\s*pointer-events:\s*none;/);
-  const agentPopover = renderer.slice(renderer.indexOf("function openAgentPopover("), renderer.indexOf("async function configureAgent("));
+  const agentPopover = rendererSection("function openAgentPopover(", "async function configureAgent(");
   assert.match(agentPopover, /root\.classList\.add\("is-agent"\);[\s\S]*?popoverBackdrop\.classList\.add\("is-pass-through"\);/);
 
-  const start = renderer.indexOf('document.addEventListener("pointerdown", (event) => {');
-  const end = renderer.indexOf('\nwindow.addEventListener("keydown"', start);
-  assert.ok(start >= 0 && end > start);
+  const pointerDown = rendererSection('document.addEventListener("pointerdown", (event) => {', '\nwindow.addEventListener("keydown"');
   let onPointerDown;
   let closed = 0;
   let blurred = 0;
@@ -274,7 +266,7 @@ test("모델 설정을 닫는 첫 클릭이 입력칸에 그대로 전달된다"
       onPointerDown = handler;
     },
   };
-  vm.runInNewContext(renderer.slice(start, end), {
+  vm.runInNewContext(pointerDown, {
     document, popover, composerInput, closePopover: () => { closed++; },
   });
   onPointerDown({ target: popover });
@@ -306,9 +298,7 @@ test("사이드바 행은 한 줄이고 부차 정보가 먼저 줄어든다", (
 // 토론에는 Run이 없다. 전문 실행 Recorder 단계로 보내면 run 권한과 Professional
 // session identity를 요구해 합의로 끝날 때마다 실패했다. 일반 턴으로 실행해야 한다.
 test("토론 자동 기록은 전문 실행 경로를 타지 않는다", () => {
-  const ipc = chatIpcSource();
-  const body = ipc.slice(ipc.indexOf("async function recordDiscussion"));
-  const fn = body.slice(0, body.indexOf("\n  function "));
+  const fn = ipcSection("async function recordDiscussion", "\n  function ");
   assert.match(fn, /discussionSummary: { record: true[,} ]/, "토론 기록은 대화를 읽는 일반 턴이어야 합니다");
   assert.ok(!fn.includes("runRecorder"), "전문 실행 Recorder 단계를 쓰면 안 됩니다");
   assert.ok(!fn.includes("withProfessionalAuthorization"), "run-scoped 권한을 요구하면 안 됩니다");
@@ -693,19 +683,15 @@ test("동시에 도는 턴 목록이 화면 상태까지 전달된다", () => {
 // DOM 스텁 위에서 그대로 돌린다(문자열 검사가 아니라 동작 확인).
 function loadComposerLock(locked) {
   const vm = require("node:vm");
-  const src = chatRendererSource();
-  const start = src.indexOf("function lockComposer(locked) {");
-  assert.ok(start > 0, "입력칸 잠금 코드를 찾지 못했습니다");
   // 다음 최상위 함수 직전까지가 lockComposer의 본문이다.
-  const end = src.indexOf("\nfunction ", start + 1);
-  assert.ok(end > start, "입력칸 잠금 코드의 끝을 찾지 못했습니다");
+  const body = rendererSection("function lockComposer(locked) {", "\nfunction ");
   const context = {
     composerInput: { disabled: false, placeholder: "", blur() {} },
     sendButton: { disabled: false, textContent: "" },
     attachButton: { disabled: false },
   };
   vm.createContext(context);
-  vm.runInContext(src.slice(start, end), context);
+  vm.runInContext(body, context);
   context.lockComposer(locked);
   return {
     placeholder: context.composerInput.placeholder,
@@ -736,15 +722,12 @@ test("도구 실행 권한 요청 중에만 입력칸이 잠기고, 끝나면 �
 // 실제 mentionTargets()를 스텁 위에서 돌린다.
 function loadMentionTargets({ agents }) {
   const vm = require("node:vm");
-  const src = chatRendererSource();
-  const start = src.indexOf("function agentUnavailableReason(agent) {");
-  const end = src.indexOf("function closeMentionPopup(");
-  assert.ok(start > 0 && end > start, "멘션 대상 코드를 찾지 못했습니다");
+  const body = rendererSection("function agentUnavailableReason(agent) {", "function closeMentionPopup(");
   const context = {
     agents,
   };
   vm.createContext(context);
-  vm.runInContext(src.slice(start, end), context);
+  vm.runInContext(body, context);
   return context.mentionTargets();
 }
 
@@ -785,12 +768,8 @@ test("부를 수 없는 멘션 대상에는 이유가 붙는다", () => {
 // 실제 agentChipHint를 격리해 돌린다.
 test("참가자 칩 툴팁은 이름과 못 쓰는 이유를 말한다", () => {
   const vm = require("node:vm");
-  const src = chatRendererSource();
-  const start = src.indexOf("function agentChipHint(agent) {");
-  const end = src.indexOf("\n}\n", start) + 3;
-  const reasonStart = src.indexOf("function agentUnavailableReason(agent) {");
-  const reasonEnd = src.indexOf("\n}\n", reasonStart) + 3;
-  assert.ok(start > 0 && reasonStart > 0, "칩 툴팁 코드를 찾지 못했습니다");
+  const hintCode = rendererSection("function agentChipHint(agent) {", "\n}\n", { includeEnd: true });
+  const reasonCode = rendererSection("function agentUnavailableReason(agent) {", "\n}\n", { includeEnd: true });
   const agents = {
     claude: { id: "claude", name: "Claude", available: true, enabled: true },
     codex: { id: "codex", name: "GPT", available: false, enabled: true, reason: "Codex CLI가 필요합니다." },
@@ -798,7 +777,7 @@ test("참가자 칩 툴팁은 이름과 못 쓰는 이유를 말한다", () => {
   };
   const context = {};
   vm.createContext(context);
-  vm.runInContext(src.slice(reasonStart, reasonEnd) + src.slice(start, end), context);
+  vm.runInContext(reasonCode + hintCode, context);
   const hint = (id) => context.agentChipHint(agents[id]);
 
   assert.match(hint("claude"), /^Claude 담당 모델·추론 설정$/, "쓸 수 있으면 이름과 용도만");
@@ -814,12 +793,9 @@ test("참가자 칩 툴팁은 이름과 못 쓰는 이유를 말한다", () => {
 test("모델 드롭다운은 저장된 노력 변형 id를 접힌 베이스+노력으로 옮긴다", () => {
   const vm = require("node:vm");
   const src = chatRendererSource();
-  const start = src.indexOf("function foldSavedModel(");
-  const end = src.indexOf("\n}\n", start) + 2;
-  assert.ok(start > 0 && end > start, "foldSavedModel를 찾지 못했습니다");
   const context = {};
   vm.createContext(context);
-  vm.runInContext(src.slice(start, end), context);
+  vm.runInContext(rendererSection("function foldSavedModel(", "\n}\n", { includeEnd: true }), context);
   const options = [
     { id: "default" },
     { id: "gemini-3.8-flash", efforts: ["low", "medium", "high"], effortModels: { high: "gemini-3.8-flash-high", medium: "gemini-3.8-flash-medium", low: "gemini-3.8-flash-low" } },
@@ -849,14 +825,10 @@ test("모델 드롭다운은 저장된 노력 변형 id를 접힌 베이스+노�
 // 접힐 베이스가 지금 목록에 없는 저장 변형은 원시 id 대신 접힌 라벨로 보여준다.
 test("목록에 없는 저장 노력 변형은 드롭다운에 접힌 라벨로 끼워 넣는다", () => {
   const vm = require("node:vm");
-  const src = chatRendererSource();
   const context = {};
   vm.createContext(context);
   for (const name of ["effortVariantLabel", "strayModelLabel"]) {
-    const start = src.indexOf(`function ${name}(`);
-    const end = src.indexOf("\n}\n", start) + 2;
-    assert.ok(start > 0, `${name}를 찾지 못했습니다`);
-    vm.runInContext(src.slice(start, end), context);
+    vm.runInContext(rendererSection(`function ${name}(`, "\n}\n", { includeEnd: true }), context);
   }
   assert.equal(context.effortVariantLabel("gemini-3.8-flash-high"), "gemini-3.8-flash (높음)");
   assert.equal(context.effortVariantLabel("gemini-4-neon-xhigh"), "gemini-4-neon (매우 높음)");

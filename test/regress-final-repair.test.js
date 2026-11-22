@@ -396,8 +396,8 @@ function loadRenderer({ sessions, project = {}, tasks = [] }) {
   Object.assign(context, {
     chatMarkdown: context.window.chatMarkdown, usageView: context.window.usageView, awaitingView: context.window.awaitingView, questionCard: context.window.questionCard,
   });
-  const run = (code) => vm.runInContext(code, context, { filename: "src/chat.js" });
-  for (const script of chatRendererScripts()) run(script.text);
+  const run = (code) => vm.runInContext(code, context);
+  for (const script of chatRendererScripts()) vm.runInContext(script.text, context, { filename: script.file });
   const el = (id) => elements.get(id);
   return {
     el, calls, subscribers, errors, run,
