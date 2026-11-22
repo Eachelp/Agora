@@ -107,7 +107,8 @@
 | 0-4 | 완료(2026-11-22) | `test/file-size.test.js`. 800줄 넘는 JS 8개는 현재 줄 수가 상한(`chat.js` 5,271, `chat-room.js` 2,853, `chat-ipc.js` 2,698 등), 나머지·새 파일은 800줄. 상한이 지금보다 100줄 넘게 크면 낮추라고 실패 |
 | 1-1 | 완료(2026-11-22) | `src/chat/ipc/`에 `claude-models.js`(98줄)·`attachments.js`(177줄)·`workflow-context.js`(44줄). 상태가 필요 없는 함수와 상수는 모듈 최상위에, 저장소·방 목록 등을 쓰는 함수는 `create…(ctx)` 팩토리에 둠. `createChatFeature` 끝의 조립 구역이 `ctx`를 만들어 넘김(let 상태는 접근자). 옮긴 선언 15개는 `ctx.`와 들여쓰기를 빼면 옮기기 전과 같음(기계 비교). `roomMeta` 근처 들여쓰기 바로잡음. `chat-ipc.js` 2,698→2,432줄 |
 | 1-2 | 완료(2026-11-22) | 실행 로그 도우미(로그 쓰기·정리, 지표 저장, 실행 번호)를 `ipc/run-logs.js`(156줄)로, `makeRunAgent`를 `ipc/run-agent.js`(178줄)로 옮김. 시험이 꺼내 쓰는 `createRunLogWriter`·`persistInvocationMetrics`·`MAX_RUN_LOG_FILES`는 `chat-ipc.js`가 계속 내보냄. 옮긴 선언은 기계 비교로 같음. `chat-project-ipc` 시험의 정규식이 `ctx.`를 허용하게 고침. `chat-ipc.js` 2,432→2,127줄 |
-| 1-3 ~ 1-5 | 시작 전 | |
+| 1-3 | 완료(2026-11-22) | 열린 방의 기억·작업 기록 문맥 새로 고침, AnchorMind 기억 불러오기·남기기, 기록 담당 요약 저장 함수 9개를 `ipc/project-memory.js`(135줄)로 옮김. 방 만들기도 쓰는 저장 실패 안내 표시(`saveFailureNoticed`)는 `chat-ipc.js`에 두고 `ctx`로 넘김. 옮긴 선언은 기계 비교로 같음. `chat-ipc.js` 2,127→2,017줄 |
+| 1-4 ~ 1-5 | 시작 전 | |
 | 2-1 ~ 2-6 | 시작 전 | |
 | 3-1 ~ 3-7 | 시작 전 | |
 | 4-1 ~ 4-3 | 시작 전 | |
