@@ -557,6 +557,49 @@ async function discoverClaude({ version = "2.1.285", apiProvider = "firstParty",
 
 // 표시명 우선순위는 toPublicProviders 한 곳에서 정한다. 예전에는 실행에서 확인한 값을
 // chat-ipc가 나중에 덧씌워서, 환경변수로 고정한 별칭까지 예전 확인값으로 가려졌다.
+test("AGY 모델 목록 조회가 실패해 기본 목록을 쓸 때도 models는 접힌 모델 id와 같다", async () => {
+  const agyPath = winPath.join(WIN_ENV.LOCALAPPDATA, "agy", "bin", "agy.exe");
+  const { service } = makeService({
+    files: new Set([agyPath]),
+    probes: (file, args) => (file === agyPath && args[0] === "--version" ? "1.2.16\n" : null),
+  });
+  const agy = (await service.discover()).find((record) => record.id === "agy");
+  assert.equal(agy.status, "cli");
+  assert.equal(agy.modelCatalogStale, true, "조회에 실패해 기본 목록을 쓰는 중이다");
+  assert.ok(agy.modelOptions.some((option) => option.effortModels), "기본 목록도 노력 변형을 접은 모양이다");
+  assert.deepEqual(agy.models, agy.modelOptions.map((option) => option.id));
+});
+
+test("Claude 로그인 확인 출력에서 로그아웃과 API 공급자를 읽고, JSON이 아닌 예전 출력은 종료 코드로만 본다", async () => {
+  const claudePath = winPath.join("C:\\Users\\u", ".local", "bin", "claude.exe");
+  const discoverWith = async (authStdout) => {
+    const { service } = makeService({
+      files: new Set([claudePath]),
+      probes: (file, args) => {
+        if (file !== claudePath) return null;
+        if (args[0] === "--version") return "2.1.285 (Claude Code)\n";
+        return args[0] === "auth" ? authStdout : null;
+      },
+      helpText: { [claudePath]: CLAUDE_HELP },
+    });
+    return (await service.discover()).find((record) => record.id === "claude");
+  };
+  // 종료 코드가 0이어도 JSON이 로그아웃을 알리면 로그인 필요다.
+  const loggedOut = await discoverWith(JSON.stringify({ loggedIn: false, apiProvider: "firstParty" }));
+  assert.equal(loggedOut.status, "cli");
+  assert.equal(loggedOut.authStatus, "unauthenticated");
+  assert.equal(loggedOut.authReason, "Claude 로그인이 필요합니다.");
+  const bedrock = await discoverWith(JSON.stringify({ loggedIn: true, apiProvider: " bedrock " }));
+  assert.equal(bedrock.authStatus, "authenticated");
+  assert.equal(bedrock.authApiProvider, "bedrock");
+  // 안전한 이름이 아닌 API 공급자와 JSON이 아닌 예전 출력은 공급자를 비운다.
+  for (const stdout of [JSON.stringify({ loggedIn: true, apiProvider: "bad provider!" }), "Logged in as someone"]) {
+    const record = await discoverWith(stdout);
+    assert.equal(record.authStatus, "authenticated", stdout);
+    assert.equal("authApiProvider" in record, false, stdout);
+  }
+});
+
 test("Claude 별칭 표시명은 환경변수 > 실행에서 확인한 값 > CLI 버전 추측 순으로 정한다", async () => {
   const { records, labels } = await discoverClaude({
     env: { ANTHROPIC_DEFAULT_SONNET_MODEL: "claude-sonnet-4-6[1m]" },

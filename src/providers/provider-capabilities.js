@@ -8,15 +8,9 @@ const { PROVIDERS, providerModule } = require("./registry");
 const claude = require("./claude");
 const codex = require("./codex");
 const agy = require("./agy");
-const {
-  CLAUDE_ALIAS_LABELS,
-  claudeAliasDisplayLabel,
-  claudeAliasFallbackLabel,
-  claudeAliasOverrideLabel,
-  parseClaudeHelpModels,
-} = claude;
+const { parseClaudeHelpModels } = claude;
 const { probeCodexModelCatalog } = codex;
-const { AGY_MODEL_OPTIONS_VERSION, collapseEffortVariants, parseModelListing, probeAgyModelCatalog } = agy;
+const { parseModelListing, probeAgyModelCatalog } = agy;
 
 // 채팅과 계정 전환이 함께 쓰는 단일 프로바이더 탐지 모듈입니다.
 // - 후보 경로 → where/which 순서로 실행 파일을 찾고,
@@ -65,8 +59,15 @@ function resolveEffortVariant(modelOptions, model) {
   return null;
 }
 
+// 공급자 파일의 탐지 설명(detection). 없는 손잡이는 쓰지 않는다.
+function detectionOf(def) {
+  return providerModule(def.id)?.detection || {};
+}
+
 // models의 항목은 id 문자열이거나, CLI가 표시명까지 알려 준 { id, label }입니다.
 function modelOptionsFor(def, models) {
+  // 노력 변형을 모델 한 줄로 접어 보여 주는 공급자(AGY)는 접기 함수를 준다.
+  const collapse = detectionOf(def).collapseModelOptions || null;
   const mapped = (models || []).map((entry) => {
     const id = typeof entry === "string" ? entry : entry?.id;
     const reportedLabel = typeof entry === "string" ? "" : String(entry?.label || "").trim();
@@ -74,11 +75,11 @@ function modelOptionsFor(def, models) {
     const known = (def.modelOptions || []).find((option) => option.id === id);
     if (known) return { ...known, efforts: [...(known.efforts || [])] };
     // 앱이 모르는 새 모델은 CLI가 알려 준 표시명을 라벨로 씁니다(없으면 id).
-    // `agy models`가 새 모델을 먼저 알려도 지원 여부를 추측해 잘못된 --effort를
+    // 접는 공급자는 `agy models`가 새 모델을 먼저 알려도 지원 여부를 추측해 잘못된 --effort를
     // 붙이지 않습니다. 노력 단계는 아래 접기가 보고된 변형 id에서만 읽습니다.
-    return { id, label: reportedLabel || id, efforts: def.id === "agy" ? [] : [...def.efforts] };
+    return { id, label: reportedLabel || id, efforts: collapse ? [] : [...def.efforts] };
   });
-  return def.id === "agy" ? collapseEffortVariants(mapped) : mapped;
+  return collapse ? collapse(mapped) : mapped;
 }
 
 // 공급자 목록은 registry.js의 공급자 파일 순서를 따른다.
@@ -202,22 +203,15 @@ function createCapabilityService(options = {}) {
         authReason: `${def.name} 로그인이 필요합니다.`,
       };
     }
-    let authApiProvider = null;
-    if (def.id === "claude") {
-      try {
-        const parsed = JSON.parse(String(result.stdout || ""));
-        if (parsed.loggedIn === false) {
-          return {
-            authStatus: "unauthenticated",
-            authReason: `${def.name} 로그인이 필요합니다.`,
-          };
-        }
-        const provider = typeof parsed.apiProvider === "string" ? parsed.apiProvider.trim() : "";
-        if (/^[A-Za-z0-9._-]{1,40}$/.test(provider)) authApiProvider = provider;
-      } catch {
-        // JSON이 아니면(예전 CLI) 로그인 여부는 종료 코드로만 보고 API 공급자는 비운다.
-      }
+    // 출력에서 로그인 여부와 API 공급자를 더 읽는 공급자(Claude)는 그 결과를 따른다. 못 읽으면 종료 코드만 본다.
+    const read = detectionOf(def).readAuthStatus?.(result.stdout) || null;
+    if (read?.loggedIn === false) {
+      return {
+        authStatus: "unauthenticated",
+        authReason: `${def.name} 로그인이 필요합니다.`,
+      };
     }
+    const authApiProvider = read?.apiProvider || null;
     return {
       authStatus: "authenticated",
       authReason: "",
@@ -256,8 +250,8 @@ function createCapabilityService(options = {}) {
       commandPath: null,
       needsShell: false,
       version: null,
-      // AGY는 노력 변형을 접어 보여주므로 models 목록도 접힌 id와 맞춥니다.
-      models: def.id === "agy"
+      // 노력 변형을 접어 보여 주는 공급자(AGY)는 models 목록도 접힌 id와 맞춥니다.
+      models: detectionOf(def).collapseModelOptions
         ? modelOptionsFor(def, def.models).map((option) => option.id)
         : [...def.models],
       modelOptions: modelOptionsFor(def, def.models),
@@ -305,21 +299,9 @@ function createCapabilityService(options = {}) {
     record.status = "cli";
     record.reason = "";
     Object.assign(record, await probeAuth(def, commandPath, record.needsShell));
-    if (def.id === "claude") {
-      const labelsFrom = (labelFor) => Object.fromEntries(
-        Object.keys(CLAUDE_ALIAS_LABELS)
-          .map((alias) => [alias, labelFor(alias)])
-          .filter(([, label]) => Boolean(label))
-      );
-      record.claudeAliasLabels = labelsFrom((alias) => claudeAliasFallbackLabel(alias, {
-        version: record.version,
-        apiProvider: record.authApiProvider,
-        env,
-      }));
-      // 환경변수로 고정한 별칭만 따로 남긴다. 표시명을 정할 때 이 값은 실행에서 확인한
-      // 값보다 앞서야 하는데, claudeAliasLabels만으로는 추측값과 구분할 수 없다.
-      record.claudeAliasOverrideLabels = labelsFrom((alias) => claudeAliasOverrideLabel(alias, env));
-    }
+    // 실행을 확인한 뒤 공급자가 기록에 더하는 칸(Claude: 별칭 표시명).
+    const recordFields = detectionOf(def).recordFields;
+    if (recordFields) Object.assign(record, recordFields({ version: record.version, apiProvider: record.authApiProvider, env }));
 
     const cachedCatalog = catalogFromCache(def, cached);
     if (!force && cachedCatalog && catalogIsFresh(cached, stat, version)) {
@@ -347,7 +329,9 @@ function createCapabilityService(options = {}) {
     // 도움말의 전체 이름 예시(claude-fable-5)까지 모델로 담았는데, 그런 항목이
     // 남아 있으면 새 파서를 넣어도 사용자는 계속 옛 고정 버전을 고르게 된다.
     if (cached.catalogSchemaVersion !== CATALOG_SCHEMA_VERSION) return null;
-    if (def.id === "agy" && cached.modelOptionsVersion !== AGY_MODEL_OPTIONS_VERSION) return null;
+    // 목록 모양을 정하는 규칙에 버전이 있는 공급자(AGY의 노력 변형 접기)는 그 버전이 다르면 없는 것으로 본다.
+    const catalogVersion = detectionOf(def).catalogVersion;
+    if (catalogVersion !== undefined && cached.modelOptionsVersion !== catalogVersion) return null;
     const models = Array.isArray(cached.models) && cached.models.length > 0
       ? cached.models
       : cached.modelOptions.map((option) => option.id);
@@ -417,6 +401,7 @@ function createCapabilityService(options = {}) {
     delete record.modelCatalogStale;
     delete record.catalogRetryAt;
     if (stat) {
+      const catalogVersion = detectionOf(def).catalogVersion;
       record.cachePatch = {
         [cacheKey]: {
           mtimeMs: stat.mtimeMs,
@@ -426,7 +411,7 @@ function createCapabilityService(options = {}) {
           modelOptions: probed.modelOptions,
           probedAt: now(),
           catalogSchemaVersion: CATALOG_SCHEMA_VERSION,
-          ...(def.id === "agy" ? { modelOptionsVersion: AGY_MODEL_OPTIONS_VERSION } : {}),
+          ...(catalogVersion !== undefined ? { modelOptionsVersion: catalogVersion } : {}),
         },
       };
     }
@@ -618,12 +603,7 @@ function toPublicProvider(record, { claudeObservations } = {}) {
     reason: record.reason || "",
     version: record.version,
     models: record.models,
-    modelOptions: record.id === "claude" && Array.isArray(record.modelOptions)
-      ? record.modelOptions.map((option) => {
-          const label = claudeAliasDisplayLabel(record, option.id, claudeObservations);
-          return label ? { ...option, label } : option;
-        })
-      : record.modelOptions,
+    modelOptions: publicModelOptions(record, claudeObservations),
     efforts: record.efforts,
     allowCustomModel: record.allowCustomModel,
     supportsImages: record.supportsImages,
@@ -638,6 +618,16 @@ function toPublicProvider(record, { claudeObservations } = {}) {
 
 function toPublicProviders(records, options = {}) {
   return (records || []).map((record) => toPublicProvider(record, options));
+}
+
+// 화면에 보일 모델 목록. 표시명을 고치는 공급자(Claude: 별칭을 실제 모델 이름으로)는 고친 라벨을, 아니면 탐지한 목록 그대로.
+function publicModelOptions(record, claudeObservations) {
+  const relabel = providerModule(record.id)?.detection?.publicModelLabel;
+  if (!relabel || !Array.isArray(record.modelOptions)) return record.modelOptions;
+  return record.modelOptions.map((option) => {
+    const label = relabel(record, option.id, claudeObservations);
+    return label ? { ...option, label } : option;
+  });
 }
 
 module.exports = {

@@ -68,6 +68,14 @@ test("명령 조립 설명(invocation)은 공급자 파일마다 있고, 질문 
   assert.deepEqual(ids((invocation) => typeof invocation.modelAndEffort === "function"), ["agy"]);
 });
 
+test("탐지 설명(detection)은 Claude가 로그인 확인 출력·별칭 표시명을, AGY가 노력 변형 접기·목록 규칙 버전을 준다", () => {
+  for (const name of ["readAuthStatus", "recordFields", "publicModelLabel"]) assert.equal(typeof claude.detection[name], "function", name);
+  assert.equal(agy.detection.collapseModelOptions, agy.collapseEffortVariants);
+  assert.equal(agy.detection.catalogVersion, agy.AGY_MODEL_OPTIONS_VERSION);
+  assert.equal(codex.detection, undefined);
+  for (const module of [claude, agy]) assert.ok(Object.isFrozen(module.detection));
+});
+
 test("CLI 후보 경로는 공급자 파일이 정하고, 모르는 공급자는 후보가 없다", () => {
   assert.deepEqual(cliCandidates("claude", "win32", WIN_ENV, WIN_HOME), [path.win32.join(WIN_HOME, ".local", "bin", "claude.exe")]);
   assert.deepEqual(cliCandidates("codex", "win32", WIN_ENV, WIN_HOME), []);

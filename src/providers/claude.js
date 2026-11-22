@@ -248,6 +248,45 @@ function cliCandidates(platform, env, home) {
   ];
 }
 
+// --- 탐지 서비스(provider-capabilities.js)가 쓰는 것 ---
+
+// 로그인 확인(claude auth status) 출력 읽기. 새 CLI는 JSON으로 로그인 여부와 API 공급자를 알려 준다.
+// 로그아웃이면 { loggedIn: false }, 그 밖에는 { loggedIn: true, apiProvider }(안전한 이름이 아니면 null)이다.
+// JSON이 아니면(예전 CLI) null이라, 로그인 여부는 종료 코드로만 보고 API 공급자는 비운다.
+function readClaudeAuthStatus(stdout) {
+  try {
+    const parsed = JSON.parse(String(stdout || ""));
+    if (parsed.loggedIn === false) return { loggedIn: false };
+    const provider = typeof parsed.apiProvider === "string" ? parsed.apiProvider.trim() : "";
+    return { loggedIn: true, apiProvider: /^[A-Za-z0-9._-]{1,40}$/.test(provider) ? provider : null };
+  } catch {
+    return null;
+  }
+}
+
+// 실행을 확인한 뒤 탐지 기록에 남기는 별칭 표시명. claudeAliasLabels는 CLI 버전·API 공급자·환경 변수로 정한 표시명이고,
+// claudeAliasOverrideLabels는 환경 변수로 고정한 별칭만 따로 남긴 것이다. 표시명을 정할 때 이 값은 실행에서 확인한
+// 값보다 앞서야 하는데, claudeAliasLabels만으로는 추측값과 구분할 수 없다.
+function claudeRecordLabels({ version, apiProvider, env }) {
+  const labelsFrom = (labelFor) => Object.fromEntries(
+    Object.keys(CLAUDE_ALIAS_LABELS)
+      .map((alias) => [alias, labelFor(alias)])
+      .filter(([, label]) => Boolean(label))
+  );
+  return {
+    claudeAliasLabels: labelsFrom((alias) => claudeAliasFallbackLabel(alias, { version, apiProvider, env })),
+    claudeAliasOverrideLabels: labelsFrom((alias) => claudeAliasOverrideLabel(alias, env)),
+  };
+}
+
+// 탐지 서비스가 쓰는 설명: 로그인 확인 출력 읽기(readAuthStatus), 실행 확인 뒤 기록에 더할 칸(recordFields),
+// 화면에 보일 모델 표시명(publicModelLabel: 별칭을 실제 모델 이름으로).
+const detection = Object.freeze({
+  readAuthStatus: readClaudeAuthStatus,
+  recordFields: claudeRecordLabels,
+  publicModelLabel: claudeAliasDisplayLabel,
+});
+
 // --- 명령 인자 ---
 
 function claudeArgv({ permissionMode, workspace, model, effort, attachmentsDir, hasPathDeliveries, autoApprove, extraDirs = [] }) {
@@ -439,6 +478,7 @@ const outputParser = Object.freeze({
 module.exports = {
   definition,
   cliCandidates,
+  detection,
   CLAUDE_ALIAS_LABELS,
   claudeResolvedModelLabel,
   claudeAliasOverrideLabel,

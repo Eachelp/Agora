@@ -232,6 +232,13 @@ function collapseEffortVariants(options) {
   return collapsed;
 }
 
+// 탐지 서비스(provider-capabilities.js)가 쓰는 설명: 노력 변형을 모델 한 줄로 접는 함수(collapseModelOptions)와,
+// 저장된 모델 목록을 다시 쓸 수 있는지 가리는 접기 규칙의 버전(catalogVersion).
+const detection = Object.freeze({
+  collapseModelOptions: collapseEffortVariants,
+  catalogVersion: AGY_MODEL_OPTIONS_VERSION,
+});
+
 // --- 공급자 정의 ---
 
 const definition = Object.freeze({
@@ -544,6 +551,7 @@ module.exports = {
   definition,
   cliCandidates,
   guiEvidencePaths,
+  detection,
   parseModelListing,
   probeAgyModelCatalog,
   AGY_MODEL_OPTIONS_VERSION,
