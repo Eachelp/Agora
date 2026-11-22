@@ -54,6 +54,17 @@ test("출력 해석기는 공급자 파일의 outputParser로 만들고, native 
   assert.deepEqual(seen, [["session", "s-1"], ["conversation", "c-1"]]);
 });
 
+test("출력 해석기는 부를 때마다 새로 만들어, 앞 실행이 시작한 도구를 다음 실행이 이어 받지 않는다", () => {
+  const toolUse = JSON.stringify({ type: "assistant", message: { content: [{ type: "tool_use", id: "tu1", name: "Bash", input: { command: "ls" } }] } });
+  const toolResult = JSON.stringify({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "tu1", content: "ok" }] } });
+  const run = createLineParser("claude");
+  assert.equal(run(toolUse).kind, "command-started");
+  // 다음 실행의 새 해석기는 앞 실행의 진행 중 도구를 모른다.
+  assert.equal(createLineParser("claude")(toolResult).kind, "tool-finished");
+  // 같은 실행(같은 해석기) 안에서는 시작한 명령에 결과가 이어진다.
+  assert.equal(run(toolResult).kind, "command-finished");
+});
+
 test("명령 조립 설명(invocation)은 공급자 파일마다 있고, 질문 도구 인자는 Claude·Codex만, argv 프롬프트는 AGY만 쓴다", () => {
   for (const def of PROVIDER_DEFS) {
     const invocation = MODULES[def.id].invocation;
@@ -118,6 +129,12 @@ test("Windows 환경 변수가 비었거나 상대 경로면 AGY 후보 경로�
   // 하나만 비면 남은 자리는 그대로 본다.
   assert.deepEqual(guiEvidencePaths("agy", "win32", { ProgramFiles: WIN_ENV.ProgramFiles }), [
     path.win32.join(WIN_ENV.ProgramFiles, "Antigravity", "Antigravity.exe"),
+  ]);
+  // 절대 경로면 UNC 경로도 그대로 후보가 된다(옛 거르기는 Windows에서 이를 버렸다).
+  const unc = "\\\\server\\share\\Local";
+  assert.deepEqual(cliCandidates("agy", "win32", { LOCALAPPDATA: unc }, WIN_HOME), [
+    path.win32.join(unc, "agy", "bin", "agy.exe"),
+    path.win32.join(unc, "Antigravity", "agy.exe"),
   ]);
 });
 

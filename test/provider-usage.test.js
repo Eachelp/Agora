@@ -403,8 +403,10 @@ test("조회가 실패하면 공급자마다 화면에 보일 이유를 단다(�
     },
     {
       name: "Claude 로그인 정보가 없음",
-      overrides: { claudeAccountSwitcher: { snapshotCurrent() { throw new Error("no login"); }, listProfiles: () => [] } },
+      overrides: { claudeAccountSwitcher: { snapshotCurrent() { throw new Error("no login"); }, listProfiles: () => [{ id: "saved-claude" }] } },
       expected: { claude: "로그인 필요" },
+      // 로그인이 풀려도 저장해 둔 계정 목록은 그대로 보여 준다.
+      check: async (snapshots) => assert.deepEqual((await snapshots.loadProviderSnapshots(false)).claude.accounts, [{ id: "saved-claude" }]),
     },
     { name: "Claude 토큰 만료(401)", servers: { claudeStatus: 401 }, expected: { claude: "토큰 만료 (Claude를 한 번 쓰면 갱신)" } },
     { name: "Claude 서버 오류(500)", servers: { claudeStatus: 500 }, expected: { claude: "조회 불가" } },
@@ -414,18 +416,29 @@ test("조회가 실패하면 공급자마다 화면에 보일 이유를 단다(�
         antigravityAccountSwitcher: {
           read: async () => { throw new Error("no login"); },
           snapshotCurrent: async () => {},
-          listProfiles: () => [],
+          listProfiles: () => [{ id: "saved-agy" }],
         },
       },
       expected: { agy: "로그인 필요" },
+      check: async (snapshots) => assert.deepEqual((await snapshots.loadProviderSnapshots(false)).agy.accounts, [{ id: "saved-agy" }]),
     },
-    { name: "AGY 서버 오류(500)", servers: { agyStatus: 500 }, expected: { agy: "조회 불가" } },
+    {
+      name: "AGY 서버 오류(500)",
+      servers: { agyStatus: 500 },
+      expected: { agy: "조회 불가" },
+      // 한도를 못 읽어도 지금 계정은 이메일과 함께 한 번, 실패한 뒤 다시 한 번 저장한다.
+      check: (snapshots, calls) => assert.deepEqual(
+        calls.filter(([name]) => name === "agy.snapshotCurrent").map(([, hint]) => hint),
+        [{ email: "agy@example.com" }, undefined]
+      ),
+    },
   ];
   for (const entry of cases) {
     await t.test(entry.name, async (st) => {
       stubUsageServers(st, entry.servers);
-      const { deps } = snapshotDeps(entry.overrides);
-      const usage = await createProviderSnapshots(deps).getUsageData();
+      const { deps, calls } = snapshotDeps(entry.overrides);
+      const snapshots = createProviderSnapshots(deps);
+      const usage = await snapshots.getUsageData();
       // 실패한 공급자만 이유가 붙고, 나머지는 그대로 읽힌다.
       assert.deepEqual(
         Object.fromEntries(usage.map((item) => [item.id, item.error])),
@@ -435,20 +448,21 @@ test("조회가 실패하면 공급자마다 화면에 보일 이유를 단다(�
         if (item.error) assert.deepEqual(item.gauges, [], item.id);
         else assert.ok(item.gauges.length > 0, item.id);
       }
+      if (entry.check) await entry.check(snapshots, calls);
     });
   }
 });
 
-test("새로 고침은 세 공급자의 60초 캐시를 모두 건너뛰고, 아니면 받아 둔 값을 쓴다", async (t) => {
+test("새로 고침은 Claude·AGY의 60초 캐시(계정 조회 포함)를 건너뛰고 Codex에는 새로 고침 여부를 넘긴다", async (t) => {
   const requests = stubUsageServers(t);
   const { deps, calls } = snapshotDeps();
   const snapshots = createProviderSnapshots(deps);
   const count = (suffix) => requests.filter((url) => url.endsWith(suffix)).length;
   await snapshots.getUsageData();
   await snapshots.getUsageData();
-  assert.deepEqual([count("/oauth/usage"), count(":retrieveUserQuotaSummary")], [1, 1]);
+  assert.deepEqual([count("/oauth/usage"), count(":retrieveUserQuotaSummary"), count("/oauth2/v2/userinfo")], [1, 1, 1]);
   await snapshots.getUsageData({ forceUsage: true });
-  assert.deepEqual([count("/oauth/usage"), count(":retrieveUserQuotaSummary")], [2, 2]);
+  assert.deepEqual([count("/oauth/usage"), count(":retrieveUserQuotaSummary"), count("/oauth2/v2/userinfo")], [2, 2, 2]);
   // Codex는 계정 전환기가 캐시를 맡으므로 새로 고침 여부를 그대로 넘긴다.
   assert.deepEqual(
     calls.filter(([name]) => name === "codex.fetchCurrentUsage").map(([, options]) => options),
@@ -456,11 +470,13 @@ test("새로 고침은 세 공급자의 60초 캐시를 모두 건너뛰고, 아
   );
 });
 
-test("조회한 계정의 이메일과 플랜을 계정 전환기에 남긴다", async (t) => {
+test("조회한 계정의 이메일과 플랜을 조회 전후로 계정 전환기에 남긴다", async (t) => {
   stubUsageServers(t);
   const { deps, calls } = snapshotDeps();
   await createProviderSnapshots(deps).loadProviderSnapshots(false);
   const hints = (name) => calls.filter(([entry]) => entry === name).map(([, hint]) => hint);
-  assert.deepEqual(hints("claude.snapshotCurrent").at(-1), { email: "me@example.com", plan: "max" });
-  assert.deepEqual(hints("agy.snapshotCurrent").at(-1), { email: "agy@example.com", plan: "pro-tier" });
+  // Claude는 조회하는 동안 CLI가 토큰을 갱신했을 수 있어 조회 뒤에 한 번 더 저장한다.
+  assert.deepEqual(hints("claude.snapshotCurrent"), [{ email: "me@example.com", plan: "max" }, { email: "me@example.com", plan: "max" }]);
+  // AGY는 계정 이메일을 먼저 저장하고, 한도 조회로 플랜을 알면 함께 저장한다.
+  assert.deepEqual(hints("agy.snapshotCurrent"), [{ email: "agy@example.com" }, { email: "agy@example.com", plan: "pro-tier" }]);
 });
