@@ -1,7 +1,8 @@
 "use strict";
 
-// 5-2(docs/design/AGORA_PLAN_2026-11-22_STRUCTURE.md): 채팅 창과 설정 창은 샌드박스에서 돌고 CSP로 앱 폴더의 스크립트만 싣는다.
-// 샌드박스 preload는 electron 모듈 몇 개만 require할 수 있어, 다른 모듈을 더하면 시험은 통과해도 창이 뜨지 않는다.
+// 5-2(docs/design/AGORA_PLAN_2026-11-22_STRUCTURE.md): 채팅 창과 설정 창은 샌드박스에서 돌고 CSP로 인라인 스크립트·eval과
+// 외부 주소를 막는다('self'는 file: 문서라 앱 폴더가 아니라 로컬 파일 전체와 맞는다).
+// 샌드박스 preload는 electron 모듈과 Node 기본 모듈 몇 개만 require할 수 있어, 다른 모듈을 더하면 시험은 통과해도 창이 뜨지 않는다.
 // CSP는 인라인 스크립트와 이벤트 속성을 조용히 막으므로 HTML에 그런 코드가 들어오지 않게 함께 본다.
 const test = require("node:test");
 const assert = require("node:assert/strict");
@@ -9,6 +10,8 @@ const { readSource, parseScript } = require("./source-helpers.cjs");
 const { createChatWindow } = require("../src/chat/chat-window");
 
 const SAFE_PREFERENCES = { contextIsolation: true, nodeIntegration: false, sandbox: true };
+// 샌드박스 preload의 require가 받는 모듈(Electron 문서의 Process Sandboxing).
+const SANDBOX_PRELOAD_MODULES = ["electron", "events", "timers", "url"];
 
 test("채팅 창은 샌드박스·격리된 preload로 뜬다", () => {
   let options = null;
@@ -34,7 +37,7 @@ test("설정 창은 샌드박스·격리된 preload로 뜬다", () => {
   for (const [key, value] of Object.entries(SAFE_PREFERENCES)) assert.match(block, new RegExp(`\\b${key}: ${value}\\b`), key);
 });
 
-test("preload는 샌드박스에서 쓸 수 있는 electron 모듈만 require한다", () => {
+test("preload는 샌드박스에서 쓸 수 있는 모듈만 require한다", () => {
   for (const file of ["src/chat-preload.js", "src/settings-preload.js"]) {
     const ast = parseScript(readSource(file));
     const required = [];
@@ -49,7 +52,8 @@ test("preload는 샌드박스에서 쓸 수 있는 electron 모듈만 require한
       }
     };
     visit(ast);
-    assert.deepEqual([...new Set(required)], ["electron"], file);
+    assert.ok(required.includes("electron"), file + ": electron을 require하지 않습니다");
+    assert.deepEqual(required.filter((name) => !SANDBOX_PRELOAD_MODULES.includes(name)), [], file);
   }
 });
 
@@ -62,7 +66,7 @@ function cspOf(html) {
   }));
 }
 
-test("두 창의 CSP는 앱 폴더의 스크립트만 싣고 인라인 스크립트와 eval을 막는다", () => {
+test("두 창의 CSP는 인라인 스크립트·eval과 외부 주소를 막는다", () => {
   for (const file of ["src/chat.html", "src/settings.html"]) {
     const html = readSource(file);
     const csp = cspOf(html);

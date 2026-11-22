@@ -1182,9 +1182,8 @@ ${error.message}`;
   });
 
   return {
-    // 계정 전환기/자격 증명 저장소 인스턴스. main.js의 설정 데이터 조립부
-    // (codexAccountRows/loadCodexUsage/loadAntigravityProvider/loadClaudeProvider)가
-    // 직접 조회합니다.
+    // 계정 전환기/자격 증명 저장소 인스턴스. 설정 창과 채팅 사이드바의 계정·사용량 묶음
+    // (provider-usage.js의 createProviderSnapshots)과 main.js의 codexAccountRows가 직접 조회합니다.
     codexAccountSwitcher,
     claudeAccountSwitcher,
     antigravityAccountSwitcher,

@@ -8,6 +8,8 @@ const path = require("node:path");
 
 const { persistInvocationMetrics } = require("../src/chat/chat-ipc");
 const { MAX_RUN_METRIC_FILES } = require("../src/chat/chat-run-metrics-store");
+const { ChatStore } = require("../src/chat/chat-store");
+const { createRunAgent } = require("../src/chat/ipc/run-agent");
 
 function tempStore() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "agora-ipc-metrics-"));
@@ -191,4 +193,54 @@ test("metrics 저장 실패는 실행 결과를 던지지 않고 false로만 보
     result: { runMetrics: { ok: true } },
   });
   assert.equal(persisted, false);
+});
+
+// 실제 연결: 방이 실행 요청에 실은 orchestration이 run-agent를 지나 실제 ChatStore의 runs.jsonl(방 폴더)까지 간다.
+// 위의 시험들은 가짜 저장소를 쓰므로, 저장소 경로나 run-agent의 전달이 끊겨도 통과할 수 있다.
+test("run-agent는 방이 실은 오케스트레이션 값을 실제 저장소의 runs.jsonl까지 넘긴다", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "agora-run-summary-"));
+  try {
+    const store = new ChatStore({ root }).init();
+    const session = store.createSession({ title: "실행 요약" });
+    const record = {
+      id: "claude",
+      name: "Claude",
+      status: "cli",
+      commandPath: "claude",
+      needsShell: false,
+      modelOptions: [],
+      permissions: { chat: { supported: true, enforcement: "tool-policy" } },
+    };
+    const runMetrics = { startedAt: 1000, finishedAt: 4000, ok: true, stopReason: "COMPLETED" };
+    const ctx = {
+      store,
+      ensureCapabilityService: () => ({ getRecord: () => record }),
+      canonicalWorkspaceForMeta: () => null,
+      resolveHardOutputLimit: () => null,
+      options: {},
+      harnessAdapter: { runTurn: () => ({ promise: Promise.resolve({ ok: true, text: "완료", runMetrics }), cancel() {} }) },
+    };
+    const runAgent = createRunAgent(ctx).makeRunAgent(session.id);
+    const run = runAgent({
+      agent: { id: "claude", model: "opus", effort: "high" },
+      prompt: "작업",
+      runId: "r-1",
+      attachments: [],
+      emitEvent() {},
+      permissionMode: "chat",
+      orchestration: { id: "o-9", role: "worker", round: 1, stage: 2, stageTotal: 2 },
+    });
+    const result = await run.promise;
+    assert.equal(result.metricsPersisted, true, result.error || "");
+    const file = path.join(store.sessionDir(session.id), "runs.jsonl");
+    assert.equal(store.runSummaryPath(session.id), file);
+    const lines = fs.readFileSync(file, "utf8").trim().split("\n").map((line) => JSON.parse(line));
+    assert.equal(lines.length, 1);
+    assert.equal(lines[0].runId, "r-1");
+    assert.deepEqual(lines[0].orchestration, { id: "o-9", role: "worker", round: 1, stage: { index: 2, total: 2 } });
+    const metrics = JSON.parse(fs.readFileSync(path.join(store.runLogsDir(session.id), "r-1.metrics.json"), "utf8"));
+    assert.equal(metrics.stage, "worker r1 2/2");
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });
