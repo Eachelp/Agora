@@ -3,6 +3,7 @@
 // 이 모듈은 탐지 결과(capability record)와 세션별 설정을 방 참가자로 합칩니다.
 
 const { resolveEffortVariant } = require("../providers/provider-capabilities");
+const effortRules = require("../shared/effort-rules");
 
 const GROUP_ALIASES = Object.freeze(["all", "everyone", "모두", "전원", "얘들아"]);
 
@@ -52,7 +53,7 @@ function resolvedEffort(record, model, configured) {
   const efforts = (Array.isArray(option?.efforts) ? option.efforts : record.efforts || [])
     .filter((effort) => effort !== "default");
   if (configured && configured !== "default" && efforts.includes(configured)) return configured;
-  const suffix = String(model).match(/-(low|medium|high|xhigh)$/i)?.[1]?.toLowerCase();
+  const suffix = effortRules.variantSuffix(model);
   if (suffix && efforts.includes(suffix)) return suffix;
   if (efforts.includes("medium")) return "medium";
   return efforts[0] || "default";

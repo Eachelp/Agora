@@ -23,7 +23,7 @@ function renderAgentMessageContent(bubble, message) {
 }
 
 function effortLabel(value) {
-  return EFFORT_LABELS[value] || value;
+  return effortRules.LABELS[value] || value;
 }
 
 function agentById(id) {
@@ -73,9 +73,9 @@ function foldSavedModel(options, savedModel, savedEffort = "default") {
 // 노력 변형 id(gemini-3.8-flash-high)를 사람이 읽기 좋은 라벨로. 접힐 짝(베이스)이
 // 지금 목록에 없어 "저장된 값"으로 남을 때 원시 id 대신 이 라벨을 쓴다.
 function effortVariantLabel(id) {
-  const match = /^(.+)-(low|medium|high|xhigh)$/.exec(String(id || ""));
+  const match = effortRules.VARIANT_ID.exec(String(id || ""));
   if (!match) return null;
-  const ko = { low: "낮음", medium: "중간", high: "높음", xhigh: "매우 높음" }[match[2]];
+  const ko = effortRules.LABELS[match[2]];
   return `${match[1]} (${ko})`;
 }
 

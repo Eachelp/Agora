@@ -219,17 +219,6 @@ const AGENT_VISUALS = Object.freeze({
   agy: { icon: "./chat-assets/agent-agy.png", background: "#eef4ff" },
 });
 
-const EFFORT_LABELS = Object.freeze({
-  default: "모델 고정",
-  minimal: "최소",
-  low: "낮음",
-  medium: "중간",
-  high: "높음",
-  xhigh: "매우 높음",
-  max: "최대",
-  ultra: "극대",
-});
-
 // 지금 열지 않은 방에 온 시스템 안내. 버리면 사용자가 그 방에 가도 영영 알 수 없으므로
 // 두었다가 그 방이 열릴 때(applyFullState) 보여 주고 비운다.
 const pendingNotices = new Map();

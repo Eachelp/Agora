@@ -15,6 +15,7 @@ const RENDERER_FILES = [
   "src/awaiting-view.js",
   "src/question-card.js",
   "src/renderer/**/*.js",
+  "src/shared/**/*.js",
 ];
 
 const rules = {
@@ -28,13 +29,13 @@ const rules = {
 // 서로 함께 쓴다. ESLint는 파일을 하나씩 보므로 묶음 파일들의 최상위 이름을 모아 서로에게 전역으로 알려 준다.
 // 정말 없는 이름(오타)은 여전히 no-undef가 잡는다. 다른 파일이 쓰는 최상위 선언을 "안 쓰는 변수"로 잡지 않게
 // 묶음 파일은 no-unused-vars를 vars: "local"로 본다. 파서는 ESLint가 쓰는 espree를 ESLint 위치에서 찾는다.
-const CHAT_BUNDLE_FILES = ["src/chat.js", "src/renderer/chat/**/*.js"];
+const CHAT_BUNDLE_FILES = ["src/chat.js", "src/renderer/chat/**/*.js", "src/shared/**/*.js"];
 
 function chatBundleGlobals() {
   const espree = require(require.resolve("espree", { paths: [path.dirname(require.resolve("eslint/package.json"))] }));
-  const dir = path.join(__dirname, "src", "renderer", "chat");
   const files = [path.join(__dirname, "src", "chat.js")];
-  if (fs.existsSync(dir)) {
+  for (const dir of [path.join(__dirname, "src", "renderer", "chat"), path.join(__dirname, "src", "shared")]) {
+    if (!fs.existsSync(dir)) continue;
     for (const name of fs.readdirSync(dir, { recursive: true })) if (String(name).endsWith(".js")) files.push(path.join(dir, String(name)));
   }
   const names = {};
@@ -75,8 +76,8 @@ module.exports = [
     rules: { "no-unused-vars": ["error", { vars: "local", args: "none", caughtErrors: "none", ignoreRestSiblings: true }] },
   },
   {
-    // 화면 보조 파일은 시험에서 require할 수 있게 module이 있을 때만 module.exports에도 내보낸다.
-    files: ["src/chat-markdown.js", "src/usage-view.js", "src/awaiting-view.js", "src/question-card.js"],
+    // 화면 보조 파일과 메인과 함께 쓰는 파일은 module이 있을 때만 module.exports에도 내보낸다.
+    files: ["src/chat-markdown.js", "src/usage-view.js", "src/awaiting-view.js", "src/question-card.js", "src/shared/**/*.js"],
     languageOptions: { globals: { module: "readonly" } },
   },
   {

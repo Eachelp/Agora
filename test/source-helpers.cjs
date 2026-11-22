@@ -27,7 +27,8 @@ function jsFilesUnder(dir) {
     .map((name) => dir + "/" + name);
 }
 
-// 채팅 화면 묶음: chat.html이 싣는 스크립트 중 chat.js와 src/renderer/chat/ 아래 파일을 싣는 순서대로 돌려준다.
+// 채팅 화면 묶음: chat.html이 싣는 스크립트 중 chat.js, src/renderer/chat/ 아래 파일, 메인과 함께 쓰는
+// src/shared/ 아래 파일을 싣는 순서대로 돌려준다.
 // chat-markdown.js·usage-view.js처럼 설정 창과 함께 쓰는 보조 파일은 넣지 않는다(시험이 따로 읽는다).
 // 묶음은 전역을 함께 쓰는 일반 스크립트라고 보고 읽는다. 그래서 주석 처리한 줄은 빼고, 모듈 스크립트나
 // chat.html이 싣지 않는 src/renderer/chat/ 파일이 있으면 시험이 헛되이 통과하지 않게 던진다.
@@ -36,7 +37,7 @@ function chatRendererScripts() {
   const files = [];
   for (const match of html.matchAll(/<script\b([^>]*)>/g)) {
     const src = /\bsrc\s*=\s*(["'])(?:\.\/)?([^"']+)\1/.exec(match[1])?.[2];
-    if (src !== "chat.js" && !src?.startsWith("renderer/chat/")) continue;
+    if (src !== "chat.js" && !src?.startsWith("renderer/chat/") && !src?.startsWith("shared/")) continue;
     if (/\btype\s*=\s*["']?module\b/.test(match[1])) throw new Error(src + ": 화면 묶음은 일반 스크립트만 읽습니다(type=\"module\" 안 됨).");
     files.push("src/" + src);
   }

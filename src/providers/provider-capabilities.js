@@ -4,6 +4,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { execFile, spawn } = require("node:child_process");
 const { selectCommandPath, commandNeedsShell, findWindowsPathMatches } = require("../command-resolution");
+const effortRules = require("../shared/effort-rules");
 
 // 채팅과 계정 전환이 함께 쓰는 단일 프로바이더 탐지 모듈입니다.
 // - 후보 경로 → where/which 순서로 실행 파일을 찾고,
@@ -206,17 +207,18 @@ const AGY_MODEL_OPTIONS = Object.freeze([
 const AGY_COLLAPSE_RULES_VERSION = 8;
 // 위 표(AGY_MODEL_OPTIONS)의 내용 지문도 버전에 넣는다. 표에 모델이나 표시명을 더하고
 // 번호 올리는 것을 잊어도(예전에 Claude 5.5 표시명을 더하고 6에 그대로 둔 일) 옛 캐시가
-// 자동으로 무효화된다.
+// 자동으로 무효화된다. 노력 단계 목록(src/shared/effort-rules.js)도 함께 넣어, 단계를 더할 때 그 파일만
+// 고쳐도 옛 캐시가 무효화된다.
 const AGY_MODEL_OPTIONS_VERSION = `${AGY_COLLAPSE_RULES_VERSION}:${crypto
   .createHash("sha1")
   .update(JSON.stringify(AGY_MODEL_OPTIONS))
+  .update(JSON.stringify(effortRules.VARIANT_EFFORTS))
   .digest("hex")
   .slice(0, 10)}`;
 
-// agy가 모델 id 끝에 붙여 보고하는 노력 단계. CLI의 --effort는 max도 받지만 max 변형을
-// 보고하는 모델은 아직 없고, -max는 모델 이름의 일부일 수도 있어 넣지 않는다.
-const EFFORT_VARIANT_ID = /^(.+)-(low|medium|high|xhigh)$/;
-const EFFORT_ORDER = Object.freeze(["low", "medium", "high", "xhigh"]);
+// agy가 모델 id 끝에 붙여 보고하는 노력 단계와 그 id 모양. 규칙은 src/shared/effort-rules.js 한 곳에 있다.
+const EFFORT_VARIANT_ID = effortRules.VARIANT_ID;
+const EFFORT_ORDER = effortRules.VARIANT_EFFORTS;
 
 // 버전 숫자를 지운 계열 서명. gemini-3.8-flash → "gemini-#-flash".
 // 같은 계열의 다른 버전이 이미 노력 접미사로 접혔다면, 새 버전이 변형 하나만
@@ -227,9 +229,7 @@ function modelFamilyKey(baseId) {
 
 // "Gemini 3.7 Flash (높음)" → "Gemini 3.7 Flash".
 function baseModelLabel(label, baseId) {
-  const stripped = String(label || "")
-    .replace(/\s*[(（]\s*(?:매우\s*높음|높음|중간|낮음|xhigh|high|medium|low)\s*[)）]\s*$/i, "")
-    .trim();
+  const stripped = effortRules.stripLabelSuffix(label).trim();
   return stripped || baseId;
 }
 
@@ -571,7 +571,7 @@ const PROVIDER_DEFS = Object.freeze([
     guiOnlyHint:
       "Antigravity IDE는 설치되어 있지만 agy CLI가 없습니다. https://antigravity.google/docs/cli/install 참고",
     // agy 1.2.16 --help에서 검증된 플래그: -p/--print, --model, --effort
-    // low|medium|high|xhigh|max(모델마다 지원 단계가 달라 아래 modelOptions가 고른다),
+    // low·medium·high·xhigh·max(모델마다 지원 단계가 달라 아래 modelOptions가 고른다),
     // --mode accept-edits|plan, --sandbox, --disable-slash-commands, --add-dir.
     // 모델 목록은 발견 시 `agy models`로 갱신되며, 아래는 그 폴백입니다.
     models: Object.freeze(AGY_MODEL_OPTIONS.map((option) => option.id)),

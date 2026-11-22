@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
-const { chatRendererSource, chatIpcSource, rendererSection, ipcSection } = require("./source-helpers.cjs");
+const { chatRendererSource, chatIpcSource, rendererSection, ipcSection, rendererDeclarations } = require("./source-helpers.cjs");
 
 const ROOT = path.join(__dirname, "..");
 const read = (file) => fs.readFileSync(path.join(ROOT, file), "utf8");
@@ -827,6 +827,7 @@ test("목록에 없는 저장 노력 변형은 드롭다운에 접힌 라벨로 
   const vm = require("node:vm");
   const context = {};
   vm.createContext(context);
+  vm.runInContext(rendererDeclarations("effortRules"), context);
   for (const name of ["effortVariantLabel", "strayModelLabel"]) {
     vm.runInContext(rendererSection(`function ${name}(`, "\n}\n", { includeEnd: true }), context);
   }

@@ -61,9 +61,10 @@ test("F168: 표를 고치기 전(버전 6)에 저장된 AGY 캐시는 신선해�
   assert.equal(agy.modelOptions.find((option) => option.id === "claude-opus-5-5").label, "Claude Opus 5.5");
 });
 
-test("F168: AGY 캐시 버전에 모델 표 내용의 지문이 들어 있어 표만 고쳐도 무효화된다", () => {
+test("F168: AGY 캐시 버전에 모델 표와 노력 단계 목록의 지문이 들어 있어 둘 중 하나만 고쳐도 무효화된다", () => {
   const agy = PROVIDER_DEFS.find((def) => def.id === "agy");
-  const fingerprint = crypto.createHash("sha1").update(JSON.stringify(agy.modelOptions)).digest("hex").slice(0, 10);
+  const { VARIANT_EFFORTS } = require("../src/shared/effort-rules");
+  const fingerprint = crypto.createHash("sha1").update(JSON.stringify(agy.modelOptions)).update(JSON.stringify(VARIANT_EFFORTS)).digest("hex").slice(0, 10);
   assert.match(String(AGY_MODEL_OPTIONS_VERSION), new RegExp(`:${fingerprint}$`));
 });
 
