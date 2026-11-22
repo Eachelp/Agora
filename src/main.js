@@ -1,11 +1,7 @@
 const { app, BrowserWindow, Menu, Tray, nativeImage, ipcMain, shell, dialog } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
-const {
-  fetchAntigravityIdentity,
-  fetchClaudeUsage,
-  fetchAntigravityUsage,
-} = require("./provider-usage");
+const { createProviderSnapshots } = require("./provider-usage");
 const { createAccountSwitching } = require("./agora/account-switching");
 const { createAnchorMind } = require("./agora/anchormind-client");
 const {
@@ -13,7 +9,6 @@ const {
   normalizeFontSize,
   normalizeUiTheme,
 } = require("./appearance-settings");
-const { rateWindowLabel } = require("./codex-usage-label");
 const { createChatFeature } = require("./chat/chat-ipc");
 const { getInstalledFonts } = require("./installed-fonts");
 const { readSettingsFile, writeSettingsFile } = require("./settings-file");
@@ -184,6 +179,16 @@ const {
   startProviderLogin,
   getClaudeAuthStatus,
 } = accountSwitching;
+
+// 설정 창과 채팅 사이드바의 계정·사용량 묶음은 provider-usage.js가 만듭니다.
+const { loadProviderSnapshots, getUsageData } = createProviderSnapshots({
+  codexAccountSwitcher,
+  claudeAccountSwitcher,
+  antigravityAccountSwitcher,
+  claudeLiveStore,
+  getClaudeAuthStatus,
+  providerVersion: (providerId) => chatFeature.providerVersion(providerId),
+});
 
 // 윈도우 로그인 시 자동 실행 설정입니다.
 // - portable exe: 임시 폴더의 execPath가 아니라 원래 exe 경로를 등록해야 합니다.
@@ -552,148 +557,6 @@ function codexAccountRows() {
     plan: profile.planType,
     hasAuth: profile.hasAuth,
   }));
-}
-
-// Codex 버전에 따라 reset_at 또는 resets_at으로 들어오므로 화면 로직에서는 이 helper만 사용합니다.
-function getResetAtSec(rateWindow) {
-  const resetAt = Number(rateWindow?.resets_at ?? rateWindow?.reset_at);
-  return Number.isFinite(resetAt) ? resetAt : null;
-}
-
-// 현재 live ~/.codex/auth.json의 토큰으로 직접 조회한 rate_limits를 게이지 목록으로 바꿉니다.
-// 설정 창과 채팅 사이드바의 사용량 카드가 같은 형태를 사용합니다.
-function codexUsageGauges(usage) {
-  const { rateLimits } = usage;
-  const gauges = [];
-
-  for (const window of rateLimits.windows || [rateLimits.primary, rateLimits.secondary]) {
-    if (!window) continue;
-
-    // 기록 이후 초기화 시각이 이미 지났으면 실제 사용량은 0으로 리셋된 상태입니다.
-    // 오래된 used_percent를 그대로 보여주면 오해를 부르므로 초기화된 것으로 표시합니다.
-    const resetAtSec = getResetAtSec(window);
-    const resetPassed = Number.isFinite(resetAtSec) && resetAtSec * 1000 <= Date.now();
-
-    gauges.push({
-      label: rateWindowLabel(window),
-      usedPercent: resetPassed ? 0 : Number(window.used_percent) || 0,
-      // 다른 공급자처럼 원본 시각(ISO)만 넘깁니다. 표시 포맷은 usage-view.resetLabel
-      // 한 곳에서만 만듭니다(채팅 사이드바와 설정 창이 그 함수를 공유).
-      resetText: resetPassed
-        ? "이미 초기화됨"
-        : Number.isFinite(resetAtSec) ? new Date(resetAtSec * 1000).toISOString() : "",
-    });
-  }
-
-  return gauges;
-}
-
-async function loadCodexUsage(forceUsage) {
-  try {
-    const usage = await codexAccountSwitcher.fetchCurrentUsage({ force: forceUsage });
-    return { id: "codex", label: "Codex", gauges: codexUsageGauges(usage) };
-  } catch {
-    return { id: "codex", label: "Codex", error: "조회 불가", gauges: [] };
-  }
-}
-
-async function loadAntigravityProvider(forceUsage) {
-  let credential;
-  try {
-    credential = await antigravityAccountSwitcher.read();
-  } catch {
-    return {
-      accounts: antigravityAccountSwitcher.listProfiles(),
-      usage: { id: "agy", label: "AGY", error: "로그인 필요", gauges: [] },
-    };
-  }
-
-  let identity = {};
-  try {
-    identity = await fetchAntigravityIdentity({ credential, force: forceUsage });
-  } catch {
-    // 계정 조회가 막혀도 저장된 힌트와 한도 조회는 각각 계속 시도합니다.
-  }
-  try {
-    await antigravityAccountSwitcher.snapshotCurrent({ email: identity.email });
-  } catch {
-    // 로그인 정보 자체가 없으면 아래 한도 조회에서 로그인 오류로 처리합니다.
-  }
-
-  let usage;
-  try {
-    const data = await fetchAntigravityUsage({
-      credential,
-      force: forceUsage,
-      cliVersion: chatFeature.providerVersion("agy"),
-    });
-    await antigravityAccountSwitcher.snapshotCurrent({
-      email: data.email || identity.email,
-      plan: data.plan,
-    });
-    usage = { id: "agy", label: "AGY", gauges: data.gauges };
-  } catch {
-    try {
-      await antigravityAccountSwitcher.snapshotCurrent();
-    } catch {
-      // 로그인 정보 자체가 없으면 저장할 프로필도 없습니다.
-    }
-    usage = { id: "agy", label: "AGY", error: "조회 불가", gauges: [] };
-  }
-  return { accounts: antigravityAccountSwitcher.listProfiles(), usage };
-}
-
-async function loadClaudeProvider(forceUsage) {
-  let status = {};
-  try {
-    status = await getClaudeAuthStatus();
-  } catch {
-    // 사용량과 저장된 프로필은 별도로 확인합니다.
-  }
-  try {
-    claudeAccountSwitcher.snapshotCurrent({
-      email: status.email,
-      plan: status.subscriptionType,
-    });
-  } catch {
-    return {
-      accounts: claudeAccountSwitcher.listProfiles(),
-      usage: { id: "claude", label: "Claude", error: "로그인 필요", gauges: [] },
-    };
-  }
-
-  let usage;
-  try {
-    const data = await fetchClaudeUsage({ force: forceUsage, credentialStore: claudeLiveStore });
-    // 조회하는 동안 Claude CLI가 토큰을 갱신했을 수 있으므로 최신 값을 다시 저장합니다.
-    claudeAccountSwitcher.snapshotCurrent({
-      email: status.email,
-      plan: status.subscriptionType,
-    });
-    usage = { id: "claude", label: "Claude", gauges: data.gauges };
-  } catch (error) {
-    // 만료는 사용자가 할 일이 있는 상태라 이유를 그대로 보여 준다.
-    usage = { id: "claude", label: "Claude", error: error?.expired ? error.message : "조회 불가", gauges: [] };
-  }
-  return { accounts: claudeAccountSwitcher.listProfiles(), usage };
-}
-
-// 세 공급자의 계정·한도를 한 번에 읽습니다. 설정 창과 채팅 사이드바가 같은 경로를 씁니다.
-async function loadProviderSnapshots(forceUsage) {
-  const [codexUsage, agy, claude] = await Promise.all([
-    loadCodexUsage(forceUsage),
-    loadAntigravityProvider(forceUsage),
-    loadClaudeProvider(forceUsage),
-  ]);
-  return { codexUsage, agy, claude };
-}
-
-// 한도 게이지만 필요한 호출자(채팅 사이드바)를 위한 가벼운 형태입니다.
-// provider-usage.js의 60초 캐시가 그대로 작동하므로 force가 아니면 재조회하지 않습니다.
-// 순서는 provider-capabilities/레일과 같은 Claude → Codex → AGY로 고정합니다.
-async function getUsageData({ forceUsage = false } = {}) {
-  const { codexUsage, agy, claude } = await loadProviderSnapshots(forceUsage);
-  return [claude.usage, codexUsage, agy.usage];
 }
 
 async function getSettingsData({ forceUsage = false } = {}) {

@@ -558,8 +558,12 @@ test("사용량은 채팅 사이드바에서 바로 보이고 설정은 사용�
   assert.match(preload, /USAGE: "chat:usage"/);
   assert.match(preload, /usage: \(force = false\) => ipcRenderer\.invoke\(INVOKE\.USAGE, \{ force \}\)/);
   assert.match(main, /ipcMain\.handle\("chat:usage"/);
-  assert.match(main, /async function loadProviderSnapshots\(forceUsage\)/);
-  assert.match(main, /async function getUsageData\(\{ forceUsage = false \} = \{\}\)/);
+  assert.match(main, /data: await getUsageData\(\{ forceUsage: input\?\.force === true \}\)/);
+  // 계정·사용량 묶음은 provider-usage.js의 createProviderSnapshots가 만들고, main.js는 계정 전환기를 넘겨 받아 쓴다.
+  const providerUsage = read("src/provider-usage.js");
+  assert.match(providerUsage, /async function loadProviderSnapshots\(forceUsage\)/);
+  assert.match(providerUsage, /async function getUsageData\(\{ forceUsage = false \} = \{\}\)/);
+  assert.match(main, /const \{ loadProviderSnapshots, getUsageData \} = createProviderSnapshots\(\{/);
   assert.match(main, /ipcMain\.on\("chat:open-settings", \(_event, section\) => \{\s*\n\s*openSettingsWindow\(section\);/);
 
   assert.match(renderer, /function renderUsageStrip\(\)/);
