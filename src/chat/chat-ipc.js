@@ -1,5 +1,4 @@
 const fs = require("node:fs");
-const os = require("node:os");
 const path = require("node:path");
 const { ChatStore } = require("./chat-store");
 const {
@@ -20,7 +19,6 @@ const { parseRecorderOutput } = require("../agora/recorder-output");
 const {
   createCapabilityService,
   toPublicProviders,
-  resolveEffortVariant,
 } = require("../providers/provider-capabilities");
 const { toDiagnostics } = require("../providers/provider-diagnostics");
 const { roomAgentsFromCapabilities, concreteModelOptions, GROUP_ALIASES } = require("./chat-agents");
@@ -32,15 +30,10 @@ const {
 } = require("./chat-room");
 const { DISCUSSION_PRESETS, maxCycleBudget } = require("../agora/discussion-protocol");
 const {
-  buildAgentInvocation,
   PERMISSION_MODES,
-  minPermissionMode,
-  QUESTION_TOOL_TIMEOUT_SEC,
 } = require("./chat-argv");
-const { createLineParser } = require("./chat-events");
 const { useSynchronousTreeKill } = require("./chat-agent-runner");
 const { ProcessHarnessAdapter } = require("../harness/process-harness-adapter");
-const { persistRunMetrics } = require("./chat-run-metrics-store");
 const {
   readImagePreview,
 } = require("./chat-attachments");
@@ -50,13 +43,12 @@ const { createRoomQuestionTool, questionBrokerHooks } = require("./user-question
 const { createClaudeModelRecords, hydrateClaudeResolvedModels } = require("./ipc/claude-models");
 const { createAttachmentHelpers, publicAttachment, attachmentContextLines } = require("./ipc/attachments");
 const { createWorkflowContext } = require("./ipc/workflow-context");
+const { MAX_RUN_LOG_FILES, closingRunLogs, createRunLogWriter, persistInvocationMetrics, maxRunSeq } = require("./ipc/run-logs");
+const { createRunAgent } = require("./ipc/run-agent");
 
 // 채팅 기능 전체(저장소·세션·프로바이더 실행·IPC·창)를 묶는 조립 모듈.
 // main.js는 createChatFeature() 한 번과 openWindow()/shutdown()만 호출합니다.
 
-// 세션별로 남겨두는 실행 원본 로그 개수. 진단에는 최근 실행만 필요하므로
-// 무한히 쌓이지 않게 오래된 파일부터 지웁니다.
-const MAX_RUN_LOG_FILES = 20;
 const MAX_TASK_FILE_BYTES = 256 * 1024;
 // 앱을 켜 둔 동안 CLI 버전·로그인·모델 목록을 다시 확인하는 간격입니다.
 // (버전 확인은 가볍고, 모델 카탈로그는 캐시 TTL이 지났을 때만 다시 조회합니다.)
@@ -74,86 +66,6 @@ const QUESTION_EVENT_KINDS = Object.freeze({
   cancelled: "user_question_cancelled",
   interrupted: "user_question_interrupted",
 });
-
-// end() 이후 파일 핸들이 실제로 닫힐 때까지의 Promise. 세션 삭제가 기다린다(Windows는 열린 파일이 있으면
-// 폴더를 옮기거나 지울 수 없다).
-const closingRunLogs = new Set();
-
-// 실행 원본 stdout을 파일로 흘려보내는 writer.
-// 메모리에 전체를 들고 있지 않으므로 출력이 아무리 길어도 진단 정보를 남길 수 있습니다.
-// 파일을 만들 수 없는 환경에서는 조용히 비활성화되고 실행에는 영향을 주지 않습니다.
-function createRunLogWriter(store, sessionId, runId) {
-  if (!store || !sessionId || !runId) return { write: null, close: () => null };
-  let stream = null;
-  let filePath = null;
-  let failed = false;
-
-  const ensureStream = () => {
-    if (stream || failed) return stream;
-    try {
-      const dir = store.runLogsDir(sessionId);
-      fs.mkdirSync(dir, { recursive: true });
-      filePath = path.join(dir, `${String(runId).replace(/[^\w.-]/g, "_")}.log`);
-      stream = fs.createWriteStream(filePath, { flags: "a", encoding: "utf8" });
-      stream.on("error", () => {
-        failed = true;
-        stream = null;
-      });
-    } catch {
-      failed = true;
-      stream = null;
-      filePath = null;
-    }
-    return stream;
-  };
-
-  return {
-    write(chunk) {
-      if (!chunk) return;
-      const target = ensureStream();
-      if (!target) return;
-      try {
-        target.write(chunk);
-      } catch (error) {
-        failed = true;
-        console.error("[Agora] 실행 원본 로그 기록 실패:", error && (error.message || error));
-      }
-    },
-    close() {
-      const closedPath = filePath;
-      if (stream) {
-        try {
-          // 정리는 flush 이후에 합니다. 그렇지 않으면 방금 만든 로그의 mtime이
-          // 아직 갱신되지 않아 스스로 삭제 대상이 될 수 있습니다.
-          const closed = new Promise((resolve) => (stream.closed ? resolve() : stream.once("close", resolve)));
-          stream.end(() => pruneRunLogs(store, sessionId, closedPath));
-          closingRunLogs.add(closed);
-          closed.then(() => closingRunLogs.delete(closed));
-        } catch {
-          // 로그를 닫고 정리하다 실패해도 실행 결과에는 영향이 없다.
-        }
-      } else if (closedPath) {
-        pruneRunLogs(store, sessionId, closedPath);
-      }
-      return failed ? null : filePath;
-    },
-  };
-}
-
-function persistInvocationMetrics({ store, sessionId, runId, agent, result }) {
-  if (!result?.runMetrics) return false;
-  const saved = persistRunMetrics({
-    store,
-    sessionId,
-    runId,
-    provider: agent?.id || null,
-    model: agent?.model || null,
-    effort: agent?.effort || null,
-    stage: null,
-    metrics: result.runMetrics,
-  });
-  return Boolean(saved?.ok);
-}
 
 // 파일 기반 작업 카드(contentSource "file")의 본문을 읽기 전용으로 읽는다.
 // 허용: <워크스페이스>/.project-memory/tasks/<이름>.md 일반 파일, 256KB 이하,
@@ -181,69 +93,6 @@ function readTaskFileText(workspace, taskPath) {
   if (!stat.isFile()) fail("TASK 파일을 찾을 수 없습니다.");
   if (stat.size > MAX_TASK_FILE_BYTES) fail("TASK 파일이 너무 커서 열 수 없습니다.");
   return fs.readFileSync(real, "utf8");
-}
-
-// 이 세션이 지금까지 쓴 가장 큰 runId 번호. 디스크의 로그·지표·증거 파일 이름과
-// 대화 기록의 runId를 함께 본다(로그만 정리돼도 말풍선이 가리키는 번호는 남는다).
-// 앱을 다시 켜면 방이 새로 만들어지므로, 여기서 이어 매기지 않으면 번호가 겹쳐
-// 이전 실행의 원본 로그에 덧붙고 지표·증거 파일을 덮어쓴다.
-function maxRunSeq(store, sessionId, messages = []) {
-  // 파일 이름은 runId를 [^\w.-] → "_"로 바꾼 것이라 같은 규칙으로 맞춰 비교한다.
-  const safe = (value) => String(value || "").replace(/[^\w.-]/g, "_");
-  const prefix = safe(`r${sessionId}-`);
-  const seqOf = (name) => {
-    const text = safe(name);
-    if (!text.startsWith(prefix)) return 0;
-    const match = /^(\d+)(?:\.|$)/.exec(text.slice(prefix.length));
-    return match ? Number(match[1]) : 0;
-  };
-  let max = 0;
-  for (const message of messages) max = Math.max(max, seqOf(message?.runId));
-  try {
-    for (const name of fs.readdirSync(store.runLogsDir(sessionId))) max = Math.max(max, seqOf(name));
-  } catch {
-    // 로그 폴더가 아직 없으면 메시지에서 찾은 번호만 쓴다.
-  }
-  return max;
-}
-
-// 오래된 실행 로그를 정리합니다. 실패해도 실행에는 영향을 주지 않습니다.
-// keepPath로 지정한 파일(방금 기록한 로그)은 항상 보존합니다.
-function pruneRunLogs(store, sessionId, keepPath = null) {
-  try {
-    const dir = store.runLogsDir(sessionId);
-    // 옛 전문 모드가 남긴 *.evidence.json은 보존 대상이라 정리하지 않는다.
-    for (const suffix of [".log"]) {
-      const entries = fs
-        .readdirSync(dir)
-        .filter((name) => name.endsWith(suffix))
-        .map((name) => {
-          const full = path.join(dir, name);
-          let mtimeMs = 0;
-          try {
-            mtimeMs = fs.statSync(full).mtimeMs;
-          } catch {
-            // 사이에 지워진 파일은 가장 오래된 것으로 본다.
-          }
-          return { full, mtimeMs };
-        })
-        .filter((entry) => entry.full !== keepPath)
-        .sort((a, b) => b.mtimeMs - a.mtimeMs);
-      // keepPath가 이미 한 자리를 차지하므로 남길 개수에서 제외합니다.
-      const keepCount = keepPath && keepPath.endsWith(suffix)
-        ? Math.max(0, MAX_RUN_LOG_FILES - 1)
-        : MAX_RUN_LOG_FILES;
-      for (const entry of entries.slice(keepCount)) {
-        try {
-          fs.rmSync(entry.full, { force: true });
-        } catch {
-          // 못 지운 로그는 다음 정리 때 다시 지운다.
-        }
-      }
-    }
-  } catch {
-    // 로그 폴더가 없으면 정리할 것이 없다.
-  }
 }
 
 function publicMeta(meta) {
@@ -631,165 +480,6 @@ function createChatFeature(options) {
       sessionsByProject: sessionsByProjectPayload(),
       activeSessionId: getActiveSessionId(activeProjectId),
       readOnly: Boolean(store?.readOnly || storeError || projectStoreError || workflowStoreError || memoryStoreError),
-    };
-  }
-
-  function makeRunAgent(sessionId) {
-    return ({
-      agent,
-      prompt,
-      runId,
-      attachments,
-      emitEvent,
-      permissionMode: requestedPermission,
-      autoApprove = false,
-      grantDirs = [],
-      userQuestion = null,
-    }) => {
-      const record = ensureCapabilityService().getRecord(agent.id);
-      const meta = store?.readMeta(sessionId);
-      if (!record || !meta) {
-        return {
-          promise: Promise.resolve({ ok: false, error: "세션 정보를 읽지 못했습니다." }),
-          cancel: () => {},
-        };
-      }
-      const config = meta.agents?.[agent.id] || {};
-      const sessionPermission = meta.permissionMode || "chat";
-      // 권한은 방 권한과 요청 권한 중 낮은 쪽이다. 방은 결론 종합·쉽게 설명을
-      // 대화 전용(chat)으로 요청한다.
-      const permissionMode = minPermissionMode(
-        sessionPermission,
-        requestedPermission || sessionPermission,
-        sessionPermission
-      );
-      if (!permissionMode) {
-        return {
-          promise: Promise.resolve({ ok: false, error: "실행 권한을 안전하게 계산할 수 없습니다." }),
-          cancel: () => {},
-        };
-      }
-      // 실행 authority는 프로젝트 workspace가 canonical이다. 세션 workspace는
-      // 마이그레이션 호환 캐시일 뿐이며, 프로젝트 workspace를 덮어쓰지 않는다.
-      const canonicalWorkspace = canonicalWorkspaceForMeta(meta);
-      // workspace를 필요로 하는 권한(workspace-read/write)인데 프로젝트 workspace가
-      // 없으면 fail-closed로 차단한다. (migration conflict로 프로젝트 workspace가
-      // null인 경우가 대표적이며, 이때 세션별 workspace로 실행되면 같은 프로젝트의
-      // 다른 채팅이 서로 다른 repo에서 실행될 수 있기 때문.)
-      if ((permissionMode === "workspace-read" || permissionMode === "workspace-write") && !canonicalWorkspace) {
-        return {
-          promise: Promise.resolve({ ok: false, error: "프로젝트 workspace가 설정되어 있지 않아 실행할 수 없습니다. 프로젝트 워크스페이스 폴더를 먼저 선택해 주세요." }),
-          cancel: () => {},
-        };
-      }
-      const attachmentsDir = store.attachmentsDir(sessionId);
-      const enriched = (attachments || []).map((attachment) => ({
-        ...attachment,
-        path: path.join(attachmentsDir, attachment.fileName || ""),
-      }));
-
-      let outputFile = null;
-      if (agent.id === "codex") {
-        outputFile = path.join(
-          os.tmpdir(),
-          `agora-chat-${agent.id}-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}.txt`
-        );
-      }
-
-      // effective auto-approval을 한 번만 계산해 process invocation에 넘긴다.
-      const effectiveAutoApprove = permissionMode === "workspace-write" && Boolean(config.autoApprove || autoApprove);
-      // 접히기 전에 저장된 AGY 변형 id(gemini-3.8-flash-high)는 목록에서 사라져 있다. 세션 참가자는 방을 만들 때
-      // (모델, 노력) 쌍으로 옮겨 오지만, 프로젝트 역할(기록 담당 등)이 싣는 저장값은 그대로 들어온다. 이때 노력이
-      // 다른 모델 기준값이면 '--model 변형 --effort 다른 단계'가 함께 나가므로, 변형 id가 담은 노력을 따른다.
-      const variant = resolveEffortVariant(record.modelOptions, agent.model);
-      const invocation = buildAgentInvocation({
-        provider: record,
-        permissionMode,
-        workspace: canonicalWorkspace,
-        model: variant ? variant.model : agent.model,
-        effort: variant ? variant.effort : agent.effort,
-        attachments: enriched,
-        chatCwd: store.runtimeChatDir(),
-        attachmentsDir,
-        outputFile,
-        autoApprove: effectiveAutoApprove,
-        // 승인 카드에서 허락한 폴더. 쓰기 권한에서만 연다(argv가 다시 막는다).
-        extraDirs: permissionMode === "workspace-write" ? grantDirs : [],
-        userQuestion,
-      });
-      if (!invocation.ok) {
-        return {
-          promise: Promise.resolve({ ok: false, error: invocation.error, ...(invocation.stopReason ? { stopReason: invocation.stopReason } : {}) }),
-          cancel: () => {},
-        };
-      }
-
-      let fullPrompt = prompt;
-      const extraLines = attachmentContextLines({
-        attachments: enriched,
-        deliveries: invocation.deliveries,
-        attachmentsDir,
-      });
-      if (extraLines.length > 0) fullPrompt = `${prompt}\n${extraLines.join("\n")}`;
-      // 원본 출력은 필요할 때만 파일로 흘려보냅니다. 메모리에 전체를 들고 있지 않으므로
-      // 아주 긴 실행에서도 진단 정보를 잃지 않습니다.
-      const rawLog = createRunLogWriter(store, sessionId, runId);
-
-      const hardOutputLimitBytes = resolveHardOutputLimit();
-
-      const harnessInvocation = {
-        commandPath: record.commandPath,
-        needsShell: record.needsShell,
-        argv: invocation.argv,
-        prompt: fullPrompt,
-        promptTransport: invocation.promptTransport,
-        cwd: invocation.cwd,
-        outputFile,
-        parseLine: createLineParser(agent.id),
-        onEvent: emitEvent,
-        timeoutMs: options.timeoutMs,
-        // 출력이 길다는 이유로 실행을 죽이지 않습니다. hard limit은 사용자가
-        // 명시적으로 켜지 않으면 undefined(=상한 없음)로 남습니다.
-        ...(Number.isFinite(options.captureOutputBytes) && options.captureOutputBytes > 0
-          ? { captureOutputBytes: options.captureOutputBytes }
-          : {}),
-        ...(hardOutputLimitBytes ? { hardOutputLimitBytes } : {}),
-        onRawChunk: rawLog.write,
-        // Claude CLI는 MCP 도구 호출마다 시간 제한을 둔다. 사용자가 답을 고민하는 동안 도구 호출이 끊기지 않게
-        // 질문 중계소의 대기 상한(30분)보다 5분 길게 둔다. 같거나 짧으면 CLI가 먼저 포기해 중계소의
-        // "시간 초과" 결과가 모델에 닿지 않는다. 질문 도구를 붙이지 않은 실행에는 더하지 않는다.
-        ...(invocation.questionToolAttached && agent.id === "claude" ? { extraEnv: { MCP_TOOL_TIMEOUT: String(QUESTION_TOOL_TIMEOUT_SEC * 1000) } } : {}),
-      };
-      // 대화 턴은 매번 새 CLI 프로세스로 돈다(세션을 이어 붙이지 않는다).
-      const run = harnessAdapter.runTurn({ invocation: harnessInvocation });
-      return {
-        promise: run.promise.then((result) => {
-          const logPath = rawLog.close();
-          // renderer에는 파일 시스템 경로를 보내지 않습니다(기존 보안 경계 유지).
-          // 진단에는 파일 이름만 노출하고, 실제 경로는 main 프로세스에만 둡니다.
-          const diagnostics =
-            result.output || logPath
-              ? {
-                  ...(result.output || {}),
-                  ...(logPath ? { rawLogName: path.basename(logPath) } : {}),
-                }
-              : null;
-          const enrichedResult = diagnostics ? { ...result, output: diagnostics } : result;
-          const metricsPersisted = persistInvocationMetrics({
-            store,
-            sessionId,
-            runId,
-            agent,
-            result: enrichedResult,
-          });
-          return enrichedResult.ok
-            ? { ...enrichedResult, deliveries: invocation.deliveries, metricsPersisted }
-            : { ...enrichedResult, metricsPersisted };
-        }),
-        cancel: run.cancel,
-        // 질문 도구로 답을 기다리는 동안 실행 시간 제한·무음 경고를 멈추는 손잡이(러너가 줄 때만).
-        ...(typeof run.setWaitingUser === "function" ? { setWaitingUser: (value) => run.setWaitingUser(value) } : {}),
-      };
     };
   }
 
@@ -2396,18 +2086,23 @@ function createChatFeature(options) {
   // src/chat/ipc/로 나눈 모듈을 조립한다. 모듈은 함께 쓰는 상태와 함수를 ctx 하나로 받는다.
   // let 상태는 접근자로 넘겨 늘 지금 값을 읽게 하고, 모듈이 내놓은 함수도 ctx에 더해 모듈끼리 부를 수 있게 한다.
   const ctx = {
+    options,
+    resolveHardOutputLimit,
     get store() {
       return store;
     },
     rooms,
     pendingAttachments,
+    harnessAdapter,
     ensureStore,
     ensureWorkflowStore,
     ensureCapabilityService,
+    canonicalWorkspaceForMeta,
   };
   const { rememberClaudeResolvedModel, claudeObservations } = Object.assign(ctx, createClaudeModelRecords(ctx));
   const { pendingFor, findAttachmentRecord, isAttachmentCopyInUse, importPaths } = Object.assign(ctx, createAttachmentHelpers(ctx));
   const { buildWorkflowContext } = Object.assign(ctx, createWorkflowContext(ctx));
+  const { makeRunAgent } = Object.assign(ctx, createRunAgent(ctx));
 
   return {
     registerIpcHandlers,

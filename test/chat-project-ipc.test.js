@@ -335,7 +335,7 @@ test("Case B: project.workspace가 repo-B이고 session.workspace가 repo-A(stal
   assert.equal(state.projects.find((entry) => entry.id === projectId).workspace, repoB);
 });
 
-// chat-ipc.js의 makeRunAgent는 canonicalWorkspaceForMeta(meta)를 메타에서 계산해
+// makeRunAgent(src/chat/ipc/run-agent.js)는 canonicalWorkspaceForMeta(meta)를 메타에서 계산해
 // buildAgentInvocation({ workspace: canonicalWorkspace })로 전달한다. 이 경로는
 // runAgent seam과 별개로 provider invocation builder까지 canonical workspace가
 // 전달됨을 결정적으로 검증한다.
@@ -343,7 +343,7 @@ test("makeRunAgent passes canonical workspace to provider invocation builder", (
   const source = chatIpcSource();
   assert.match(
     source,
-    /const canonicalWorkspace = canonicalWorkspaceForMeta\(meta\)/,
+    /const canonicalWorkspace = (?:ctx\.)?canonicalWorkspaceForMeta\(meta\)/,
     "canonical workspace must be computed from the canonical meta authority"
   );
   assert.match(
