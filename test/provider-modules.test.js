@@ -60,6 +60,17 @@ test("GUI 설치 흔적은 AGY만 알고, 플랫폼마다 정해진 자리를 �
   }
 });
 
+test("Windows 환경 변수가 비었거나 상대 경로면 AGY 후보 경로를 만들지 않는다(앱 작업 폴더 기준으로 찾지 않게)", () => {
+  for (const env of [{}, { LOCALAPPDATA: "", ProgramFiles: "" }, { LOCALAPPDATA: "AppData\\Local", ProgramFiles: "Program Files" }]) {
+    assert.deepEqual(cliCandidates("agy", "win32", env, WIN_HOME), [], JSON.stringify(env));
+    assert.deepEqual(guiEvidencePaths("agy", "win32", env), [], JSON.stringify(env));
+  }
+  // 하나만 비면 남은 자리는 그대로 본다.
+  assert.deepEqual(guiEvidencePaths("agy", "win32", { ProgramFiles: WIN_ENV.ProgramFiles }), [
+    path.win32.join(WIN_ENV.ProgramFiles, "Antigravity", "Antigravity.exe"),
+  ]);
+});
+
 // 공급자 파일의 명령 인자 함수는 chat-argv.js의 검사(assertSafeArgv)를 거치지 않고도 부를 수 있다.
 // 함수 자체가 workspace-write에서 autoApprove일 때만 위험 우회 플래그를 붙이는지 본다.
 test("공급자 명령 인자는 workspace-write에서 autoApprove일 때만 위험 우회 플래그를 붙인다", () => {

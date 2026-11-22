@@ -263,13 +263,15 @@ const definition = Object.freeze({
 
 // --- CLI 후보 경로 ---
 
+// Windows 후보는 환경 변수(LOCALAPPDATA·ProgramFiles)에서 만든다. 변수가 비었거나 상대 경로면 결과도 상대 경로가 되어
+// 앱의 작업 폴더를 기준으로 찾게 되므로, 절대 경로가 아닌 후보는 뺀다.
 function cliCandidates(platform, env, home) {
   const pathApi = platform === "win32" ? path.win32 : path.posix;
   if (platform === "win32") {
     return [
       pathApi.join(env.LOCALAPPDATA || "", "agy", "bin", "agy.exe"),
       pathApi.join(env.LOCALAPPDATA || "", "Antigravity", "agy.exe"),
-    ].filter((candidate) => candidate && !candidate.startsWith(path.sep));
+    ].filter((candidate) => pathApi.isAbsolute(candidate));
   }
   return [
     pathApi.join(home, ".local", "bin", "agy"),
@@ -286,7 +288,7 @@ function guiEvidencePaths(platform, env) {
   return [
     pathApi.join(env.LOCALAPPDATA || "", "Programs", "antigravity", "Antigravity.exe"),
     pathApi.join(env.ProgramFiles || "", "Antigravity", "Antigravity.exe"),
-  ].filter((candidate) => candidate && !candidate.startsWith(path.sep));
+  ].filter((candidate) => pathApi.isAbsolute(candidate));
 }
 
 // --- 명령 인자 ---
