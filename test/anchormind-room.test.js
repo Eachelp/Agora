@@ -101,7 +101,7 @@ test("토론 참가자 차례는 주제 메시지의 recall을 다시 쓰고, �
   await idle();
   const discussionEnd = prompts.length;
   await room.summarizeDiscussion(discussionId, "claude");
-  // 기록관 차례: src/chat/ipc/rooms.js의 recordDiscussion이 여는 것과 같은 context다.
+  // 기록관 차례: src/chat/ipc/project-memory.js의 recordDiscussion이 여는 것과 같은 context다.
   await room.scheduleResponse(room.findAgent("codex"), {
     discussionSummary: { record: true, discussionId },
     discussionSummaryMessages: room.discussionRecordOf(discussionId).messages,
@@ -598,7 +598,7 @@ test("다시 연 방(받아 둔 recall이 없는 방)에서도 끝난 토론의 
     await settle();
   };
   await turn(() => room.summarizeDiscussion("d1", "claude"));
-  // 기록관 차례: src/chat/ipc/rooms.js의 recordDiscussion이 여는 것과 같은 context다.
+  // 기록관 차례: src/chat/ipc/project-memory.js의 recordDiscussion이 여는 것과 같은 context다.
   await turn(() => room.scheduleResponse(room.findAgent("codex"), {
     discussionSummary: { record: true, discussionId: "d1" },
     discussionSummaryMessages: room.discussionRecordOf("d1").messages,

@@ -14,6 +14,11 @@ const MAX_RUN_LOG_FILES = 20;
 // 폴더를 옮기거나 지울 수 없다).
 const closingRunLogs = new Set();
 
+// 지금 닫히는 중인 원본 로그가 모두 닫힐 때까지 기다린다(세션 삭제가 쓴다).
+function waitForClosingRunLogs() {
+  return Promise.all([...closingRunLogs]);
+}
+
 // 실행 원본 stdout을 파일로 흘려보내는 writer.
 // 메모리에 전체를 들고 있지 않으므로 출력이 아무리 길어도 진단 정보를 남길 수 있습니다.
 // 파일을 만들 수 없는 환경에서는 조용히 비활성화되고 실행에는 영향을 주지 않습니다.
@@ -175,7 +180,7 @@ function pruneRunLogs(store, sessionId, keepPath = null) {
 
 module.exports = {
   MAX_RUN_LOG_FILES,
-  closingRunLogs,
+  waitForClosingRunLogs,
   createRunLogWriter,
   persistInvocationMetrics,
   maxRunSeq,

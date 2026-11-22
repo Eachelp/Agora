@@ -1,9 +1,10 @@
 "use strict";
 
 // 프로젝트 기억: 열린 방의 기억·작업 기록 문맥 새로 고침, AnchorMind 기억 불러오기와 남기기,
-// 기록 담당 요약 저장.
+// 토론이 끝난 뒤의 기록 담당 차례, 기록 담당 요약 저장.
 // ctx는 createChatFeature(chat-ipc.js)가 넘기는 공용 상태와 함수다. let 상태는 접근자라 늘 지금 값을 읽는다.
 
+const { resolveRecordTarget } = require("../../agora/project-store");
 const { parseRecorderOutput } = require("../../agora/recorder-output");
 
 function createProjectMemory(ctx) {
@@ -76,6 +77,69 @@ function createProjectMemory(ctx) {
     items.forEach((item, index) => rememberInBackground(projectId, { ...item, idempotencyKey: `agora-r-${messageId}-${index}` }, sessionId));
   }
 
+  // 아직 끝나지 않은 토론 기록의 표식. 기록 턴이 앱 종료로 끊기면 표식이 남아, 그 대화를 다음에 열 때 한 번 더 만든다.
+  // 대화마다 하나만 둔다(토론이 연달아 끝나도 가장 최근 것만 다시 만든다).
+  function setPendingDiscussionRecord(sessionId, discussionId) {
+    try {
+      const next = discussionId || null;
+      if (ctx.store && !ctx.store.readOnly && (ctx.store.readMeta(sessionId)?.pendingDiscussionRecord || null) !== next) {
+        ctx.store.updateMeta(sessionId, { pendingDiscussionRecord: next });
+      }
+    } catch (error) {
+      console.warn("[agora] 토론 기록 표식 저장 실패:", error?.message || error);
+    }
+  }
+
+  async function recordDiscussion(sessionId, discussionId) {
+    const room = ctx.getRoom(sessionId);
+    const meta = ctx.store.readMeta(sessionId);
+    const project = ctx.projectForSession(meta);
+    if (!room || !project) return { ok: false, error: "토론 프로젝트를 찾을 수 없습니다." };
+    // 기록 담당을 정한 프로젝트에서만 기록한다(recordAgent, 없으면 옛 recorder→review 역할).
+    const recorder = resolveRecordTarget(project, room.enabledAgents());
+    // 기록할 필요가 없거나 할 수 없는 경우는 표식을 남기지 않는다(다시 시도해도 같다).
+    if (!recorder) {
+      setPendingDiscussionRecord(sessionId, null);
+      return { ok: false, error: "이 프로젝트는 토론 자동 기록을 쓰지 않거나, 담당 에이전트를 사용할 수 없습니다." };
+    }
+    // 방 전체가 아니라 끝난 그 토론의 구간만 기록 근거로 쓴다.
+    const range = room.discussionRecordOf(discussionId);
+    if (!range.ok) {
+      setPendingDiscussionRecord(sessionId, null);
+      return range;
+    }
+    setPendingDiscussionRecord(sessionId, discussionId);
+    // 토론 기록은 대화를 읽는 일반 턴으로 실행하고 출력 형식만 기록 계약을 씁니다.
+    const result = await room.scheduleResponse(recorder.agent, {
+      discussionSummary: { record: true, discussionId },
+      discussionSummaryMessages: range.messages,
+      agentConfig: recorder.agentConfig,
+    });
+    if (result?.ok && result.text) {
+      const entry = saveRecorderOutput(project.id, result.text, "토론 요약 초안", {
+        chatId: sessionId,
+        recorderAgentId: recorder.agent?.id || null,
+      });
+      if (entry) {
+        setPendingDiscussionRecord(sessionId, null);
+        // 기록관 요약은 AnchorMind에도 남긴다. 같은 토론을 다시 기록해도 한 번만 저장되게 토론마다 고정 키를 쓴다.
+        rememberInBackground(project.id, {
+          type: "episode", content: entry.content, idempotencyKey: `agora-e-${discussionId}`,
+        }, sessionId);
+        return { ok: true, entry };
+      }
+    }
+    // 앱이 끝나는 중이면 표식을 남겨 다음에 다시 만든다. 그 밖의 실패(중지·실행 오류)는 다시 시도하지 않고 알린다.
+    if (ctx.shuttingDown) return { ok: false, error: "앱 종료로 토론 기록이 끊겼습니다." };
+    setPendingDiscussionRecord(sessionId, null);
+    try {
+      room.appendSystem("토론 자동 기록을 만들지 못했습니다. 필요하면 토론의 '결론 종합하기'로 요약을 받아 메모리에 직접 남겨 주세요.");
+    } catch {
+      // 안내를 남기지 못해도 기록 실패 처리는 그대로 끝낸다.
+    }
+    return { ok: false, error: "기록관이 요약을 만들지 못했습니다." };
+  }
+
   function saveRecorderOutput(projectId, content, title, options = {}) {
     // 읽기 전용 저장소에서는 기록관 자동 저장도 Memory Bank·작업 기록에 쓰지 않습니다.
     if (ctx.store && ctx.store.readOnly) return null;
@@ -138,6 +202,7 @@ function createProjectMemory(ctx) {
     rememberInBackground,
     rememberDecision,
     rememberChosen,
+    recordDiscussion,
     saveRecorderOutput,
   };
 }

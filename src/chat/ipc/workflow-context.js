@@ -1,7 +1,9 @@
 "use strict";
 
-// 프로젝트의 확정된 결정과 진행 중인 작업을 프롬프트에 넣을 글로 만든다.
+// 프로젝트의 작업 기록(결정·작업): 화면에 보낼 프로젝트별 묶음, 확정된 결정과 진행 중인 작업을 프롬프트에 넣을 글.
 // ctx는 createChatFeature(chat-ipc.js)가 넘기는 공용 상태와 함수다. let 상태는 접근자라 늘 지금 값을 읽는다.
+
+const { ROLE_DEFS, TASK_STATUSES } = require("../../agora/workflow-store");
 
 const TASK_STATUS_LABELS = Object.freeze({
   todo: "할 일",
@@ -11,6 +13,20 @@ const TASK_STATUS_LABELS = Object.freeze({
 });
 
 function createWorkflowContext(ctx) {
+  function workflowForProject(projectId = ctx.getActiveProjectId()) {
+    const workflow = ctx.ensureWorkflowStore();
+    if (!workflow || !projectId) {
+      return {
+        decisions: [],
+        tasks: [],
+        roles: ROLE_DEFS,
+        statuses: TASK_STATUSES,
+        readOnly: Boolean(ctx.workflowStoreError),
+      };
+    }
+    return workflow.forProject(projectId);
+  }
+
   function buildWorkflowContext(projectId) {
     const workflow = ctx.ensureWorkflowStore();
     if (!workflow || !projectId) return "";
@@ -38,7 +54,7 @@ function createWorkflowContext(ctx) {
     return lines.join("\n");
   }
 
-  return { buildWorkflowContext };
+  return { workflowForProject, buildWorkflowContext };
 }
 
 module.exports = { createWorkflowContext };

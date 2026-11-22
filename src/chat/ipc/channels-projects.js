@@ -4,7 +4,7 @@
 // ctx는 createChatFeature(chat-ipc.js)가 넘기는 공용 상태와 함수다. let 상태는 접근자라 늘 지금 값을 읽는다.
 
 const { UNCATEGORIZED_PROJECT_ID, defaultPermissionMode } = require("../../agora/project-store");
-const { closingRunLogs } = require("./run-logs");
+const { waitForClosingRunLogs } = require("./run-logs");
 const { publicMeta } = require("./rooms");
 
 function registerProjectChannels(ctx) {
@@ -240,7 +240,7 @@ function registerProjectChannels(ctx) {
           throw new Error("답변 중인 작업이 아직 끝나지 않아 삭제하지 못했습니다. 잠시 뒤 다시 시도해 주세요.");
         }
         // 실행이 끝나도 원본 로그 핸들은 잠시 더 열려 있다. 닫힐 때까지 기다린다.
-        await Promise.all([...closingRunLogs]);
+        await waitForClosingRunLogs();
       }
       // 실패하면 던진다: 세션은 그대로 남고 화면에 오류가 보인다(좀비 세션 방지).
       ctx.store.deleteSession(sessionId);

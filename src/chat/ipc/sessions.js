@@ -1,15 +1,13 @@
 "use strict";
 
 // 프로젝트와 대화 목록: 지금 보고 있는 프로젝트와 대화, 프로젝트 작업 폴더를 대화에 반영하기,
-// 사이드바에 보낼 목록, 작업 폴더 고르기.
+// 사이드바에 보낼 목록.
 // ctx는 createChatFeature(chat-ipc.js)가 넘기는 공용 상태와 함수다. let 상태는 접근자라 늘 지금 값을 읽는다.
 
-const fs = require("node:fs");
 const {
   UNCATEGORIZED_PROJECT_ID,
   sessionDefaultsFromProject,
 } = require("../../agora/project-store");
-const { ROLE_DEFS, TASK_STATUSES } = require("../../agora/workflow-store");
 
 function createSessionList(ctx) {
   function projectIdForMeta(meta) {
@@ -64,20 +62,6 @@ function createSessionList(ctx) {
     }
   }
 
-  function workflowForProject(projectId = getActiveProjectId()) {
-    const workflow = ctx.ensureWorkflowStore();
-    if (!workflow || !projectId) {
-      return {
-        decisions: [],
-        tasks: [],
-        roles: ROLE_DEFS,
-        statuses: TASK_STATUSES,
-        readOnly: Boolean(ctx.workflowStoreError),
-      };
-    }
-    return workflow.forProject(projectId);
-  }
-
   function getActiveSessionId(projectId = getActiveProjectId()) {
     if (!ctx.ensureStore() || !projectId) return null;
     if (ctx.store.readOnly && browsingReadOnly?.projectId === projectId && ctx.store.hasSession(browsingReadOnly.sessionId)) {
@@ -118,21 +102,6 @@ function createSessionList(ctx) {
     return ctx.store.createSession(sessionDefaultsFromProject(project));
   }
 
-  async function chooseWorkspace(title, parent = ctx.chatWindow) {
-    const result = await ctx.dialog.showOpenDialog(parent || undefined, {
-      properties: ["openDirectory"],
-      title,
-    });
-    if (result.canceled || !result.filePaths?.[0]) return null;
-    try {
-      const workspace = fs.realpathSync(result.filePaths[0]);
-      if (!fs.statSync(workspace).isDirectory()) throw new Error("not a directory");
-      return workspace;
-    } catch {
-      throw new Error("선택한 폴더를 확인할 수 없습니다.");
-    }
-  }
-
   // 프로젝트 트리 사이드바용: 모든 세션을 프로젝트별로 묶어 내려줍니다.
   // 사용자의 답을 기다리는 질문 카드가 있는 방에는 표시를 단다(다른 방을 보고 있어도 사이드바에서 알 수 있게).
   // 이미 방이 들고 있는 상태에서 계산하므로 따로 조회하거나 주기적으로 확인하지 않는다.
@@ -156,7 +125,7 @@ function createSessionList(ctx) {
     const list = listSessionsForProject(activeProjectId);
     return {
       projects: ctx.ensureProjectStore()?.listProjects() || [],
-      workflow: workflowForProject(activeProjectId),
+      workflow: ctx.workflowForProject(activeProjectId),
       activeProjectId,
       sessions: list.map(withQuestionWaiting),
       sessionsByProject: sessionsByProjectPayload(),
@@ -170,11 +139,9 @@ function createSessionList(ctx) {
     getActiveProjectId,
     setActiveProjectId,
     syncProjectWorkspaceToSessions,
-    workflowForProject,
     getActiveSessionId,
     setActiveSessionId,
     createSessionForProject,
-    chooseWorkspace,
     sessionsPayload,
   };
 }

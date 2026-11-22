@@ -48,6 +48,7 @@ const { registerConversationChannels } = require("./ipc/channels-conversation");
 const { registerRoomSettingsChannels } = require("./ipc/channels-room-settings");
 const { createProviderUpdates } = require("./ipc/providers");
 const { createSessionList } = require("./ipc/sessions");
+const { createWorkspacePicker } = require("./ipc/workspace-picker");
 
 // 채팅 기능 전체(저장소·세션·프로바이더 실행·IPC·창)를 묶는 조립 모듈.
 // main.js는 createChatFeature() 한 번과 openWindow()/shutdown()만 호출합니다.
@@ -494,9 +495,9 @@ function createChatFeature(options) {
     projectIdForMeta,
     getActiveProjectId,
     getActiveSessionId,
-    chooseWorkspace,
     sessionsPayload,
   } = Object.assign(ctx, createSessionList(ctx));
+  const { chooseWorkspace } = Object.assign(ctx, createWorkspacePicker(ctx));
 
   return {
     registerIpcHandlers,
