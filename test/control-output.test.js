@@ -18,18 +18,20 @@ test("parseControlOutput: HANDOFF/PURPOSE/REASON 블록을 파싱한다", () => 
   const parsed = parseControlOutput(text);
   assert.deepEqual(parsed, {
     action: "HANDOFF",
-    targetRole: "reviewer",
     purpose: "plan_review",
     reason: "인증 경계와 rollback 조건 검증 필요",
     ambiguous: false,
   });
 });
 
-test("parseControlOutput: 한국어 별칭과 @ 없는 표기도 인식한다", () => {
-  assert.equal(parseControlOutput("HANDOFF: 검토자").targetRole, "reviewer");
-  assert.equal(parseControlOutput("HANDOFF: @기획자").targetRole, "planner");
-  assert.equal(parseControlOutput("HANDOFF: @구현자").targetRole, "builder");
-  assert.equal(parseControlOutput("HANDOFF: @기록자").targetRole, "recorder");
+test("parseControlOutput: 한국어 별칭과 @ 없는 표기도 인식하고, 같은 대상의 다른 별칭은 한 대상으로 본다", () => {
+  for (const line of ["HANDOFF: 검토자", "HANDOFF: @기획자", "HANDOFF: @구현자", "HANDOFF: @기록자"]) {
+    assert.equal(parseControlOutput(line).action, "HANDOFF", line);
+  }
+  for (const pair of [["@planner", "기획자"], ["@builder", "구현자"], ["@implementation", "@구현자"], ["@recorder", "기록자"], ["검수자", "@reviewer"]]) {
+    const parsed = parseControlOutput(pair.map((target) => `HANDOFF: ${target}`).join("\n"));
+    assert.equal(parsed.ambiguous, false, pair.join(" + "));
+  }
 });
 
 test("parseControlOutput: COMPLETE와 ASK_USER 행동을 파싱한다", () => {
@@ -136,19 +138,16 @@ test("parseControlOutput: 서로 다른 행동이 섞이면 ambiguous", () => {
 test("parseControlOutput: 서로 다른 HANDOFF 대상이 여럿이면 ambiguous", () => {
   const parsed = parseControlOutput(["HANDOFF: @reviewer", "HANDOFF: @planner"].join("\n"));
   assert.equal(parsed.ambiguous, true);
-  assert.equal(parsed.targetRole, null);
 });
 
 test("parseControlOutput: 같은 대상 반복은 ambiguous가 아니다", () => {
   const parsed = parseControlOutput(["HANDOFF: @reviewer", "HANDOFF: @검토자"].join("\n"));
   assert.equal(parsed.ambiguous, false);
-  assert.equal(parsed.targetRole, "reviewer");
 });
 
-test("parseControlOutput: 미지 대상은 targetRole null로 반환한다", () => {
+test("parseControlOutput: 모르는 대상도 HANDOFF로 인식한다", () => {
   const parsed = parseControlOutput("HANDOFF: @nobody");
   assert.equal(parsed.action, "HANDOFF");
-  assert.equal(parsed.targetRole, null);
   assert.equal(parsed.ambiguous, false);
 });
 

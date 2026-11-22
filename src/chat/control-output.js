@@ -7,15 +7,14 @@
 // 인식해야 "이 줄은 ASK_USER가 아니니 산문으로 남긴다"를 판단할 수 있다.
 // (원래 interaction-contract.js에 있던 것을 대화가 쓰는 부분만 옮겼다.)
 
-// HANDOFF 줄에서 지목할 수 있는 표면 별칭. 전부 완전 단어형만 둔다 — 한글
-// 별칭이 더 긴 단어에 삼켜지는 위험(기획 ↔ 기획자)을 피한다.
+// HANDOFF 줄에서 지목할 수 있는 표면 별칭. 같은 대상을 다른 별칭으로 적은 줄은 한 대상으로 본다(대상이 갈리면
+// ambiguous). 전부 완전 단어형만 둔다 — 한글 별칭이 더 긴 단어에 삼켜지는 위험(기획 ↔ 기획자)을 피한다.
 const HANDOFF_TARGET_ALIASES = Object.freeze({
   planner: Object.freeze(["planner", "기획자"]),
   builder: Object.freeze(["builder", "implementation", "구현자"]),
   reviewer: Object.freeze(["reviewer", "검토자", "검수자"]),
   recorder: Object.freeze(["recorder", "기록자"]),
 });
-const HANDOFF_TARGETS = Object.freeze(Object.keys(HANDOFF_TARGET_ALIASES));
 
 const HANDOFF_LINE_PATTERN = /^[ \t]*HANDOFF:[ \t]*@?([\p{L}\p{N}_-]+)[ \t]*$/gimu;
 // 단독 "COMPLETE" 또는 "COMPLETE: 요약"만 인식한다. 콜론 없는 뒤따름
@@ -296,13 +295,10 @@ function parseControlOutput(text) {
   }
 
   const distinct = [...new Set(handoffTargets)];
-  const last = handoffTargets[handoffTargets.length - 1];
-  const known = HANDOFF_TARGETS.includes(last) ? last : null;
   const purposeMatch = source.match(PURPOSE_LINE_PATTERN);
   const reasonMatch = source.match(REASON_LINE_PATTERN);
   return {
     action: "HANDOFF",
-    targetRole: distinct.length === 1 ? known : null,
     purpose: purposeMatch ? purposeMatch[1].trim() : null,
     reason: reasonMatch ? reasonMatch[1].trim() : null,
     ambiguous: distinct.length > 1,
