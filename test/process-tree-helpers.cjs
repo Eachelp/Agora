@@ -7,6 +7,8 @@ const { spawn, spawnSync } = require("node:child_process");
 // 건너뛸 이유(문자열)를 돌려주고, 시험할 수 있으면 false를 돌려준다. node:test의 skip 옵션에 그대로 넘긴다.
 function treeKillSkipReason() {
   if (process.platform !== "win32") return "Windows 전용 시험";
+  // CI에서는 건너뛰지 않는다. 느린 러너에서 확인이 조용히 빠지면 손자 프로세스가 남는 회귀를 놓친다.
+  if (process.env.CI) return false;
   const target = spawn(process.execPath, ["-e", "setTimeout(() => {}, 30000)"], { stdio: "ignore", windowsHide: true });
   target.unref();
   try {
