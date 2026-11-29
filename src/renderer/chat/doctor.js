@@ -9,6 +9,10 @@ function doctorStatus(diagnostic) {
       detail: diagnostic.message || "CLI를 사용할 수 없습니다.",
     };
   }
+  // 설치돼 있지만 Agora가 이용 정책 때문에 부르지 않는다(AGY, agy-policy.js). 고칠 일이 아니라 알림만 한다.
+  if (diagnostic.errorCode === "policy-paused") {
+    return { tone: "warning", label: "일시 중지", detail: diagnostic.message || "이용 정책 때문에 일시 중지했습니다." };
+  }
   if (diagnostic.loggedIn === false) {
     return { tone: "error", label: "로그인 필요", detail: diagnostic.message || "로그인이 필요합니다." };
   }

@@ -8,6 +8,7 @@ const { PROVIDERS, providerModule } = require("./registry");
 const claude = require("./claude");
 const codex = require("./codex");
 const agy = require("./agy");
+const { AGY_PAUSED_STATUS, AGY_PAUSED_REASON } = require("./agy-policy");
 const { parseClaudeHelpModels } = claude;
 const { probeCodexModelCatalog } = codex;
 const { parseModelListing, probeAgyModelCatalog } = agy;
@@ -132,6 +133,8 @@ async function whichCommand(command, { platform, runCommand, env = process.env, 
 }
 
 function createCapabilityService(options = {}) {
+  // 이용 정책 때문에 AGY를 부르지 않는가(agy-policy.js). 실제 앱(chat-ipc)만 켜서 넘긴다.
+  const agyAccessPaused = options.agyAccessPaused === true;
   const platform = options.platform || process.platform;
   const env = options.env || process.env;
   const home = options.home || os.homedir();
@@ -296,6 +299,12 @@ function createCapabilityService(options = {}) {
       return record;
     }
     record.version = version;
+    // AGY를 이용 정책 때문에 멈춘 동안(agy-policy.js, main·chat-ipc가 넘긴다)은 로그인·모델 목록 조회(`agy models`는 서버에
+    // 접속한다)를 하지 않고, 실행 경로 전체가 보는 status를 "cli"가 아닌 값으로 둬 채팅·지휘·토론에서 부를 수 없게 한다.
+    if (def.id === "agy" && agyAccessPaused) {
+      Object.assign(record, { status: AGY_PAUSED_STATUS, reason: AGY_PAUSED_REASON, authStatus: "unavailable", authReason: AGY_PAUSED_REASON });
+      return record;
+    }
     record.status = "cli";
     record.reason = "";
     Object.assign(record, await probeAuth(def, commandPath, record.needsShell));

@@ -388,13 +388,15 @@ function openAgentPopover(anchor, agentId) {
     });
     confirmAutoApprove.addEventListener("click", () => saveAutoApprove(true));
 
-    if (provider.status === "gui-only" || provider.status === "absent") {
+    if (provider.status === "gui-only" || provider.status === "absent" || provider.status === "paused") {
       const hint = document.createElement("p");
       hint.className = "popover-hint";
       hint.textContent =
         provider.status === "gui-only"
           ? "GUI 앱은 감지되었지만 CLI가 없어 채팅에는 참여할 수 없습니다."
-          : "CLI가 설치되어 있지 않습니다.";
+          : provider.status === "paused"
+            ? provider.reason || "이용 정책 때문에 일시 중지했습니다."
+            : "CLI가 설치되어 있지 않습니다.";
       root.append(hint);
     }
   });

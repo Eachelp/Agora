@@ -2,6 +2,7 @@ const { app, BrowserWindow, Menu, Tray, nativeImage, ipcMain, shell, dialog } = 
 const fs = require("node:fs");
 const path = require("node:path");
 const { createProviderSnapshots } = require("./provider-usage");
+const { agyAccessPaused } = require("./providers/agy-policy");
 const { createAccountSwitching } = require("./agora/account-switching");
 const { createAnchorMind } = require("./agora/anchormind-client");
 const {
@@ -139,6 +140,7 @@ accountSwitching = createAccountSwitching({
   readSettings,
   writeSettings,
   getChatFeature: () => chatFeature,
+  agyAccessPaused: agyAccessPaused(),
   // 앱 안 CLI 로그인의 진행 상황을 설정 창에 흘려보낸다. 끝나면 갱신된 계정
   // 목록을 함께 실어 화면이 다시 조회하지 않아도 되게 한다.
   notifyAccountLogin: async (event) => {
@@ -188,6 +190,7 @@ const { loadProviderSnapshots, getUsageData } = createProviderSnapshots({
   claudeLiveStore,
   getClaudeAuthStatus,
   providerVersion: (providerId) => chatFeature.providerVersion(providerId),
+  agyAccessPaused: agyAccessPaused(),
 });
 
 // 윈도우 로그인 시 자동 실행 설정입니다.

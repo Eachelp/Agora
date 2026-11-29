@@ -826,7 +826,7 @@ ${restartError.message || String(restartError)}`
     if (provider === "agy") {
       let meta = {};
       try {
-        const credential = await antigravityAccountSwitcher.read();
+        const credential = ui.agyAccessPaused ? null : await antigravityAccountSwitcher.read(); // 정책상 멈춤이면 토큰 없이 → 조회가 던지고 건너뛴다
         try {
           const identity = await fetchAntigravityIdentity({ credential, force: true });
           meta.email = identity.email;

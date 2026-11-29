@@ -11,6 +11,7 @@ const { MemoryStore } = require("../agora/memory-store");
 const {
   createCapabilityService,
 } = require("../providers/provider-capabilities");
+const { agyAccessPaused } = require("../providers/agy-policy");
 const { concreteModelOptions } = require("./chat-agents");
 const {
   DEFAULT_DISCUSSION_RUN_BUDGET,
@@ -163,6 +164,7 @@ function createChatFeature(options) {
   function ensureCapabilityService() {
     if (capabilityService) return capabilityService;
     capabilityService = options.capabilities || createCapabilityService({
+      agyAccessPaused: agyAccessPaused(),
       cache: {
         get: () => ensureStore()?.getConfig()?.capabilityCache || null,
         set: (value) => ensureStore()?.patchConfig({ capabilityCache: value }),

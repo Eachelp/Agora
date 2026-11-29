@@ -395,6 +395,8 @@ function createProviderSnapshots({
   claudeLiveStore,
   getClaudeAuthStatus,
   providerVersion,
+  // 이용 정책 때문에 AGY를 부르지 않는가(agy-policy.js). main.js가 넘긴다.
+  agyAccessPaused = false,
 }) {
   async function loadCodexUsage(forceUsage) {
     try {
@@ -406,6 +408,11 @@ function createProviderSnapshots({
   }
 
   async function loadAntigravityProvider(forceUsage) {
+    // agy의 OAuth 토큰으로 Google 한도 서버를 직접 부르는 것은 Antigravity 약관 6조의 "third party software …
+    // to access the Service"에 해당한다. 멈춘 동안은 토큰을 읽지도 서버에 접속하지도 않는다(계정 목록은 이 PC의 파일).
+    if (agyAccessPaused) {
+      return { accounts: antigravityAccountSwitcher.listProfiles(), usage: { id: "agy", label: "AGY", error: "조회 중지(약관)", gauges: [] } };
+    }
     let credential;
     try {
       credential = await antigravityAccountSwitcher.read();

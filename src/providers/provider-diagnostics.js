@@ -22,6 +22,8 @@ const ERROR_CODES = Object.freeze({
   VERSION_PROBE_FAILED: "version-probe-failed",
   NOT_LOGGED_IN: "not-logged-in",
   AUTH_STATUS_UNKNOWN: "auth-status-unknown",
+  // 설치돼 있지만 Agora가 이용 정책 때문에 부르지 않는 CLI(agy-policy.js).
+  POLICY_PAUSED: "policy-paused",
 });
 
 function resolveDefaultModel(record) {
@@ -57,6 +59,11 @@ function toDiagnostic(record) {
   } else if (record.status === "gui-only") {
     diagnostic.installed = false;
     diagnostic.errorCode = ERROR_CODES.GUI_ONLY;
+  } else if (record.status === "paused") {
+    // 설치는 확인했지만 Agora가 정책상 부르지 않는다. 로그인 여부도 묻지 않는다.
+    diagnostic.installed = true;
+    diagnostic.errorCode = ERROR_CODES.POLICY_PAUSED;
+    return diagnostic;
   } else {
     // "error": 실행 파일은 찾았지만 --version 확인에 실패한 상태.
     diagnostic.installed = null;
