@@ -34,6 +34,7 @@ test("설치·로그인 완료 상태를 installed/loggedIn true로 매핑한다
   assert.deepEqual(diagnostic, {
     provider: "claude",
     name: "Claude",
+    connection: "cli",
     installed: true,
     loggedIn: true,
     version: "2.1.0",

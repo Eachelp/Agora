@@ -2,7 +2,7 @@
 // CLI 탐지/검증은 src/providers/provider-capabilities.js 한 곳에서만 수행하고,
 // 이 모듈은 탐지 결과(capability record)와 세션별 설정을 방 참가자로 합칩니다.
 
-const { isAvailableStatus, resolveEffortVariant } = require("../providers/provider-capabilities");
+const { connectionOf, isAvailableStatus, resolveEffortVariant } = require("../providers/provider-capabilities");
 const { isFixedAgyModel } = require("../providers/agy");
 const effortRules = require("../shared/effort-rules");
 
@@ -73,6 +73,8 @@ function roomAgentFromCapability(record, config = {}) {
     color: record.color,
     aliases: [...(record.aliases || [record.id])],
     available: isAvailableStatus(record.status),
+    // "cli" | "api-key". 부를 수 없을 때 "CLI 없음"과 "키 없음" 중 무엇을 말할지 화면이 고른다.
+    connection: connectionOf(record),
     enabled: config.enabled !== false,
     reason: record.reason || "",
     version: record.version || "",

@@ -19,10 +19,14 @@ async function doctor() {
 
   console.log("Agora doctor — 프로바이더 CLI 상태\n");
   for (const record of records) {
-    const statusLabel = record.installed === true ? "설치됨" : record.installed === false ? "설치되지 않음" : "확인 실패";
+    // API 키로 부르는 참여자(connection "api-key")는 설치할 CLI도 따로 할 로그인도 없다. 키 확인 여부만 적는다.
+    const apiKey = record.connection === "api-key";
+    const statusLabel = apiKey
+      ? (record.installed === true ? "API 키 확인됨" : "API 키 없음")
+      : record.installed === true ? "설치됨" : record.installed === false ? "설치되지 않음" : "확인 실패";
     console.log(`  ${record.name} (@${record.provider})`);
     console.log(`    상태: ${statusLabel}${record.version ? ` · ${record.version}` : ""}`);
-    if (record.installed === true) {
+    if (record.installed === true && !apiKey) {
       const loginLabel = record.loggedIn === true ? "로그인됨" : record.loggedIn === false ? "로그인 필요" : "자동 확인 불가";
       console.log(`    로그인: ${loginLabel}`);
     }

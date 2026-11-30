@@ -605,7 +605,12 @@ function createCapabilityService(options = {}) {
     return (records || []).find((record) => record.id === id) || null;
   }
 
-  return { discover, refreshStaleCatalogs, hasStaleCatalogs, getRecord, defs: PROVIDER_DEFS };
+  // 지금 탐지된 레코드 전부(CLI 정의 순서 뒤에 extraProviders). defs는 CLI 정의뿐이라 API 참여자가 빠진다.
+  function getRecords() {
+    return [...(records || [])];
+  }
+
+  return { discover, refreshStaleCatalogs, hasStaleCatalogs, getRecord, getRecords, defs: PROVIDER_DEFS };
 }
 
 // 지금 이 참여자를 부를 수 있는가. CLI는 실행 파일이 확인된 상태(cli), API는 키와 모델이 확인된 상태(api)다.
@@ -637,7 +642,14 @@ function toPublicProvider(record, { claudeObservations } = {}) {
     authReason: record.authReason || "",
     installUrl: record.installUrl || null,
     loginCommand: record.loginCommand || null,
+    connection: connectionOf(record),
   };
+}
+
+// 이 레코드를 무엇으로 부르는가. "api-key"(API 키로 HTTP 호출, gemini-api.js) 또는 "cli"(실행 파일).
+// status만으로는 모자란다. 키가 없는 API 레코드도 status가 "absent"라 CLI 미설치와 구별되지 않는다.
+function connectionOf(record) {
+  return record?.connection === "api-key" ? "api-key" : "cli";
 }
 
 function toPublicProviders(records, options = {}) {
@@ -661,6 +673,7 @@ module.exports = {
   MODEL_CATALOG_TTL_MS,
   resolveEffortVariant,
   isAvailableStatus,
+  connectionOf,
   withCommonCliPaths,
   cliCandidates,
   guiEvidencePaths,

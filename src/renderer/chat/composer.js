@@ -141,7 +141,7 @@ function restoreFailedPastes(sessionId, pastes) {
 function agentUnavailableReason(agent) {
   if (!agent) return "담당자를 찾을 수 없음";
   if (agent.enabled === false) return `${agent.name}이(가) 이 세션에서 꺼져 있음`;
-  if (!agent.available) return agent.reason || `${agent.name} CLI 없음`;
+  if (!agent.available) return agent.reason || `${agent.name} ${agent.connection === "api-key" ? "API 키 없음" : "CLI 없음"}`;
   return "";
 }
 
@@ -149,7 +149,8 @@ function agentUnavailableReason(agent) {
 function agentUnavailableShort(agent) {
   if (!agent) return "담당자 없음";
   if (agent.enabled === false) return "세션에서 꺼짐";
-  if (!agent.available) return "CLI 없음";
+  // API 키로 부르는 참여자(gemini-api.js)는 설치할 CLI가 없다.
+  if (!agent.available) return agent.connection === "api-key" ? "키 없음" : "CLI 없음";
   return "";
 }
 

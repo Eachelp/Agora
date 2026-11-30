@@ -24,8 +24,12 @@ function registerAppChannels(ctx) {
   ctx.ipcMain.handle(
     "chat:open-external",
     ctx.wrap(async ({ url }) => {
+      // 정확히 같은 주소만 연다. CLI 정의의 설치 주소와, 지금 탐지된 레코드의 주소(API 참여자의 키 발급 주소 등).
+      // defs에는 CLI 정의만 있어서 그것만 보면 진단의 [키 발급 안내]가 거절된다.
+      const service = ctx.ensureCapabilityService();
+      const records = await service.discover();
       const allowedUrls = new Set(
-        ctx.ensureCapabilityService().defs.map((def) => def.installUrl).filter(Boolean)
+        [...service.defs, ...(records || [])].map((entry) => entry?.installUrl).filter(Boolean)
       );
       if (!allowedUrls.has(url)) throw new Error("허용되지 않은 외부 주소입니다.");
       await ctx.shell.openExternal(url);

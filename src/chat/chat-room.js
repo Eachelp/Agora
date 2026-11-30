@@ -179,6 +179,7 @@ class ChatRoom extends EventEmitter {
       color: agent.color,
       aliases: agent.aliases,
       available: Boolean(agent.available),
+      connection: agent.connection === "api-key" ? "api-key" : "cli",
       enabled: agent.enabled !== false,
       reason: agent.reason || "",
       model: agent.model || "default",

@@ -109,6 +109,10 @@ function baseRecord() {
     supportsImages: true,
     permissions: PERMISSIONS,
     guiInstalled: false,
+    // CLI가 아니라 API 키로 연결하는 레코드라는 표지. 키가 없을 때(status "absent")에도 남아 있어서
+    // 진단·팝오버가 CLI 설치 대신 키 안내를 고르는 근거가 된다(provider-capabilities.js의 connectionOf).
+    connection: "api-key",
+    // 진단의 [키 발급 안내]가 여는 주소. 외부 주소 허용 목록에도 오른다(channels-app.js).
     installUrl: "https://aistudio.google.com/apikey",
     loginCommand: null,
   };

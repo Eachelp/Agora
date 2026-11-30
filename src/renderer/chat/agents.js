@@ -325,7 +325,7 @@ function openAgentPopover(anchor, agentId) {
     }
     populateEfforts(currentModel, savedFold.effort || agent.effort);
     if (effortSelect.disabled && !provider.available) {
-      effortSelect.title = "CLI 설치 후 사용할 수 있습니다";
+      effortSelect.title = provider.connection === "api-key" ? "API 키를 확인한 뒤 사용할 수 있습니다" : "CLI 설치 후 사용할 수 있습니다";
     } else if (effortOptionsForModel(provider, currentModel).length === 0) {
       effortSelect.title = "이 모델은 추론 강도가 고정되어 있습니다";
     } else if (effortOptionsForModel(provider, currentModel).length <= 1) {
@@ -402,7 +402,10 @@ function openAgentPopover(anchor, agentId) {
           ? "GUI 앱은 감지되었지만 CLI가 없어 채팅에는 참여할 수 없습니다."
           : provider.status === "paused"
             ? provider.reason || "이용 정책 때문에 일시 중지했습니다."
-            : "CLI가 설치되어 있지 않습니다.";
+            // API 키로 부르는 참여자는 설치할 CLI가 없다. 키가 없거나 모델 목록을 못 받은 까닭은 위 상태 줄이 보인다.
+            : provider.connection === "api-key"
+              ? "API 키가 확인되면 참여할 수 있습니다. 키 발급 안내는 환경 진단에 있습니다."
+              : "CLI가 설치되어 있지 않습니다.";
       root.append(hint);
     }
   });

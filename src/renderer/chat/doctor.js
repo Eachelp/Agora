@@ -2,6 +2,15 @@
 // chat.html이 chat.js보다 먼저 싣는다. 함수 선언만 있어 싣는 순간 실행되는 코드는 없고, chat.js의 상태를 함께 쓴다.
 
 function doctorStatus(diagnostic) {
+  // API 키로 부르는 참여자(provider-diagnostics.js의 connection)는 CLI 설치·로그인이 아니라 키 하나만 본다.
+  // 키가 없으면 CLI가 없는 공급자처럼 error로 둔다(사이드바 "환경 진단" 단추의 확인 필요 수에 든다).
+  // 준비됨 설명은 참여자 팝오버(agents.js)의 상태 줄과 같은 말을 쓴다.
+  if (diagnostic.connection === "api-key") {
+    if (diagnostic.installed === true) {
+      return { tone: "ready", label: "준비됨", detail: "API 키 확인됨 · 읽기 전용(파일 수정은 Claude·Codex)" };
+    }
+    return { tone: "error", label: "키 필요", detail: diagnostic.message || "API 키를 확인할 수 없습니다." };
+  }
   if (diagnostic.installed !== true) {
     return {
       tone: "error",
@@ -70,7 +79,8 @@ function renderDoctor() {
       const install = document.createElement("button");
       install.className = "button button-small";
       install.type = "button";
-      install.textContent = "설치 안내";
+      // API 키로 부르는 참여자의 installUrl은 키 발급 주소다.
+      install.textContent = diagnostic.connection === "api-key" ? "키 발급 안내" : "설치 안내";
       install.addEventListener("click", () => call(window.chatApi.openExternal(diagnostic.installUrl)));
       actions.append(install);
     } else if (diagnostic.loggedIn === false && diagnostic.loginCommand) {
