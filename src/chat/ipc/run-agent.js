@@ -15,6 +15,7 @@ const {
 const { createLineParser } = require("../chat-events");
 const { attachmentContextLines } = require("./attachments");
 const { createRunLogWriter, persistInvocationMetrics } = require("./run-logs");
+const { runGeminiTurn } = require("../gemini-api-turn");
 
 function createRunAgent(ctx) {
   function makeRunAgent(sessionId) {
@@ -74,6 +75,10 @@ function createRunAgent(ctx) {
         ...attachment,
         path: path.join(attachmentsDir, attachment.fileName || ""),
       }));
+      // API 참여자는 프로세스를 띄우지 않고 HTTP로 한 차례를 돈다(gemini-api-turn.js). 읽기 도구만 있다.
+      if (record.status === "api") {
+        return runApiTurn({ agent, prompt, permissionMode, workspace: canonicalWorkspace, enriched, emitEvent });
+      }
 
       let outputFile = null;
       if (agent.id === "codex") {
@@ -179,6 +184,36 @@ function createRunAgent(ctx) {
         // 질문 도구로 답을 기다리는 동안 실행 시간 제한·무음 경고를 멈추는 손잡이(러너가 줄 때만).
         ...(typeof run.setWaitingUser === "function" ? { setWaitingUser: (value) => run.setWaitingUser(value) } : {}),
       };
+    };
+  }
+
+  function runApiTurn({ agent, prompt, permissionMode, workspace, enriched, emitEvent }) {
+    if (!ctx.geminiApi) {
+      return { promise: Promise.resolve({ ok: false, error: "Gemini API 참여자가 연결되어 있지 않습니다." }), cancel: () => {} };
+    }
+    let turn = null;
+    let cancelled = false;
+    const promise = ctx.geminiApi.readKey().then((key) => {
+      if (cancelled) return { ok: false, error: "중지됨", cancelled: true };
+      turn = runGeminiTurn({
+        key,
+        model: agent.model,
+        effort: agent.effort,
+        prompt,
+        permissionMode,
+        workspace,
+        attachments: enriched,
+        emitEvent,
+        ...(Number.isFinite(ctx.options.timeoutMs) && ctx.options.timeoutMs > 0 ? { timeoutMs: ctx.options.timeoutMs } : {}),
+      });
+      return turn.promise;
+    }).then((result) => ({ ...result, metricsPersisted: false }));
+    return {
+      promise,
+      cancel: () => {
+        cancelled = true;
+        turn?.cancel();
+      },
     };
   }
 

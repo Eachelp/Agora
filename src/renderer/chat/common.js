@@ -79,7 +79,11 @@ function makeAgentAvatar(agent, className = "avatar") {
     logo.draggable = false;
     avatar.append(logo);
   } else {
-    avatar.textContent = (agent?.name || agent?.id || "?").slice(0, 1).toUpperCase();
+    // 로고가 없는 참여자(gemini-api)는 이름 첫 글자. 바탕 층(::before) 위로 올려야 보인다.
+    const initial = document.createElement("span");
+    initial.className = "agent-initial";
+    initial.textContent = (agent?.name || agent?.id || "?").slice(0, 1).toUpperCase();
+    avatar.append(initial);
   }
   return avatar;
 }

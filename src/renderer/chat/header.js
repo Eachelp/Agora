@@ -27,7 +27,7 @@ function renderHeader() {
   const hints = [];
   const enforcementKinds = new Set();
   for (const provider of providers) {
-    if (provider.status !== "cli") continue;
+    if (!provider.available) continue;
     const info = provider.permissions?.[mode];
     if (!info) continue;
     const label = ENFORCEMENT_LABEL[info.enforcement] || info.enforcement;

@@ -3,6 +3,8 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { createProviderSnapshots } = require("./provider-usage");
 const { agyAccessPaused } = require("./providers/agy-policy");
+const { createGeminiApiProvider } = require("./providers/gemini-api");
+const { readCredential } = require("./credential-store");
 const { createAccountSwitching } = require("./agora/account-switching");
 const { createAnchorMind } = require("./agora/anchormind-client");
 const {
@@ -128,6 +130,8 @@ const chatFeature = createChatFeature({
     const megabytes = Number(readSettings().agentOutputHardLimitMB);
     return Number.isFinite(megabytes) && megabytes > 0 ? Math.floor(megabytes * 1024 * 1024) : null;
   },
+  // Gemini API 참여자. 키는 아틀리에가 자격 증명 관리자에 저장한 것을 같이 읽는다(gemini-api.js).
+  geminiApi: createGeminiApiProvider({ readKey: readCredential }),
   anchorMind,
 });
 

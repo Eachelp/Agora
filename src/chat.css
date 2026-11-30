@@ -330,6 +330,15 @@ textarea:focus-visible {
   outline: none;
 }
 
+.agent-initial {
+  position: relative;
+  z-index: 1;
+  color: #ffffff;
+  font-size: 0.72em;
+  font-weight: 700;
+  line-height: 1;
+}
+
 .popover-avatar {
   width: 34px;
   height: 34px;

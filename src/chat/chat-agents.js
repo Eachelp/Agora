@@ -2,7 +2,7 @@
 // CLI 탐지/검증은 src/providers/provider-capabilities.js 한 곳에서만 수행하고,
 // 이 모듈은 탐지 결과(capability record)와 세션별 설정을 방 참가자로 합칩니다.
 
-const { resolveEffortVariant } = require("../providers/provider-capabilities");
+const { isAvailableStatus, resolveEffortVariant } = require("../providers/provider-capabilities");
 const { isFixedAgyModel } = require("../providers/agy");
 const effortRules = require("../shared/effort-rules");
 
@@ -72,7 +72,7 @@ function roomAgentFromCapability(record, config = {}) {
     name: record.name,
     color: record.color,
     aliases: [...(record.aliases || [record.id])],
-    available: record.status === "cli",
+    available: isAvailableStatus(record.status),
     enabled: config.enabled !== false,
     reason: record.reason || "",
     version: record.version || "",

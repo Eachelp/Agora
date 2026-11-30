@@ -213,6 +213,7 @@ const ENFORCEMENT_LABEL = {
   sandbox: "샌드박스",
   "tool-policy": "도구 정책",
   "prompt-only": "프롬프트 안내만",
+  "api-tools": "API 읽기 도구", "api-read-only": "API 읽기 전용",
   unavailable: "미지원",
 };
 

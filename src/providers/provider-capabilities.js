@@ -150,6 +150,8 @@ function createCapabilityService(options = {}) {
   // cache: { get(): object|null, set(object): void } — 저장 위치는 호출자가 결정합니다.
   const cache = options.cache || { get: () => null, set: () => {} };
   const now = typeof options.now === "function" ? options.now : () => Date.now();
+  // CLI 말고 API로 부르는 참여자(gemini-api.js). 실행 파일이 없어 프로브 없이 목록 끝에 더한다.
+  const extraProviders = typeof options.extraProviders === "function" ? options.extraProviders : null;
 
   let records = null;
   let discovering = null;
@@ -513,7 +515,15 @@ function createCapabilityService(options = {}) {
         results.push(await discoverOne(def, persistedCache, { force }));
       }
       persistPatches(results);
-      records = results;
+      let extra = [];
+      if (extraProviders) {
+        try {
+          extra = (await extraProviders({ force })) || [];
+        } catch {
+          extra = [];
+        }
+      }
+      records = [...results, ...extra];
       return records;
     })();
     discovering = run;
@@ -598,6 +608,11 @@ function createCapabilityService(options = {}) {
   return { discover, refreshStaleCatalogs, hasStaleCatalogs, getRecord, defs: PROVIDER_DEFS };
 }
 
+// 지금 이 참여자를 부를 수 있는가. CLI는 실행 파일이 확인된 상태(cli), API는 키와 모델이 확인된 상태(api)다.
+function isAvailableStatus(status) {
+  return status === "cli" || status === "api";
+}
+
 // renderer로 보내는 안전한 뷰: 실행 경로/셸/환경 정보는 제외합니다.
 // claudeObservations는 실행에서 확인해 저장해 둔 { 별칭: { model, cliVersion?, apiProvider? } }
 // 입니다(저장 위치는 호출자가 정함).
@@ -608,7 +623,7 @@ function toPublicProvider(record, { claudeObservations } = {}) {
     color: record.color,
     aliases: record.aliases,
     status: record.status,
-    available: record.status === "cli",
+    available: isAvailableStatus(record.status),
     reason: record.reason || "",
     version: record.version,
     models: record.models,
@@ -645,6 +660,7 @@ module.exports = {
   MODEL_PROBE_TIMEOUT_MS,
   MODEL_CATALOG_TTL_MS,
   resolveEffortVariant,
+  isAvailableStatus,
   withCommonCliPaths,
   cliCandidates,
   guiEvidencePaths,

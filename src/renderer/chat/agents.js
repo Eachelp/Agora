@@ -250,6 +250,8 @@ function openAgentPopover(anchor, agentId) {
     status.className = "popover-status";
     if (provider.status === "cli") {
       status.textContent = `CLI 확인됨 · ${provider.version || ""}`;
+    } else if (provider.status === "api") {
+      status.textContent = "API 키 확인됨 · 읽기 전용(파일 수정은 Claude·Codex)";
     } else {
       status.classList.add("is-warning");
       status.textContent = provider.reason || "CLI를 사용할 수 없습니다.";
@@ -322,7 +324,7 @@ function openAgentPopover(anchor, agentId) {
       effortSelect.disabled = !provider.available || efforts.length <= 1;
     }
     populateEfforts(currentModel, savedFold.effort || agent.effort);
-    if (effortSelect.disabled && provider.status !== "cli") {
+    if (effortSelect.disabled && !provider.available) {
       effortSelect.title = "CLI 설치 후 사용할 수 있습니다";
     } else if (effortOptionsForModel(provider, currentModel).length === 0) {
       effortSelect.title = "이 모델은 추론 강도가 고정되어 있습니다";
@@ -339,9 +341,13 @@ function openAgentPopover(anchor, agentId) {
     const isWriteMode = sessionMeta?.permissionMode === "workspace-write";
     // 저장된 autoApprove 값은 쓰기 모드에서만 실제로 적용됩니다.
     // 읽기 모드에서는 체크표시를 시각적으로 해제해 "자동 승인이 켜져 있다"는 오해를 막습니다.
-    autoApproveToggle.checked = isWriteMode && Boolean(config.autoApprove);
-    autoApproveToggle.disabled = !provider.available || !isWriteMode;
-    autoApproveToggle.title = autoApproveToggle.disabled
+    // API 참여자(gemini-api)는 읽기 도구만 있어 승인할 것이 없다.
+    const readOnlyApi = provider.status === "api";
+    autoApproveToggle.checked = isWriteMode && !readOnlyApi && Boolean(config.autoApprove);
+    autoApproveToggle.disabled = !provider.available || !isWriteMode || readOnlyApi;
+    autoApproveToggle.title = readOnlyApi
+      ? "이 참여자는 파일을 수정하지 않아 승인할 도구가 없습니다"
+      : autoApproveToggle.disabled
       ? "워크스페이스 쓰기 권한에서만 사용할 수 있습니다"
       : "이 에이전트가 요청하는 도구 권한을 개별 확인 없이 승인합니다";
     root.append(makeField("도구 자동 승인", autoApproveToggle));
