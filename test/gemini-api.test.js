@@ -6,12 +6,14 @@ const os = require("node:os");
 const path = require("node:path");
 
 const {
-  CREDENTIAL_TARGET, createGeminiApiProvider, normalizeKey, pickDefaultModel, thinkingEffortsForModel,
+  AGORA_CREDENTIAL_TARGET, ATELIER_CREDENTIAL_TARGET, NO_KEY_REASON,
+  createGeminiApiProvider, normalizeKey, pickDefaultModel, thinkingEffortsForModel,
 } = require("../src/providers/gemini-api");
 const { runGeminiTurn } = require("../src/chat/gemini-api-turn");
 const { createWorkspaceFileTools } = require("../src/chat/gemini-file-tools");
-const { createCapabilityService, toPublicProvider } = require("../src/providers/provider-capabilities");
+const { toPublicProvider } = require("../src/providers/provider-capabilities");
 const { roomAgentFromCapability } = require("../src/chat/chat-agents");
+const agyDef = require("../src/providers/agy").definition;
 
 function jsonResponse(body, status = 200) {
   return { ok: status >= 200 && status < 300, status, text: async () => JSON.stringify(body) };
@@ -25,6 +27,29 @@ const MODEL_LIST = {
     { name: "models/gemini-3.1-flash-image", supportedGenerationMethods: ["generateContent"] },
   ],
 };
+
+// 가짜 자격 증명 저장소. 실제 저장소처럼 값을 JSON으로 감싸 두고(windows-credential.js), 없는 항목은 거절한다.
+function fakeCredentials(initial = {}) {
+  const store = new Map(Object.entries(initial).map(([target, value]) => [target, JSON.stringify(value)]));
+  const calls = [];
+  return {
+    calls,
+    store,
+    read: async (target) => {
+      calls.push(["read", target]);
+      if (!store.has(target)) throw new Error("자격 증명 작업에 실패했습니다.");
+      return store.get(target);
+    },
+    write: async (target, value, username) => {
+      calls.push(["write", target, username]);
+      store.set(target, JSON.stringify(value));
+    },
+    delete: async (target) => {
+      calls.push(["delete", target]);
+      store.delete(target);
+    },
+  };
+}
 
 function tempWorkspace() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "agora-gemini-"));
@@ -46,57 +71,134 @@ test("키 정규화·사고 단계·기본 모델", () => {
   assert.equal(pickDefaultModel([{ id: "gemini-4-argon" }]), "gemini-4-argon");
 });
 
-test("키가 없으면 참여자는 목록에 오르되 부를 수 없다", async () => {
-  const provider = createGeminiApiProvider({ readKey: async () => "", fetch: async () => assert.fail("키 없이 묻지 않는다") });
-  const [record] = await provider.records();
-  assert.equal(record.id, "gemini-api");
+test("키가 없으면 API 모드의 Gemini는 agy 자리에 있되 부를 수 없고, 키 넣는 곳을 알린다", async () => {
+  const provider = createGeminiApiProvider({ credentials: fakeCredentials(), fetch: async () => assert.fail("키 없이 묻지 않는다") });
+  const record = await provider.record(agyDef);
+  assert.equal(record.id, "agy");
+  assert.equal(record.name, "Gemini");
   assert.equal(record.status, "absent");
+  assert.equal(record.connection, "api-key");
+  assert.equal(record.reason, NO_KEY_REASON);
+  assert.match(record.reason, /설정 > 계정/);
   assert.equal(toPublicProvider(record).available, false);
+  assert.deepEqual(await provider.keyStatus(), { source: "none" });
 });
 
-test("아틀리에 키로 모델을 묻고, 글을 내지 않는 모델은 뺀다", async () => {
-  const targets = [];
+test("아틀리에 키로 모델을 묻고, 글을 내지 않는 모델은 뺀다. 이름·색·별칭은 AGY 정의를 따른다", async () => {
+  const credentials = fakeCredentials({ [ATELIER_CREDENTIAL_TARGET]: "AIzaTest" });
   const calls = [];
   const provider = createGeminiApiProvider({
-    readKey: async (target) => { targets.push(target); return '"AIzaTest"'; },
+    credentials,
     fetch: async (url, init) => { calls.push({ url, key: init.headers["x-goog-api-key"] }); return jsonResponse(MODEL_LIST); },
   });
-  const [record] = await provider.records();
-  assert.deepEqual(targets, [CREDENTIAL_TARGET]);
+  const record = await provider.record(agyDef);
+  assert.deepEqual(credentials.calls.map((call) => call[1]), [AGORA_CREDENTIAL_TARGET, ATELIER_CREDENTIAL_TARGET], "Agora 항목을 먼저 본다");
   assert.equal(calls[0].key, "AIzaTest");
   assert.equal(record.status, "api");
+  assert.equal(record.color, agyDef.color);
+  assert.deepEqual(record.aliases, [...agyDef.aliases]);
+  assert.ok(record.aliases.includes("제미나이"));
+  assert.ok(!record.aliases.includes("gemini-api"));
   assert.deepEqual(record.models, ["gemini-3.8-flash", "gemini-4-argon"]);
   assert.equal(record.modelOptions.find((option) => option.isDefault).id, "gemini-3.8-flash");
-  assert.ok(!record.aliases.includes("gemini"), "gemini는 AGY의 별칭이다");
   assert.equal(toPublicProvider(record).available, true);
   assert.equal(roomAgentFromCapability(record, {}).available, true);
   assert.equal(roomAgentFromCapability(record, {}).effort, "medium");
+  assert.deepEqual(await provider.keyStatus(), { source: "atelier" });
   // 캐시 안에서는 다시 묻지 않는다.
-  await provider.records();
+  await provider.record(agyDef);
   assert.equal(calls.length, 1);
+});
+
+test("Agora에 저장한 키가 아틀리에 키보다 먼저다", async () => {
+  const credentials = fakeCredentials({ [AGORA_CREDENTIAL_TARGET]: "AIzaOwn", [ATELIER_CREDENTIAL_TARGET]: "AIzaAtelier" });
+  const keys = [];
+  const provider = createGeminiApiProvider({ credentials, fetch: async (url, init) => { keys.push(init.headers["x-goog-api-key"]); return jsonResponse(MODEL_LIST); } });
+  await provider.record(agyDef);
+  assert.deepEqual(keys, ["AIzaOwn"]);
+  assert.deepEqual(await provider.keyStatus(), { source: "agora" });
+  assert.equal(await provider.readKey(), "AIzaOwn");
 });
 
 test("모델 목록을 못 받아도 레코드를 돌려주고 키를 드러내지 않는다", async () => {
   const provider = createGeminiApiProvider({
-    readKey: async () => "AIzaSecretKey",
-    fetch: async () => jsonResponse({ error: { message: "API key not valid" } }, 400),
+    credentials: fakeCredentials({ [ATELIER_CREDENTIAL_TARGET]: "AIzaSecretKey" }),
+    fetch: async () => jsonResponse({ error: { message: "API key not valid: AIzaSecretKey" } }, 400),
   });
-  const [record] = await provider.records();
+  const record = await provider.record(agyDef);
   assert.equal(record.status, "absent");
+  assert.match(record.reason, /모델 목록을 받지 못했습니다/);
   assert.ok(!JSON.stringify(record).includes("AIzaSecretKey"));
 });
 
-test("탐지 서비스는 extraProviders를 CLI 목록 뒤에 붙이고, 실패해도 CLI 탐지를 막지 않는다", async () => {
-  const fake = { id: "gemini-api", status: "api", name: "Gemini API", modelOptions: [], models: [] };
-  const base = { runCommand: async () => ({ ok: false, stdout: "", stderr: "" }), env: { PATH: "" }, fs: { existsSync: () => false, statSync: () => null } };
-  const service = createCapabilityService({ ...base, extraProviders: async () => [fake] });
-  const records = await service.discover({ force: true });
-  assert.equal(records.at(-1).id, "gemini-api");
-  assert.equal(service.getRecord("gemini-api").status, "api");
-  const broken = createCapabilityService({ ...base, extraProviders: async () => { throw new Error("boom"); } });
-  const others = await broken.discover({ force: true });
-  assert.ok(others.length >= 3);
-  assert.equal(broken.getRecord("gemini-api"), null);
+test("키 저장은 모델 목록으로 먼저 확인하고 Agora 항목에만 쓴다. 상태는 출처만 돌려준다", async () => {
+  const credentials = fakeCredentials({ [ATELIER_CREDENTIAL_TARGET]: "AIzaAtelier" });
+  const keys = [];
+  const provider = createGeminiApiProvider({ credentials, fetch: async (url, init) => { keys.push(init.headers["x-goog-api-key"]); return jsonResponse(MODEL_LIST); } });
+  assert.deepEqual(await provider.keyStatus(), { source: "atelier" });
+  const reads = credentials.calls.length;
+  await provider.keyStatus();
+  assert.equal(credentials.calls.length, reads, "출처는 들고 있다가 다시 읽지 않는다");
+
+  const saved = await provider.saveKey("  AIzaNewKey  ");
+  assert.deepEqual(saved, { source: "agora", modelCount: 2 });
+  assert.ok(!JSON.stringify(saved).includes("AIzaNewKey"));
+  assert.deepEqual(keys, ["AIzaNewKey"], "저장 전에 입력한 키로 묻는다");
+  assert.deepEqual(credentials.calls.filter((call) => call[0] === "write"), [["write", AGORA_CREDENTIAL_TARGET, "agora"]]);
+  assert.equal(credentials.store.get(ATELIER_CREDENTIAL_TARGET), JSON.stringify("AIzaAtelier"), "아틀리에 항목은 그대로다");
+  assert.deepEqual(await provider.keyStatus(), { source: "agora" }, "저장 뒤에는 출처를 다시 읽는다");
+
+  await provider.clearKey();
+  assert.deepEqual(credentials.calls.filter((call) => call[0] === "delete"), [["delete", AGORA_CREDENTIAL_TARGET]]);
+  assert.deepEqual(await provider.keyStatus(), { source: "atelier" });
+  // 아틀리에가 자기 키를 지워도 들고 있던 출처는 그대로다. 설정 창을 열 때(refresh) 다시 읽는다.
+  credentials.store.delete(ATELIER_CREDENTIAL_TARGET);
+  assert.deepEqual(await provider.keyStatus(), { source: "atelier" });
+  assert.deepEqual(await provider.keyStatus({ refresh: true }), { source: "none" });
+  for (const call of credentials.calls) {
+    if (call[0] !== "read") assert.notEqual(call[1], ATELIER_CREDENTIAL_TARGET, "아틀리에 항목에 쓰거나 지우지 않는다");
+  }
+});
+
+test("확인되지 않는 키는 저장하지 않고, 까닭에 키를 담지 않는다", async () => {
+  const credentials = fakeCredentials();
+  const provider = createGeminiApiProvider({ credentials, fetch: async () => jsonResponse({ error: { message: "API key not valid: AIzaBadKey" } }, 400) });
+  await assert.rejects(provider.saveKey("AIzaBadKey"), (error) => {
+    assert.match(error.message, /저장하지 않았습니다/);
+    assert.ok(!error.message.includes("AIzaBadKey"));
+    return true;
+  });
+  await assert.rejects(provider.saveKey("   "), /키를 입력하세요/);
+  await assert.rejects(provider.saveKey("AIza Bad"), /형식/);
+  assert.equal(credentials.calls.filter((call) => call[0] === "write").length, 0);
+});
+
+test("자격 증명 저장을 지원하지 않는 운영체제에서는 깨지지 않고 까닭을 보인다", async () => {
+  const unsupported = () => Promise.reject(new Error("이 플랫폼(sunos)에서는 보안 자격 증명 저장을 지원하지 않습니다."));
+  const provider = createGeminiApiProvider({
+    credentials: { read: unsupported, write: unsupported, delete: unsupported },
+    fetch: async () => jsonResponse(MODEL_LIST),
+  });
+  assert.deepEqual(await provider.keyStatus(), { source: "none" });
+  assert.equal((await provider.record(agyDef)).status, "absent");
+  await assert.rejects(provider.saveKey("AIzaGood"), (error) => {
+    assert.match(error.message, /키를 저장하지 못했습니다: .*지원하지 않습니다/);
+    assert.ok(!error.message.includes("AIzaGood"));
+    return true;
+  });
+  await assert.rejects(provider.clearKey(), /지우지 못했습니다: .*지원하지 않습니다/);
+});
+
+test("API 모드는 Gemini(agy) 정의에만 켜지고 앱 설정을 따른다", () => {
+  let mode = false;
+  const provider = createGeminiApiProvider({ getMode: () => mode, setMode: (value) => { mode = value; } });
+  assert.equal(provider.providerId, "agy");
+  assert.equal(provider.isEnabled("agy"), false);
+  provider.setModeEnabled(true);
+  assert.equal(mode, true);
+  assert.equal(provider.isEnabled("agy"), true);
+  assert.equal(provider.isEnabled("claude"), false);
+  assert.equal(provider.modeEnabled(), true);
 });
 
 test("대화 전용에서는 도구를 보내지 않는다", async () => {
@@ -178,52 +280,11 @@ test("HTTP 오류는 실패로 돌려주고 키를 담지 않는다", async () =
   assert.ok(!result.error.includes("AIzaSecretKey"));
 });
 
-test("@gemini-api·@제미나이는 AGY(@gemini)와 갈린다", () => {
+test("@gemini·@agy·@제미나이는 모두 Gemini(agy) 한 참여자다", () => {
   const { parseMentions } = require("../src/chat/chat-mention");
-  const agents = [
-    { id: "agy", aliases: ["gemini", "agy", "antigravity"] },
-    { id: "gemini-api", aliases: ["gemini-api", "제미나이"] },
-  ];
-  assert.deepEqual(parseMentions("@gemini-api 이거 봐 줘", agents), ["gemini-api"]);
-  assert.deepEqual(parseMentions("@제미나이야 읽어 줘", agents), ["gemini-api"]);
+  const agents = [{ id: "agy", aliases: [...agyDef.aliases] }, { id: "claude", aliases: ["claude"] }];
+  assert.deepEqual(parseMentions("@제미나이야 읽어 줘", agents), ["agy"]);
   assert.deepEqual(parseMentions("@gemini 이거", agents), ["agy"]);
-});
-
-test("방의 실행 경로(makeRunAgent)는 API 레코드를 프로세스 없이 HTTP로 돌린다", async () => {
-  const { createRunAgent } = require("../src/chat/ipc/run-agent");
-  const root = tempWorkspace();
-  const record = (await createGeminiApiProvider({
-    readKey: async () => "k", fetch: async () => jsonResponse(MODEL_LIST),
-  }).records())[0];
-  const ctx = {
-    options: {},
-    ensureCapabilityService: () => ({ getRecord: (id) => (id === "gemini-api" ? record : null) }),
-    store: { readMeta: () => ({ permissionMode: "workspace-read", agents: {} }), attachmentsDir: () => root },
-    canonicalWorkspaceForMeta: () => root,
-    geminiApi: { readKey: async () => "k" },
-    harnessAdapter: { runTurn: () => assert.fail("CLI 프로세스를 띄우지 않는다") },
-  };
-  const original = globalThis.fetch;
-  const bodies = [];
-  globalThis.fetch = async (url, init) => {
-    bodies.push({ url, body: JSON.parse(init.body) });
-    return jsonResponse({ candidates: [{ content: { role: "model", parts: [{ text: "읽었습니다" }] } }], modelVersion: "gemini-4-argon" });
-  };
-  try {
-    const runAgent = createRunAgent(ctx).makeRunAgent("s1");
-    const run = runAgent({ agent: { id: "gemini-api", model: "gemini-4-argon", effort: "low" }, prompt: "봐 줘", runId: 1, attachments: [] });
-    const result = await run.promise;
-    assert.equal(result.ok, true);
-    assert.equal(result.text, "읽었습니다");
-    assert.match(bodies[0].url, /gemini-4-argon:generateContent$/);
-    assert.equal(bodies[0].body.generationConfig.thinkingConfig.thinkingLevel, "low");
-    assert.ok(bodies[0].body.tools, "읽기 방에서는 읽기 도구를 준다");
-    // 키를 읽기 전에 중지해도 요청을 보내지 않는다.
-    const early = runAgent({ agent: { id: "gemini-api", model: "gemini-4-argon" }, prompt: "x", runId: 2, attachments: [] });
-    early.cancel();
-    assert.equal((await early.promise).cancelled, true);
-    assert.equal(bodies.length, 1);
-  } finally {
-    globalThis.fetch = original;
-  }
+  assert.deepEqual(parseMentions("@agy 이거", agents), ["agy"]);
+  assert.deepEqual(parseMentions("@gemini-api 이거", agents), [], "옛 별칭은 없다");
 });

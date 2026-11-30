@@ -245,7 +245,8 @@ const definition = Object.freeze({
   id: "agy",
   name: "Gemini",
   color: "#4285f4",
-  aliases: Object.freeze(["gemini", "agy", "antigravity"]),
+  // "제미나이"는 두 모드(AGY CLI·API 모드, gemini-api.js) 공통이다.
+  aliases: Object.freeze(["gemini", "agy", "antigravity", "제미나이"]),
   command: "agy",
   installHint: "agy CLI가 설치되어 있지 않습니다. https://antigravity.google/docs/cli/install 참고",
   installUrl: "https://antigravity.google/docs/cli/install",

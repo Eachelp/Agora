@@ -1,4 +1,4 @@
-/* global usageView */
+/* global usageView, renderGeminiKey, registerGeminiKeyControls */
 const api = window.settingsApi;
 const rootElement = document.documentElement;
 const toastElement = document.querySelector("#toast");
@@ -505,6 +505,8 @@ function renderAccounts() {
   for (const provider of state?.providers || []) {
     root.appendChild(createProviderGroup(provider));
   }
+  // Gemini API 키 줄(settings-gemini-key.js). 그 파일 없이 이 파일만 싣는 시험에서도 돌게 있는지 본다.
+  if (typeof renderGeminiKey === "function") renderGeminiKey();
 }
 
 // 게이지 계산 규칙(남은 %, 경고 임계값, 초기화 시각)은 채팅 화면과 공유합니다. → src/usage-view.js
@@ -637,7 +639,8 @@ function registerNavigation() {
     wipeButton.addEventListener("click", async () => {
       if (!window.confirm(
         "이 PC에 저장된 모든 로그인과 계정 정보를 지웁니다.\n" +
-        "Claude·Codex·Gemini(AGY) 세 CLI의 이 PC 로그인이 모두 지워집니다.\n" +
+        "Claude·Codex·Gemini(AGY) 세 CLI의 이 PC 로그인과 Agora에 저장한 Gemini API 키가 지워집니다.\n" +
+        "아틀리에가 저장한 Gemini 키는 그대로 남고, Gemini의 API 모드는 그 키를 계속 씁니다.\n" +
         "다른 기기의 로그인은 그대로 남습니다. 되돌릴 수 없습니다.\n\n계속할까요?"
       )) return;
       setButtonBusy(wipeButton, true, "지우는 중…");
@@ -882,6 +885,7 @@ async function initialize() {
   registerAppearanceControls();
   registerAnchorMindControls();
   registerProviderControls();
+  if (typeof registerGeminiKeyControls === "function") registerGeminiKeyControls();
   registerAppearanceUpdates();
 
   try {

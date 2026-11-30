@@ -3,7 +3,7 @@
 //
 // 진단 결과 객체 (그룹 챗에서 합의한 형태):
 //   {
-//     provider:  "claude" | "codex" | "agy" | "gemini-api",
+//     provider:  "claude" | "codex" | "agy",   // agy는 API 모드면 connection "api-key"
 //     name:      표시용 이름,
 //     connection: "cli" | "api-key",     // 실행 파일로 부르는가, API 키로 HTTP를 부르는가
 //     installed: true | false | null,   // null = 탐지했지만 실행 확인 실패

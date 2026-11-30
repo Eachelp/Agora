@@ -16,6 +16,24 @@ const { createLineParser } = require("../chat-events");
 const { attachmentContextLines } = require("./attachments");
 const { createRunLogWriter, persistInvocationMetrics } = require("./run-logs");
 const { runGeminiTurn } = require("../gemini-api-turn");
+const { resolvedEffort, resolvedModel } = require("../chat-agents");
+const { API_MODE_PROVIDER_ID } = require("../../providers/gemini-api");
+
+// API 모드를 두는 참여자(Gemini)는 두 모드의 모델 이름이 다르다. 방 참가자는 방을 만들 때 지금 레코드로 풀리지만, 차례에 덧씌우는
+// 저장값(지휘 모델, 기록 담당의 프로젝트 설정, 쉽게 설명의 원문 모델)은 다른 모드에서 고른 값일 수 있다. 실행 직전에 지금 레코드에서
+// 유효한 값으로 푼다. 저장값은 바꾸지 않는다. CLI 모드의 노력 변형 id(gemini-3.8-flash-high)는 아래 CLI 경로가 따로 옮긴다.
+// 다른 공급자는 건드리지 않는다(Claude 별칭처럼 목록 밖 값을 그대로 넘기는 규칙이 있다).
+function fitModelToMode(record, agent) {
+  if (record.id !== API_MODE_PROVIDER_ID) return agent;
+  const known = (record.modelOptions || []).some((option) => option.id === agent.model);
+  if (record.status === "api") {
+    const model = known && agent.model !== "default" ? agent.model : resolvedModel(record, agent.model);
+    return { ...agent, model, effort: resolvedEffort(record, model, agent.effort) };
+  }
+  if (!agent.model || agent.model === "default" || known || resolveEffortVariant(record.modelOptions, agent.model)) return agent;
+  const model = resolvedModel(record, agent.model);
+  return { ...agent, model, effort: resolvedEffort(record, model, agent.effort) };
+}
 
 function createRunAgent(ctx) {
   function makeRunAgent(sessionId) {
@@ -75,7 +93,9 @@ function createRunAgent(ctx) {
         ...attachment,
         path: path.join(attachmentsDir, attachment.fileName || ""),
       }));
-      // API 참여자는 프로세스를 띄우지 않고 HTTP로 한 차례를 돈다(gemini-api-turn.js). 읽기 도구만 있다.
+      agent = fitModelToMode(record, agent);
+      // API 모드 참여자는 프로세스를 띄우지 않고 HTTP로 한 차례를 돈다(gemini-api-turn.js). 읽기 도구만 있다.
+      // 이 갈래가 CLI 인자 조립보다 앞에 있고, buildAgentInvocation도 status "cli"가 아니면 거절한다(chat-argv.js).
       if (record.status === "api") {
         return runApiTurn({ agent, prompt, permissionMode, workspace: canonicalWorkspace, enriched, emitEvent });
       }
@@ -189,7 +209,7 @@ function createRunAgent(ctx) {
 
   function runApiTurn({ agent, prompt, permissionMode, workspace, enriched, emitEvent }) {
     if (!ctx.geminiApi) {
-      return { promise: Promise.resolve({ ok: false, error: "Gemini API 참여자가 연결되어 있지 않습니다." }), cancel: () => {} };
+      return { promise: Promise.resolve({ ok: false, error: "Gemini API 모드가 연결되어 있지 않습니다." }), cancel: () => {} };
     }
     let turn = null;
     let cancelled = false;

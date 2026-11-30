@@ -10,6 +10,7 @@ const globals = require("globals");
 const RENDERER_FILES = [
   "src/chat.js",
   "src/settings.js",
+  "src/settings-gemini-key.js",
   "src/chat-markdown.js",
   "src/usage-view.js",
   "src/awaiting-view.js",

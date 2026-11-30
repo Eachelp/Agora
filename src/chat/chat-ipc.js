@@ -104,7 +104,7 @@ function createChatFeature(options) {
   // 프로세스를 새로 띄우는 runAgentProcess에 그대로 위임한다. 권한·작업 폴더·argv 계산은
   // makeRunAgent에 남는다. 테스트는 options로 주입한다.
   const harnessAdapter = options.harnessAdapter || new ProcessHarnessAdapter();
-  // Gemini API 참여자(providers/gemini-api.js). main.js만 넘기고, 없으면 그 참여자가 목록에 오르지 않는다.
+  // Gemini(@agy)의 API 모드(providers/gemini-api.js). main.js만 넘기고, 없으면 토글이 보이지 않고 늘 AGY CLI 방식이다.
   const geminiApi = options.geminiApi || null;
   // 계정 전환 트랜잭션이 열린 provider → token. 같은 provider에서 전환·로그아웃·로그인 준비·
   // 초기화가 겹치지 않게 막는다(마지막 writer가 이기는 상황 방지).
@@ -168,7 +168,7 @@ function createChatFeature(options) {
     capabilityService = options.capabilities || createCapabilityService({
       agyAccessPaused: agyAccessPaused(),
       // 시험이 실제 자격 증명·네트워크에 닿지 않게 main.js가 넘길 때만 붙인다.
-      ...(geminiApi ? { extraProviders: (opts) => geminiApi.records(opts) } : {}),
+      ...(geminiApi ? { apiMode: geminiApi } : {}),
       cache: {
         get: () => ensureStore()?.getConfig()?.capabilityCache || null,
         set: (value) => ensureStore()?.patchConfig({ capabilityCache: value }),
@@ -495,6 +495,7 @@ function createChatFeature(options) {
   const { sessionState } = Object.assign(ctx, createRooms(ctx));
   const {
     providersPayload,
+    refreshApiProvider,
     refreshStaleModelCatalogs,
     startProviderRecheck,
   } = Object.assign(ctx, createProviderUpdates(ctx));
@@ -515,6 +516,8 @@ function createChatFeature(options) {
     notifyProviderAccountChanged,
     providerVersion,
     chooseWorkspace,
+    // 설정 창에서 Gemini API 키를 저장·지운 뒤 main이 부른다.
+    refreshApiProvider,
   };
 }
 

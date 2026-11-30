@@ -7,6 +7,7 @@ const CHANNELS = Object.freeze({
   ACCOUNT: "settings:account",
   ACCOUNT_LOGIN: "settings:account-login",
   WIPE_ALL: "settings:wipe-all",
+  GEMINI_KEY: "settings:gemini-key",
   ANCHORMIND: "settings:anchormind",
   USAGE: "settings:usage",
   APPEARANCE: "appearance:update",
@@ -19,6 +20,8 @@ contextBridge.exposeInMainWorld("settingsApi", {
   fonts: () => ipcRenderer.invoke(CHANNELS.FONTS),
   account: (value) => ipcRenderer.invoke(CHANNELS.ACCOUNT, value),
   wipeAll: () => ipcRenderer.invoke(CHANNELS.WIPE_ALL),
+  // Gemini API 키: { action: "save", key } | { action: "clear" }. 응답에는 키 값이 없고 출처(data.geminiKey)만 있다.
+  geminiKey: (value) => ipcRenderer.invoke(CHANNELS.GEMINI_KEY, value),
   // AnchorMind 기억 애드온: { action: "check" | "choose-folder" }.
   anchorMind: (value) => ipcRenderer.invoke(CHANNELS.ANCHORMIND, value),
   usage: () => ipcRenderer.invoke(CHANNELS.USAGE),

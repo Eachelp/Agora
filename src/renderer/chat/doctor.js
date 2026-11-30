@@ -75,6 +75,18 @@ function renderDoctor() {
 
     const actions = document.createElement("div");
     actions.className = "doctor-item-actions";
+    if (diagnostic.connection === "api-key" && diagnostic.installed !== true) {
+      // 키는 설정 > 계정의 Gemini API 키 줄에서 넣는다. 발급 안내는 그 옆에 남긴다.
+      const keyButton = document.createElement("button");
+      keyButton.className = "button button-small button-primary";
+      keyButton.type = "button";
+      keyButton.textContent = "키 입력";
+      keyButton.addEventListener("click", () => {
+        closeDoctor();
+        window.chatApi.openSettings("accounts");
+      });
+      actions.append(keyButton);
+    }
     if (diagnostic.installed !== true && diagnostic.installUrl) {
       const install = document.createElement("button");
       install.className = "button button-small";

@@ -149,7 +149,7 @@ function agentUnavailableReason(agent) {
 function agentUnavailableShort(agent) {
   if (!agent) return "담당자 없음";
   if (agent.enabled === false) return "세션에서 꺼짐";
-  // API 키로 부르는 참여자(gemini-api.js)는 설치할 CLI가 없다.
+  // API 모드 참여자(gemini-api.js)는 설치할 CLI가 없다.
   if (!agent.available) return agent.connection === "api-key" ? "키 없음" : "CLI 없음";
   return "";
 }

@@ -254,9 +254,12 @@ function openAgentPopover(anchor, agentId) {
       status.textContent = "API 키 확인됨 · 읽기 전용(파일 수정은 Claude·Codex)";
     } else {
       status.classList.add("is-warning");
-      status.textContent = provider.reason || "CLI를 사용할 수 없습니다.";
+      status.textContent = provider.reason || (provider.connection === "api-key" ? "API 키를 확인할 수 없습니다." : "CLI를 사용할 수 없습니다.");
     }
     root.append(status);
+
+    // Gemini의 "API 모드"(gemini-api.js). 일시 중지·키 없음 상태에서도 보인다. 그 상태에서 빠져나오는 길이기 때문이다.
+    if (provider.apiMode) root.append(makeApiModeField(agentId, provider));
 
     // 참가 토글
     const enableToggle = document.createElement("input");
@@ -341,7 +344,7 @@ function openAgentPopover(anchor, agentId) {
     const isWriteMode = sessionMeta?.permissionMode === "workspace-write";
     // 저장된 autoApprove 값은 쓰기 모드에서만 실제로 적용됩니다.
     // 읽기 모드에서는 체크표시를 시각적으로 해제해 "자동 승인이 켜져 있다"는 오해를 막습니다.
-    // API 참여자(gemini-api)는 읽기 도구만 있어 승인할 것이 없다.
+    // API 모드 참여자는 읽기 도구만 있어 승인할 것이 없다.
     const readOnlyApi = provider.status === "api";
     autoApproveToggle.checked = isWriteMode && !readOnlyApi && Boolean(config.autoApprove);
     autoApproveToggle.disabled = !provider.available || !isWriteMode || readOnlyApi;
@@ -394,21 +397,65 @@ function openAgentPopover(anchor, agentId) {
     });
     confirmAutoApprove.addEventListener("click", () => saveAutoApprove(true));
 
-    if (provider.status === "gui-only" || provider.status === "absent" || provider.status === "paused") {
+    // 일시 중지의 까닭은 위 상태 줄이 이미 보인다(같은 문장을 두 번 적지 않는다).
+    if (provider.connection === "api-key" && !provider.available) {
+      // API 키로 부르는 모드인데 키가 없거나 모델 목록을 못 받았다. 까닭은 위 상태 줄에 있고, 여기서는 키를 넣는 곳으로 보낸다.
+      root.append(makeApiKeyActions());
+    } else if (provider.status === "gui-only" || provider.status === "absent") {
       const hint = document.createElement("p");
       hint.className = "popover-hint";
-      hint.textContent =
-        provider.status === "gui-only"
-          ? "GUI 앱은 감지되었지만 CLI가 없어 채팅에는 참여할 수 없습니다."
-          : provider.status === "paused"
-            ? provider.reason || "이용 정책 때문에 일시 중지했습니다."
-            // API 키로 부르는 참여자는 설치할 CLI가 없다. 키가 없거나 모델 목록을 못 받은 까닭은 위 상태 줄이 보인다.
-            : provider.connection === "api-key"
-              ? "API 키가 확인되면 참여할 수 있습니다. 키 발급 안내는 환경 진단에 있습니다."
-              : "CLI가 설치되어 있지 않습니다.";
+      hint.textContent = provider.status === "gui-only"
+        ? "GUI 앱은 감지되었지만 CLI가 없어 채팅에는 참여할 수 없습니다."
+        : "CLI가 설치되어 있지 않습니다.";
       root.append(hint);
     }
   });
+}
+
+// Gemini 팝오버의 "API 모드" 토글. 바꾸면 main이 설정을 저장하고 다시 탐지해 모든 방의 참가자와 화면을 갱신한다.
+// 답하는 중이면 main이 거절하고 까닭을 알린다(call이 알림을 띄운다). 끝나면 새 상태로 팝오버를 다시 연다.
+function makeApiModeField(agentId, provider) {
+  const toggle = document.createElement("input");
+  toggle.type = "checkbox";
+  toggle.checked = Boolean(provider.apiMode?.enabled);
+  toggle.title = "켜면 API 키로 Gemini API를 부릅니다(대화와 읽기만). 끄면 AGY CLI 방식입니다.";
+  toggle.addEventListener("change", async () => {
+    const enabled = toggle.checked;
+    // 저장이 끝나기 전까지 체크는 지금 설정을 나타낸다.
+    toggle.checked = !enabled;
+    toggle.disabled = true;
+    const result = await call(window.chatApi.setGeminiApiMode(enabled));
+    toggle.disabled = false;
+    if (!result) return;
+    if (Array.isArray(result.providers)) providers = result.providers;
+    if (Array.isArray(result.diagnostics)) diagnostics = result.diagnostics;
+    renderHeader();
+    if (!doctorBackdrop.hidden) renderDoctor();
+    // 칩은 참가자 알림(onAgents)으로 다시 그려졌을 수 있다. 지금 있는 칩을 찾아 새 목록으로 다시 연다.
+    const chip = agentChips.querySelector(`[data-agent-id="${agentId}"]`);
+    if (chip && !popover.hidden) openAgentPopover(chip, agentId);
+  });
+  return makeField("API 모드", toggle);
+}
+
+// API 모드인데 키가 없을 때: 한 줄 안내와 [키 입력](설정 > 계정의 Gemini API 키 줄을 연다).
+function makeApiKeyActions() {
+  const box = document.createElement("div");
+  const hint = document.createElement("p");
+  hint.className = "popover-hint";
+  hint.textContent = "API 키를 넣으면 바로 참여합니다.";
+  const actions = document.createElement("div");
+  actions.className = "popover-actions";
+  const keyButton = document.createElement("button");
+  keyButton.type = "button";
+  keyButton.textContent = "키 입력";
+  keyButton.addEventListener("click", () => {
+    closePopover();
+    window.chatApi.openSettings("accounts");
+  });
+  actions.append(keyButton);
+  box.append(hint, actions);
+  return box;
 }
 
 async function configureAgent(agentId, patch) {

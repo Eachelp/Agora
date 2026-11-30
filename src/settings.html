@@ -313,12 +313,32 @@
             <div class="provider-groups" id="provider-groups"></div>
           </section>
 
+          <section class="setting-section" aria-labelledby="gemini-key-title">
+            <div class="section-title-row">
+              <div>
+                <h2 id="gemini-key-title">Gemini API 키</h2>
+                <p class="section-help">Gemini 참여자의 API 모드가 이 키로 Gemini API를 부릅니다. 키는 이 PC의 자격 증명 저장소에만 두고 화면에 다시 보이지 않습니다.</p>
+              </div>
+            </div>
+            <div class="color-field">
+              <label class="color-label" for="gemini-key-input">API 키</label>
+              <div class="color-input-wrapper">
+                <input id="gemini-key-input" type="password" autocomplete="off" spellcheck="false" placeholder="Google AI Studio에서 받은 키" />
+                <button class="button button-primary" id="gemini-key-save" type="button">저장</button>
+                <button class="button" id="gemini-key-clear" type="button">지우기</button>
+              </div>
+            </div>
+            <p class="inline-note" id="gemini-key-status" aria-live="polite">불러오는 중</p>
+            <p class="inline-note">무료 키로 보낸 내용은 Google이 제품 개선에 쓰고 사람 검토자가 볼 수 있습니다. 기밀 자료를 다룬다면 결제가 연결된 프로젝트의 키를 쓰세요.</p>
+          </section>
+
           <section class="setting-section wipe-section" aria-labelledby="wipe-title">
             <div class="section-title-row">
               <h2 id="wipe-title">이 PC 정리</h2>
             </div>
             <p class="wipe-hint">
-              이 PC를 반납하거나 넘길 때, 저장된 모든 로그인과 계정 정보를 지웁니다.
+              이 PC를 반납하거나 넘길 때, 저장된 모든 로그인과 계정 정보, Agora에 저장한 Gemini API 키를 지웁니다.
+              아틀리에가 저장한 Gemini 키는 다른 앱의 것이라 그대로 남고, 남아 있으면 Gemini의 API 모드가 계속 그 키를 씁니다.
               다른 기기의 로그인은 그대로 남습니다. 되돌릴 수 없습니다.
             </p>
             <button class="button danger-button" id="wipe-all" type="button">이 PC에서 모든 로그인 지우기</button>
@@ -345,6 +365,7 @@
     </div>
 
     <script src="./usage-view.js"></script>
+    <script src="./settings-gemini-key.js"></script>
     <script src="./settings.js"></script>
   </body>
 </html>

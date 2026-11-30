@@ -1,19 +1,27 @@
 "use strict";
-// Gemini API 참여자(@gemini-api)의 공급자 지식: 키, 모델 목록, 사고 단계, 탐지 레코드.
+// Gemini(@agy)의 "API 모드": AI Studio API 키로 Gemini REST API를 직접 부른다. 키, 모델 목록, 사고 단계, 탐지 레코드.
 //
-// AGY(Antigravity CLI)와는 다른 참여자다. AGY는 소비자 구독을 CLI로 부르고, 이쪽은 AI Studio API 키로
-// Gemini API를 직접 부른다(Antigravity 약관이 소비자 구독을 다른 앱에서 감싸는 것을 막는다, agy-policy.js).
-// 실행 파일이 없으므로 registry의 CLI 탐지를 거치지 않고, 탐지 서비스의 extraProviders로 목록에 더한다.
+// AGY CLI 방식(소비자 구독을 agy로 부름)은 Antigravity 약관 때문에 멈춰 있다(agy-policy.js). 사용자가 참여자 Gemini의
+// 팝오버에서 API 모드를 켜면 탐지 서비스가 agy 정의 자리에 이 모듈의 레코드를 둔다(provider-capabilities.js의 apiMode).
+// 그동안 agy 실행 파일은 한 번도 띄우지 않는다. 모드를 끄면 AGY CLI 탐지로 돌아간다.
 //
-// 키는 아틀리에(AIG/atelier)가 Windows 자격 증명 관리자에 저장해 둔 것을 같이 읽는다. 사용자가 정했다(2026-11-30).
-// Agora는 키를 쓰지 않고 읽기만 한다. 키 값은 로그·대화·설정 파일에 남기지 않는다.
-const CREDENTIAL_TARGET = "atelier/gemini-api-key";
-const GEMINI_API_ID = "gemini-api";
+// 키를 읽는 순서: Agora가 저장한 키(AGORA_CREDENTIAL_TARGET) → 없으면 아틀리에(AIG/atelier)가 저장한 키(사용자 결정, 2026-11-30).
+// Agora는 자기 항목에만 쓰고 지운다. 아틀리에 항목은 다른 앱 것이라 읽기만 한다. 키 값은 로그·대화·설정 파일·화면 응답에 남기지 않는다.
+// 자격 증명 저장소는 호출자(main.js)가 넣어 준다. 이 모듈은 credential-store를 직접 부르지 않아 시험이 실제 저장소에 닿지 않는다.
+const AGORA_CREDENTIAL_TARGET = "agora/gemini-api-key";
+const ATELIER_CREDENTIAL_TARGET = "atelier/gemini-api-key";
+// 자격 증명 항목의 사용자 이름. Windows 저장소의 기본값("antigravity")을 쓰지 않는다.
+const CREDENTIAL_USERNAME = "agora";
+// API 모드를 두는 참여자. 화면 이름은 Gemini, 색·로고·별칭은 AGY 정의를 그대로 쓴다.
+const API_MODE_PROVIDER_ID = "agy";
 const ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models";
-// 탐지가 CLI 목록과 함께 기다리므로 짧게 둔다(오프라인이면 이만큼 늦어진다).
+// 키 발급 주소. 진단의 [키 발급 안내]가 열고, 외부 주소 허용 목록에도 오른다(channels-app.js).
+const KEY_URL = "https://aistudio.google.com/apikey";
+// 탐지가 CLI 목록과 함께 기다리므로 짧게 둔다(오프라인이면 이만큼 늦어진다). 키 저장 전 확인도 같은 시간을 쓴다.
 const LIST_TIMEOUT_MS = 8000;
 // 모델 목록은 자주 바뀌지 않는다. 탐지 때마다 묻지 않게 잠깐 들고 있는다.
 const MODEL_CACHE_MS = 10 * 60 * 1000;
+const NO_KEY_REASON = "Gemini API 키가 없습니다. 설정 > 계정에서 키를 넣으세요. 아틀리에에 등록한 키가 있으면 같이 씁니다.";
 
 // Gemini 3부터 쓰는 공통 사고 단계. 표에 없는 모델에는 이것을 열고, 받지 않으면 API의 거절 문장을 그대로 보인다.
 const GENERIC_THINKING_LEVELS = Object.freeze(["low", "medium", "high"]);
@@ -94,13 +102,13 @@ const PERMISSIONS = Object.freeze({
   "workspace-write": Object.freeze({ supported: true, enforcement: "api-read-only" }),
 });
 
-function baseRecord() {
+// 참여자 정의(agy.js의 definition)에서 id·이름·색·별칭을 받아 API 모드 레코드의 바탕을 만든다.
+function baseRecord(def) {
   return {
-    id: GEMINI_API_ID,
-    name: "Gemini API",
-    color: "#4285f4",
-    // "gemini"는 AGY가 쓴다(agy.js). 겹치지 않는 이름만 둔다.
-    aliases: [GEMINI_API_ID, "제미나이"],
+    id: def.id,
+    name: def.name,
+    color: def.color,
+    aliases: [...(def.aliases || [def.id])],
     commandPath: null,
     needsShell: false,
     version: null,
@@ -112,15 +120,14 @@ function baseRecord() {
     // CLI가 아니라 API 키로 연결하는 레코드라는 표지. 키가 없을 때(status "absent")에도 남아 있어서
     // 진단·팝오버가 CLI 설치 대신 키 안내를 고르는 근거가 된다(provider-capabilities.js의 connectionOf).
     connection: "api-key",
-    // 진단의 [키 발급 안내]가 여는 주소. 외부 주소 허용 목록에도 오른다(channels-app.js).
-    installUrl: "https://aistudio.google.com/apikey",
+    installUrl: KEY_URL,
     loginCommand: null,
   };
 }
 
-function absentRecord(reason) {
+function absentRecord(def, reason) {
   return {
-    ...baseRecord(),
+    ...baseRecord(def),
     status: "absent",
     reason,
     models: [],
@@ -130,10 +137,10 @@ function absentRecord(reason) {
   };
 }
 
-function readyRecord(models) {
+function readyRecord(def, models) {
   const defaultId = pickDefaultModel(models);
   return {
-    ...baseRecord(),
+    ...baseRecord(def),
     status: "api",
     reason: "",
     models: models.map((model) => model.id),
@@ -148,46 +155,137 @@ function readyRecord(models) {
   };
 }
 
-// 탐지 서비스가 부르는 extraProviders. 키를 읽고 모델 목록을 물어 레코드 하나를 돌려준다.
-// 실패해도 CLI 탐지를 막지 않도록 언제나 레코드를 돌려주고, 목록 조회에는 시간 제한을 둔다.
-function createGeminiApiProvider({ readKey, fetch: fetchImpl = globalThis.fetch, now = Date.now } = {}) {
-  let cached = null;
+// 오류 문장에 키가 섞여 나가지 않게 지운다(HTTP 응답 본문을 오류에 싣는 곳이 있다).
+function scrubKey(message, key) {
+  const text = String(message || "");
+  return key ? text.split(key).join("(키)") : text;
+}
 
-  async function key() {
-    if (typeof readKey !== "function") return "";
+async function listModelsWithTimeout(key, fetchImpl) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), LIST_TIMEOUT_MS);
+  try {
+    return await listModels({ key, fetch: fetchImpl, signal: controller.signal });
+  } catch (error) {
+    const message = error?.name === "AbortError" ? "응답 시간 초과" : (error?.message || String(error));
+    throw new Error(scrubKey(message, key).slice(0, 200));
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// credentials: { read(target), write(target, value, username), delete(target) }. 호출자가 넣는다(main.js는 credential-store).
+// getMode·setMode: API 모드 켜짐 여부를 앱 설정에 읽고 쓴다(main.js의 settings.json geminiApiMode).
+function createGeminiApiProvider({
+  credentials = null, fetch: fetchImpl = globalThis.fetch, now = Date.now, getMode = () => false, setMode = () => {},
+} = {}) {
+  let cached = null;
+  // 키 출처("agora" | "atelier" | "none"). 설정 창을 그릴 때마다 저장소를 두 번 읽지 않게 들고 있다가 저장·지우기에 비운다.
+  let knownSource = null;
+
+  async function readTarget(target) {
+    if (typeof credentials?.read !== "function") return "";
     try {
-      return normalizeKey(await readKey(CREDENTIAL_TARGET));
+      return normalizeKey(await credentials.read(target));
     } catch {
       return "";
     }
   }
 
-  async function records({ force = false } = {}) {
-    if (!force && cached && now() - cached.at < MODEL_CACHE_MS) return [cached.record];
-    const apiKey = await key();
-    if (!apiKey) {
-      return [absentRecord("Gemini API 키가 없습니다. 아틀리에의 설정 > 모델 연결에서 등록하면 같이 씁니다.")];
-    }
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), LIST_TIMEOUT_MS);
+  // 지금 쓸 키와 그 출처. Agora 항목이 먼저다.
+  async function resolveKey() {
+    const own = await readTarget(AGORA_CREDENTIAL_TARGET);
+    if (own) return { key: own, source: "agora" };
+    const atelier = await readTarget(ATELIER_CREDENTIAL_TARGET);
+    if (atelier) return { key: atelier, source: "atelier" };
+    return { key: "", source: "none" };
+  }
+
+  async function readKey() {
+    const { key, source } = await resolveKey();
+    knownSource = source;
+    return key;
+  }
+
+  // 화면에 보내는 키 상태. 키 값은 싣지 않는다. refresh면 들고 있던 출처를 버리고 다시 읽는다(아틀리에 키는 밖에서 바뀔 수 있다).
+  async function keyStatus({ refresh = false } = {}) {
+    if (refresh || !knownSource) await readKey();
+    return { source: knownSource };
+  }
+
+  function invalidate() {
+    cached = null;
+    knownSource = null;
+  }
+
+  // 탐지 서비스가 API 모드인 정의 자리에서 부른다(provider-capabilities.js). 언제나 레코드를 돌려주고 던지지 않는다.
+  async function record(def, { force = false } = {}) {
+    if (!force && cached && now() - cached.at < MODEL_CACHE_MS) return { ...cached.record };
+    const apiKey = await readKey();
+    if (!apiKey) return absentRecord(def, NO_KEY_REASON);
     try {
-      const models = await listModels({ key: apiKey, fetch: fetchImpl, signal: controller.signal });
-      const record = models.length ? readyRecord(models) : absentRecord("이 키로 부를 수 있는 Gemini 모델이 없습니다.");
-      cached = { at: now(), record };
-      return [record];
+      const models = await listModelsWithTimeout(apiKey, fetchImpl);
+      const next = models.length ? readyRecord(def, models) : absentRecord(def, "이 키로 부를 수 있는 Gemini 모델이 없습니다.");
+      cached = { at: now(), record: next };
+      return { ...next };
     } catch (error) {
-      const message = error?.name === "AbortError" ? "응답 시간 초과" : (error?.message || String(error));
       // 키는 있지만 목록을 못 받았다. 다음 탐지 때 다시 묻는다.
-      return [absentRecord(`Gemini 모델 목록을 받지 못했습니다: ${message.slice(0, 200)}`)];
-    } finally {
-      clearTimeout(timer);
+      return absentRecord(def, `Gemini 모델 목록을 받지 못했습니다: ${error.message}`);
     }
   }
 
-  return { records, readKey: key };
+  // 설정 창의 [저장]: 입력한 키로 모델 목록을 먼저 받아 본 뒤 Agora 항목에 저장한다. 실패하면 저장하지 않고 까닭을 던진다.
+  async function saveKey(raw) {
+    const key = normalizeKey(raw);
+    if (!key) throw new Error("키를 입력하세요.");
+    if (/\s/.test(key) || key.length > 200) throw new Error("키 형식이 올바르지 않습니다.");
+    if (typeof credentials?.write !== "function") throw new Error("이 PC에서는 키를 저장할 수 없습니다.");
+    let models;
+    try {
+      models = await listModelsWithTimeout(key, fetchImpl);
+    } catch (error) {
+      throw new Error(`키를 확인하지 못해 저장하지 않았습니다: ${error.message}`);
+    }
+    if (!models.length) throw new Error("이 키로 부를 수 있는 Gemini 모델이 없어 저장하지 않았습니다.");
+    try {
+      await credentials.write(AGORA_CREDENTIAL_TARGET, key, CREDENTIAL_USERNAME);
+    } catch (error) {
+      throw new Error(`키를 저장하지 못했습니다: ${scrubKey(error?.message || String(error), key)}`);
+    } finally {
+      invalidate();
+    }
+    return { source: "agora", modelCount: models.length };
+  }
+
+  // 설정 창의 [지우기]와 "이 PC에서 모든 로그인 지우기": Agora 항목만 지운다. 아틀리에 항목은 건드리지 않는다.
+  async function clearKey() {
+    if (typeof credentials?.delete !== "function") throw new Error("이 PC에서는 저장한 키를 지울 수 없습니다.");
+    try {
+      await credentials.delete(AGORA_CREDENTIAL_TARGET);
+    } catch (error) {
+      throw new Error(`저장한 키를 지우지 못했습니다: ${error?.message || String(error)}`);
+    } finally {
+      invalidate();
+    }
+  }
+
+  return {
+    providerId: API_MODE_PROVIDER_ID,
+    // 탐지 서비스가 정의마다 묻는다: 이 정의를 지금 API로 부르는가.
+    isEnabled: (providerId) => providerId === API_MODE_PROVIDER_ID && Boolean(getMode()),
+    modeEnabled: () => Boolean(getMode()),
+    setModeEnabled: (enabled) => setMode(Boolean(enabled)),
+    record,
+    readKey,
+    keyStatus,
+    saveKey,
+    clearKey,
+    invalidate,
+  };
 }
 
 module.exports = {
-  CREDENTIAL_TARGET, ENDPOINT, GEMINI_API_ID, GENERIC_THINKING_LEVELS, PERMISSIONS,
+  AGORA_CREDENTIAL_TARGET, API_MODE_PROVIDER_ID, ATELIER_CREDENTIAL_TARGET, ENDPOINT, GENERIC_THINKING_LEVELS, KEY_URL,
+  NO_KEY_REASON, PERMISSIONS,
   createGeminiApiProvider, listModels, normalizeKey, pickDefaultModel, thinkingEffortsForModel,
 };

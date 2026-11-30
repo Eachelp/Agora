@@ -211,7 +211,7 @@ test("창 blur 시 composer focus를 실제로 놓고 복귀 시 되돌린다", 
 });
 
 test("자동 승인은 패널에서 명시적으로 확인한 뒤에만 저장한다", async () => {
-  const body = rendererSection('    const autoApproveToggle = document.createElement("input");', '\n    if (provider.status === "gui-only"');
+  const body = rendererSection('    const autoApproveToggle = document.createElement("input");', '\n    // 일시 중지의 까닭은 위 상태 줄이');
   const calls = [];
   function element() {
     return { hidden: false, append() {}, focus() {}, addEventListener(type, handler) { this[type] = handler; } };

@@ -1,12 +1,12 @@
 "use strict";
-// Gemini API 참여자(@gemini-api)의 대화 한 차례. 프로세스 대신 HTTP 호출이다.
+// Gemini(@agy)의 API 모드 대화 한 차례(providers/gemini-api.js). 프로세스 대신 HTTP 호출이다.
 //
 // 대화 기록은 방이 만든 프롬프트(chat-prompt.js)에 이미 들어 있어 따로 싣지 않는다. CLI 참여자도
 // 매 차례 새 프로세스에 같은 프롬프트를 받는다. 도구는 워크스페이스 읽기 셋뿐이고 쓰기 방에서도 같다 —
 // 파일 수정은 Claude·Codex가 맡는다(사용자 결정, 2026-11-30). 아틀리에 gemini-chat-agent.js에서 옮겼다.
 const fs = require("node:fs");
 const path = require("node:path");
-const { ENDPOINT } = require("../providers/gemini-api");
+const { ENDPOINT, NO_KEY_REASON } = require("../providers/gemini-api");
 const { toolStarted, toolFinished } = require("../providers/output-events");
 const { ToolError, createWorkspaceFileTools } = require("./gemini-file-tools");
 
@@ -54,7 +54,7 @@ const TOOL_DECLARATIONS = Object.freeze([
 
 function systemInstruction(permissionMode) {
   const lines = [
-    "당신은 Agora 대화방의 참여자 'Gemini API'입니다. 다른 참여자(Claude·Codex 등)와 사용자가 함께 있습니다.",
+    "당신은 Agora 대화방의 참여자 'Gemini'(@agy)입니다. Gemini API로 연결되어 있습니다. 다른 참여자(Claude·Codex 등)와 사용자가 함께 있습니다.",
   ];
   if (permissionMode === "chat") {
     lines.push("이 대화에서는 워크스페이스를 읽을 수 없습니다. 파일 내용이 필요하면 사용자에게 권한을 올려 달라고 요청하세요.");
@@ -148,7 +148,7 @@ function runGeminiTurn({
   }
 
   const promise = (async () => {
-    if (!key) return { ok: false, error: "Gemini API 키가 없습니다. 아틀리에의 설정 > 모델 연결에서 등록해 주세요." };
+    if (!key) return { ok: false, error: NO_KEY_REASON };
     if (!model) return { ok: false, error: "Gemini 모델이 정해지지 않았습니다." };
     const useTools = permissionMode !== "chat" && Boolean(workspace);
     const tools = useTools ? createWorkspaceFileTools({ root: workspace }) : null;

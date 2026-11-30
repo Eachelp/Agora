@@ -150,8 +150,11 @@ function createCapabilityService(options = {}) {
   // cache: { get(): object|null, set(object): void } — 저장 위치는 호출자가 결정합니다.
   const cache = options.cache || { get: () => null, set: () => {} };
   const now = typeof options.now === "function" ? options.now : () => Date.now();
-  // CLI 말고 API로 부르는 참여자(gemini-api.js). 실행 파일이 없어 프로브 없이 목록 끝에 더한다.
-  const extraProviders = typeof options.extraProviders === "function" ? options.extraProviders : null;
+  // API 모드(gemini-api.js): { isEnabled(defId), record(def, { force }) }. 켜진 정의는 CLI 탐지(discoverOne)를 통째로 건너뛰고
+  // 이 레코드를 그 자리에 둔다. 그래서 실행 파일을 찾거나 띄우지 않고, CLI 모델 목록 캐시도 읽거나 쓰지 않는다.
+  const apiMode = options.apiMode && typeof options.apiMode.isEnabled === "function" && typeof options.apiMode.record === "function"
+    ? options.apiMode
+    : null;
 
   let records = null;
   let discovering = null;
@@ -242,6 +245,34 @@ function createCapabilityService(options = {}) {
     if (!result.ok) return null;
     const models = parseModelListing(result.stdout);
     return models.length > 0 ? ["default", ...models] : null;
+  }
+
+  function apiModeOn(def) {
+    try {
+      return Boolean(apiMode?.isEnabled(def.id));
+    } catch {
+      return false;
+    }
+  }
+
+  // API 모드 레코드. 만드는 쪽이 던지면 키 없음과 같은 모양으로 둔다(CLI 탐지로 떨어지지 않는다).
+  async function apiRecord(def, { force = false } = {}) {
+    try {
+      return await apiMode.record(def, { force });
+    } catch (error) {
+      const reason = `Gemini API 상태를 확인하지 못했습니다: ${String(error?.message || error).slice(0, 200)}`;
+      return {
+        id: def.id, name: def.name, color: def.color, aliases: [...def.aliases], status: "absent", reason,
+        commandPath: null, needsShell: false, version: null, models: [], modelOptions: [], efforts: [],
+        allowCustomModel: false, supportsImages: false, permissions: def.permissions, guiInstalled: false,
+        authStatus: "unauthenticated", authReason: reason, connection: "api-key", installUrl: null, loginCommand: null,
+      };
+    }
+  }
+
+  // 정의 하나를 지금 모드(API·CLI)에 맞게 탐지한다.
+  function discoverDef(def, persistedCache, { force = false } = {}) {
+    return apiModeOn(def) ? apiRecord(def, { force }) : discoverOne(def, persistedCache, { force });
   }
 
   async function discoverOne(def, persistedCache, { force = false } = {}) {
@@ -512,18 +543,10 @@ function createCapabilityService(options = {}) {
       // 지연보다 안정성이 중요합니다.
       const results = [];
       for (const def of PROVIDER_DEFS) {
-        results.push(await discoverOne(def, persistedCache, { force }));
+        results.push(await discoverDef(def, persistedCache, { force }));
       }
       persistPatches(results);
-      let extra = [];
-      if (extraProviders) {
-        try {
-          extra = (await extraProviders({ force })) || [];
-        } catch {
-          extra = [];
-        }
-      }
-      records = [...results, ...extra];
+      records = results;
       return records;
     })();
     discovering = run;
@@ -605,12 +628,38 @@ function createCapabilityService(options = {}) {
     return (records || []).find((record) => record.id === id) || null;
   }
 
-  // 지금 탐지된 레코드 전부(CLI 정의 순서 뒤에 extraProviders). defs는 CLI 정의뿐이라 API 참여자가 빠진다.
+  // 지금 탐지된 레코드 전부(정의 순서).
   function getRecords() {
     return [...(records || [])];
   }
 
-  return { discover, refreshStaleCatalogs, hasStaleCatalogs, getRecord, getRecords, defs: PROVIDER_DEFS };
+  // 정의 하나만 다시 탐지해 목록의 그 자리를 바꾼다(API 모드 토글, 키 저장·지우기). 앞서 시작한 탐지·배경 갱신이 끝나기를
+  // 기다린 뒤 지금 모드로 다시 만든다. 기다리지 않으면 먼저 시작한 탐지가 옛 모드의 레코드로 목록을 덮는다.
+  async function refreshProvider(id, { force = false } = {}) {
+    const def = PROVIDER_DEFS.find((entry) => entry.id === id);
+    for (const pending of [discovering, refreshing]) {
+      if (!pending) continue;
+      try {
+        await pending;
+      } catch {
+        // 앞선 탐지가 실패해도 이 정의는 따로 다시 만든다.
+      }
+    }
+    if (!records) return discover();
+    if (!def) return records;
+    let persistedCache = null;
+    try {
+      persistedCache = cache.get() || null;
+    } catch {
+      // 캐시를 읽지 못하면 캐시 없이 탐지한다.
+    }
+    const next = await discoverDef(def, persistedCache, { force });
+    persistPatches([next]);
+    records = records.map((record) => (record.id === id ? next : record));
+    return records;
+  }
+
+  return { discover, refreshStaleCatalogs, hasStaleCatalogs, getRecord, getRecords, refreshProvider, defs: PROVIDER_DEFS };
 }
 
 // 지금 이 참여자를 부를 수 있는가. CLI는 실행 파일이 확인된 상태(cli), API는 키와 모델이 확인된 상태(api)다.

@@ -4,7 +4,7 @@ const path = require("node:path");
 const { createProviderSnapshots } = require("./provider-usage");
 const { agyAccessPaused } = require("./providers/agy-policy");
 const { createGeminiApiProvider } = require("./providers/gemini-api");
-const { readCredential } = require("./credential-store");
+const { readCredential, writeCredential, deleteCredential } = require("./credential-store");
 const { createAccountSwitching } = require("./agora/account-switching");
 const { createAnchorMind } = require("./agora/anchormind-client");
 const {
@@ -111,6 +111,12 @@ let isQuitting = false;
 // prepareAgent 콜백은 나중(실제 에이전트 실행 시점)에만 호출되므로, accountSwitching이
 // 뒤에서 할당돼도 안전합니다. (순환 초기화: chatFeature ↔ accountSwitching)
 let accountSwitching = null;
+// Gemini(@agy)의 API 모드. 켜짐 여부는 settings.json의 geminiApiMode, 키는 OS 자격 증명 저장소(Agora 항목 → 없으면 아틀리에 항목).
+const geminiApi = createGeminiApiProvider({
+  credentials: { read: readCredential, write: writeCredential, delete: deleteCredential },
+  getMode: () => readSettings().geminiApiMode === true,
+  setMode: (enabled) => writeSettings({ geminiApiMode: enabled === true }),
+});
 // AnchorMind 기억 애드온. onStatus는 만드는 동안 불리지 않으므로 chatFeature보다 먼저 만들어도 된다(위 accountSwitching과 같은 순환 초기화).
 const anchorMind = createAnchorMind({
   getSettings: readSettings,
@@ -130,8 +136,7 @@ const chatFeature = createChatFeature({
     const megabytes = Number(readSettings().agentOutputHardLimitMB);
     return Number.isFinite(megabytes) && megabytes > 0 ? Math.floor(megabytes * 1024 * 1024) : null;
   },
-  // Gemini API 참여자. 키는 아틀리에가 자격 증명 관리자에 저장한 것을 같이 읽는다(gemini-api.js).
-  geminiApi: createGeminiApiProvider({ readKey: readCredential }),
+  geminiApi,
   anchorMind,
 });
 
@@ -294,7 +299,8 @@ function quitApp() {
 function registerIpcHandlers() {
   ipcMain.handle("settings:get", async () => ({
     ok: true,
-    data: await getSettingsData(),
+    // 설정 창을 열거나 새로고침할 때는 Gemini 키 출처를 다시 읽는다(아틀리에 키는 Agora 밖에서 바뀐다).
+    data: await getSettingsData({ refreshGeminiKey: true }),
   }));
   ipcMain.handle("settings:usage", async () => ({
     ok: true,
@@ -402,10 +408,34 @@ function registerIpcHandlers() {
     }
   });
 
-  // 반납용: 이 PC의 모든 CLI 로그인·저장 계정을 지운다. 되돌릴 수 없다.
-  ipcMain.handle("settings:wipe-all", async () => {
+  // 설정 > 계정의 Gemini API 키 줄: { action: "save", key } | { action: "clear" }. 키 값은 응답에 싣지 않는다.
+  ipcMain.handle("settings:gemini-key", async (_event, input) => {
     try {
-      const { failures } = await wipeAllAccounts();
+      if (input?.action === "save") await geminiApi.saveKey(input.key);
+      else if (input?.action === "clear") await geminiApi.clearKey();
+      else return { ok: false, error: "알 수 없는 Gemini API 키 작업입니다." };
+      await chatFeature.refreshApiProvider();
+      return { ok: true, data: await getSettingsData() };
+    } catch (error) {
+      return { ok: false, error: error.message || String(error) };
+    }
+  });
+
+  // 반납용: 이 PC의 모든 CLI 로그인·저장 계정과 Agora가 저장한 Gemini API 키를 지운다. 되돌릴 수 없다.
+  // 아틀리에가 저장한 Gemini 키는 다른 앱 것이라 그대로 둔다.
+  ipcMain.handle("settings:wipe-all", async () => {
+    // 키 지우기는 CLI 로그인 지우기가 실패해도 따로 한다.
+    const keyFailures = [];
+    try {
+      await geminiApi.clearKey();
+      await chatFeature.refreshApiProvider();
+    } catch (error) {
+      // 저장소를 쓸 수 없는 PC처럼 지울 키가 처음부터 없으면 실패로 알리지 않는다.
+      if ((await geminiApi.keyStatus({ refresh: true })).source === "agora") keyFailures.push(`Gemini API 키: ${error.message || String(error)}`);
+    }
+    try {
+      const { failures: accountFailures } = await wipeAllAccounts();
+      const failures = [...accountFailures, ...keyFailures];
       const data = await getSettingsData();
       if (failures.length > 0) {
         return { ok: false, error: `일부 계정을 지우지 못했습니다:\n${failures.join("\n")}`, data };
@@ -546,7 +576,7 @@ function codexAccountRows() {
   }));
 }
 
-async function getSettingsData({ forceUsage = false } = {}) {
+async function getSettingsData({ forceUsage = false, refreshGeminiKey = false } = {}) {
   const settings = readSettings();
   const { enabled, folder, startCommand, stopCommand } = settings.anchorMind || {};
   const { codexUsage, agy, claude } = await loadProviderSnapshots(forceUsage);
@@ -569,6 +599,8 @@ async function getSettingsData({ forceUsage = false } = {}) {
       { id: "agy", label: "AGY", accounts: agy.accounts, loginDisabledReason: agyAccessPaused() ? "일시 중지(Antigravity 약관)" : "" },
     ],
     usage: [claude.usage, codexUsage, agy.usage],
+    // 키 값이 아니라 출처만("agora" | "atelier" | "none").
+    geminiKey: await geminiApi.keyStatus({ refresh: refreshGeminiKey }),
     anchorMind: { enabled, folder, startCommand, stopCommand, status: anchorMind.status() },
   };
 }

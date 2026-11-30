@@ -21,6 +21,12 @@ function registerAppChannels(ctx) {
     })
   );
 
+  // Gemini 팝오버의 "API 모드" 토글. 저장 → 다시 탐지 → 방 참가자 갱신·화면 알림까지 끝낸 목록을 돌려준다.
+  ctx.ipcMain.handle(
+    "chat:gemini-api-mode:set",
+    ctx.wrap(async ({ enabled }) => ctx.setApiMode(enabled === true))
+  );
+
   ctx.ipcMain.handle(
     "chat:open-external",
     ctx.wrap(async ({ url }) => {

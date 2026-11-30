@@ -5,6 +5,7 @@ const INVOKE = Object.freeze({
   STATE: "chat:state",
   PROVIDERS_REFRESH: "chat:providers:refresh",
   OPEN_EXTERNAL: "chat:open-external",
+  GEMINI_API_MODE: "chat:gemini-api-mode:set",
   OPEN_SETTINGS: "chat:open-settings",
   USAGE: "chat:usage",
   APPEARANCE_GET: "chat:appearance:get",
@@ -75,6 +76,8 @@ contextBridge.exposeInMainWorld("chatApi", {
   providersRefresh: () => ipcRenderer.invoke(INVOKE.PROVIDERS_REFRESH),
   openExternal: (url) => ipcRenderer.invoke(INVOKE.OPEN_EXTERNAL, { url }),
   openSettings: (section) => ipcRenderer.send(INVOKE.OPEN_SETTINGS, section),
+  // Gemini 팝오버의 "API 모드" 토글. 응답은 새 공급자 목록(providers·diagnostics)이다.
+  setGeminiApiMode: (enabled) => ipcRenderer.invoke(INVOKE.GEMINI_API_MODE, { enabled: enabled === true }),
   usage: (force = false) => ipcRenderer.invoke(INVOKE.USAGE, { force }),
   // 창을 새로고침하면 main이 다시 밀어 주지 않으므로, 시작할 때 저장된 화면 설정을 직접 가져온다.
   appearanceGet: () => ipcRenderer.invoke(INVOKE.APPEARANCE_GET),

@@ -13,10 +13,38 @@ const PROVIDER_RECHECK_INTERVAL_MS = 60 * 60 * 1000;
 function createProviderUpdates(ctx) {
   // renderer로 가는 공급자 목록은 전부 여기서 만든다(첫 화면 상태·broadcast·재탐지).
   function providersPayload(records) {
+    const providers = toPublicProviders(records, { claudeObservations: ctx.claudeObservations() });
+    // API 모드를 둘 수 있는 참여자(Gemini)에는 토글의 지금 값을 싣는다. 팝오버가 이 칸이 있을 때만 토글을 그린다.
+    const apiModeId = ctx.geminiApi?.providerId;
     return {
-      providers: toPublicProviders(records, { claudeObservations: ctx.claudeObservations() }),
+      providers: apiModeId
+        ? providers.map((provider) => (provider.id === apiModeId ? { ...provider, apiMode: { enabled: ctx.geminiApi.modeEnabled() } } : provider))
+        : providers,
       diagnostics: toDiagnostics(records),
     };
+  }
+
+  // API 모드를 지금 설정대로 다시 만들어 방과 화면에 알린다(토글, 키 저장·지우기). 모드가 꺼져 있으면 키가 바뀌어도
+  // AGY CLI 레코드는 그대로이므로 모델 목록 캐시만 비운다.
+  async function refreshApiProvider({ modeChanged = false } = {}) {
+    const api = ctx.geminiApi;
+    if (!api) return null;
+    api.invalidate();
+    if (!modeChanged && !api.modeEnabled()) return null;
+    const records = await ctx.ensureCapabilityService().refreshProvider(api.providerId, { force: true });
+    if (!ctx.shuttingDown) publishProviders(records);
+    return records;
+  }
+
+  // Gemini 팝오버의 "API 모드" 토글. 어느 방에서든 Gemini가 답하는 중이면 바꾸지 않는다(답 도중에 실행 방식이 바뀐다).
+  async function setApiMode(enabled) {
+    const api = ctx.geminiApi;
+    if (!api) throw new Error("이 앱에서는 Gemini API 모드를 쓸 수 없습니다.");
+    const busy = [...ctx.rooms.values()].some((room) => room.state().typing.includes(api.providerId));
+    if (busy) throw new Error("Gemini가 답하는 중에는 API 모드를 바꿀 수 없습니다. 답이 끝난 뒤 다시 바꿔 주세요.");
+    if (api.modeEnabled() !== Boolean(enabled)) api.setModeEnabled(Boolean(enabled));
+    const records = await refreshApiProvider({ modeChanged: true });
+    return providersPayload(records);
   }
 
   // 모델 목록이 바뀌면 방 참가자의 모델 해석(fable → 실제 옵션 등)도 다시 계산하고
@@ -67,7 +95,7 @@ function createProviderUpdates(ctx) {
     if (typeof ctx.providerRecheckTimer.unref === "function") ctx.providerRecheckTimer.unref();
   }
 
-  return { providersPayload, publishProviders, refreshStaleModelCatalogs, startProviderRecheck };
+  return { providersPayload, publishProviders, refreshApiProvider, setApiMode, refreshStaleModelCatalogs, startProviderRecheck };
 }
 
 module.exports = { createProviderUpdates };

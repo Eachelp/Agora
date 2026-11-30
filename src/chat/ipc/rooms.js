@@ -40,8 +40,7 @@ function publicMeta(meta) {
 function createRooms(ctx) {
   function buildRoomAgents(meta) {
     const records = ctx.ensureCapabilityService();
-    // 탐지된 레코드 전부가 참가자다. defs는 CLI 정의뿐이라 그것만 돌면 API 참여자(gemini-api.js)가 방에 들지 못한다.
-    // getRecords가 없는 탐지 서비스(시험의 가짜)는 예전처럼 defs를 돈다.
+    // 탐지된 레코드 전부가 참가자다(API 모드 Gemini도 agy 자리에 있다). getRecords가 없는 탐지 서비스(시험의 가짜)는 defs를 돈다.
     if (typeof records.getRecords === "function") {
       return roomAgentsFromCapabilities(records.getRecords(), meta?.agents || {});
     }
