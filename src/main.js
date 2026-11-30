@@ -2,6 +2,7 @@ const { app, BrowserWindow, Menu, Tray, nativeImage, ipcMain, shell, dialog } = 
 const fs = require("node:fs");
 const path = require("node:path");
 const { createProviderSnapshots } = require("./provider-usage");
+const { createOfficialUsage } = require("./official-usage");
 const { agyAccessPaused } = require("./providers/agy-policy");
 const { createGeminiApiProvider } = require("./providers/gemini-api");
 const { readCredential, writeCredential, deleteCredential } = require("./credential-store");
@@ -170,7 +171,6 @@ const {
   codexAccountSwitcher,
   claudeAccountSwitcher,
   antigravityAccountSwitcher,
-  claudeLiveStore,
   cleanupCodexProxyConfig,
   teardownCodexProxyOnQuit,
   startCodexLogin,
@@ -188,11 +188,18 @@ const {
 
 // 설정 창과 채팅 사이드바의 계정·사용량 묶음은 provider-usage.js가 만듭니다.
 const { loadProviderSnapshots, getUsageData } = createProviderSnapshots({
-  codexAccountSwitcher,
   claudeAccountSwitcher,
   antigravityAccountSwitcher,
-  claudeLiveStore,
   getClaudeAuthStatus,
+  // 사용량은 공식 CLI가 자기 로그인으로 읽는다(claude -p /usage, codex app-server account/rateLimits/read).
+  // /usage를 모르는 Claude CLI 버전은 settings.json에 기억해 같은 버전에서는 다시 부르지 않는다(모델로 가 한도를 쓰지 않게).
+  officialUsage: createOfficialUsage({
+    providerCommand: (providerId) => chatFeature.providerCommand(providerId),
+    memory: {
+      get: () => readSettings().officialUsage || null,
+      set: (value) => writeSettings({ officialUsage: value }),
+    },
+  }),
   providerVersion: (providerId) => chatFeature.providerVersion(providerId),
   agyAccessPaused: agyAccessPaused(),
 });

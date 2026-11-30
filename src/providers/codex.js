@@ -54,9 +54,12 @@ function cliCandidates(platform, env, home) {
   ];
 }
 
-// --- 모델 목록 조회 ---
+// --- App Server 요청(모델 목록·사용량) ---
 
-function probeCodexModelCatalog(commandPath, needsShell, timeoutMs = 8000, deps = {}) {
+// `codex app-server --stdio`에 JSON-RPC 요청 하나를 보내고 결과를 받는다. 악수는 C3 App Server client와 같다:
+// initialize 응답을 받은 뒤 initialized 알림을 먼저 보내고 요청(id 2)을 보낸다. 로그인은 CLI가 스스로 쓴다.
+// 돌려주는 값: { ok: true, result } | { ok: false, reason }. 던지지 않는다.
+function codexAppServerRequest(commandPath, needsShell, { method, params = {}, timeoutMs = 8000 } = {}, deps = {}) {
   return new Promise((resolve) => {
     let child;
     let settled = false;
@@ -68,7 +71,7 @@ function probeCodexModelCatalog(commandPath, needsShell, timeoutMs = 8000, deps 
       try { child?.kill(); } catch { /* 이미 끝난 프로세스면 끌 것이 없다. */ }
       resolve(value);
     };
-    const timer = setTimeout(() => finish(null), timeoutMs);
+    const timer = setTimeout(() => finish({ ok: false, reason: "응답 시간 초과" }), timeoutMs);
     if (typeof timer.unref === "function") timer.unref();
     const spawnFn = deps.spawnFn || spawn;
     try {
@@ -79,11 +82,11 @@ function probeCodexModelCatalog(commandPath, needsShell, timeoutMs = 8000, deps 
         stdio: ["pipe", "pipe", "ignore"],
       });
     } catch {
-      finish(null);
+      finish({ ok: false, reason: "Codex CLI를 실행하지 못했습니다" });
       return;
     }
-    child.on("error", () => finish(null));
-    child.on("close", () => finish(null));
+    child.on("error", () => finish({ ok: false, reason: "Codex CLI를 실행하지 못했습니다" }));
+    child.on("close", () => finish({ ok: false, reason: "Codex CLI가 응답 없이 끝났습니다" }));
     child.stdout.on("data", (chunk) => {
       buffer += String(chunk);
       const lines = buffer.split(/\r?\n/);
@@ -92,33 +95,53 @@ function probeCodexModelCatalog(commandPath, needsShell, timeoutMs = 8000, deps 
         let message;
         try { message = JSON.parse(line); } catch { continue; }
         if (message.id === 1 && message.result) {
-          // C3 App Server client와 동일한 handshake: initialize 응답 후 initialized
-          // notification을 먼저 보낸 뒤 model/list를 요청한다(BLOCKER 3).
           child.stdin.write(`${JSON.stringify({ method: "initialized" })}\n`);
-          child.stdin.write(`${JSON.stringify({ id: 2, method: "model/list", params: { includeHidden: false, limit: 100 } })}\n`);
+          child.stdin.write(`${JSON.stringify({ id: 2, method, params })}\n`);
         }
-        if (message.id === 2 && Array.isArray(message.result?.data)) {
-          const modelOptions = message.result.data
-            .filter((item) => !item.hidden && /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,63}$/.test(item.model))
-            .map((item) => ({
-              id: item.model,
-              label: item.displayName || item.model,
-              isDefault: Boolean(item.isDefault),
-              efforts: (item.supportedReasoningEfforts || [])
-                .map((entry) => entry.reasoningEffort)
-                .filter((effort) => /^[A-Za-z0-9._-]+$/.test(effort)),
-            }));
-          finish(modelOptions.length > 0 ? modelOptions : null);
+        if (message.id === 1 && message.error) finish({ ok: false, reason: "Codex CLI가 연결을 거절했습니다" });
+        if (message.id === 2) {
+          if (message.error) {
+            const text = String(message.error.message || "").slice(0, 120);
+            finish({ ok: false, reason: text ? `Codex CLI가 요청을 거절했습니다(${text})` : "Codex CLI가 요청을 거절했습니다" });
+          } else {
+            finish({ ok: true, result: message.result });
+          }
         }
       }
     });
-    child.stdin.on("error", () => finish(null));
+    child.stdin.on("error", () => finish({ ok: false, reason: "Codex CLI에 요청을 보내지 못했습니다" }));
     child.stdin.write(`${JSON.stringify({
       id: 1,
       method: "initialize",
       params: { clientInfo: { name: "agora", version: "1.0.1" }, capabilities: { experimentalApi: true } },
     })}\n`);
   });
+}
+
+// 모델 목록(model/list). 실패하면 null(호출자가 이전 목록을 유지).
+async function probeCodexModelCatalog(commandPath, needsShell, timeoutMs = 8000, deps = {}) {
+  const reply = await codexAppServerRequest(commandPath, needsShell, {
+    method: "model/list",
+    params: { includeHidden: false, limit: 100 },
+    timeoutMs,
+  }, deps);
+  if (!reply.ok || !Array.isArray(reply.result?.data)) return null;
+  const modelOptions = reply.result.data
+    .filter((item) => !item.hidden && /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,63}$/.test(item.model))
+    .map((item) => ({
+      id: item.model,
+      label: item.displayName || item.model,
+      isDefault: Boolean(item.isDefault),
+      efforts: (item.supportedReasoningEfforts || [])
+        .map((entry) => entry.reasoningEffort)
+        .filter((effort) => /^[A-Za-z0-9._-]+$/.test(effort)),
+    }));
+  return modelOptions.length > 0 ? modelOptions : null;
+}
+
+// 사용량(account/rateLimits/read). Codex CLI가 자기 로그인으로 읽는다. Agora는 토큰을 읽지 않는다.
+function readCodexRateLimits(commandPath, needsShell, timeoutMs = 12000, deps = {}) {
+  return codexAppServerRequest(commandPath, needsShell, { method: "account/rateLimits/read", params: {}, timeoutMs }, deps);
 }
 
 // --- 명령 인자 ---
@@ -252,6 +275,7 @@ module.exports = {
   definition,
   cliCandidates,
   probeCodexModelCatalog,
+  readCodexRateLimits,
   codexArgv,
   invocation,
   parseCodexLine,

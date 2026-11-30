@@ -1,0 +1,242 @@
+"use strict";
+// 사용량 막대(설정 창·채팅 사이드바)를 공식 CLI에게 물어 채운다. Claude는 `claude -p /usage`, Codex는 App Server의
+// account/rateLimits/read다. 두 CLI가 자기 로그인으로 조회하므로 Agora는 로그인 토큰을 읽지도, 사용량 서버를 직접
+// 부르지도 않는다(Anthropic 약관은 Claude Code 밖의 도구가 OAuth 토큰을 다루는 것을 막는다). 공식 경로가 실패해도
+// 직접 호출로 되돌아가지 않고 까닭을 보인다.
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { spawn } = require("node:child_process");
+const { rateWindowLabel } = require("./codex-usage-label");
+const { readCodexRateLimits } = require("./providers/codex");
+
+// 사용량 막대를 다시 묻는 최소 간격. 예전 직접 조회의 캐시와 같다(설정 창의 [새로고침]은 force로 건너뛴다).
+const USAGE_TTL_MS = 60000;
+// `/usage`는 모델을 부르지 않는 로컬 명령이다(약 1초). 세션을 디스크에 남기지 않는다.
+const CLAUDE_USAGE_ARGS = Object.freeze(["-p", "/usage", "--output-format", "json", "--no-session-persistence"]);
+const CLAUDE_USAGE_TIMEOUT_MS = 20000;
+const MAX_OUTPUT_BYTES = 1024 * 1024;
+
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+
+// Claude가 문장으로 주는 초기화 시각("Dec 6, 12pm (Asia/Seoul)", "3:30pm (Asia/Seoul)")을 읽는다.
+// 이 PC의 시간대이면 ISO 시각으로 바꿔 화면이 "12/6 12:00 (3일 후 초기화)"처럼 보이게 하고, 다른 시간대이면 한국어 문장으로 옮긴다.
+// 읽지 못하면 원문 그대로 둔다.
+function claudeResetText(raw, now = new Date(), localZone = Intl.DateTimeFormat().resolvedOptions().timeZone) {
+  const text = String(raw || "").trim();
+  const match = /^(?:([A-Za-z]{3,9})\.?\s+(\d{1,2}),?\s+(?:at\s+)?)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)\s*(?:\(([^)]+)\))?$/i.exec(text);
+  if (!match) return text;
+  const [, monthName, dayText, hourText, minuteText, meridiem, zone] = match;
+  const month = monthName ? MONTHS.indexOf(monthName.slice(0, 3).toLowerCase()) : -1;
+  if (monthName && month < 0) return text;
+  let hour = Number(hourText) % 12;
+  if (meridiem.toLowerCase() === "pm") hour += 12;
+  const minute = Number(minuteText || 0);
+  if (hour > 23 || minute > 59) return text;
+  if (zone && zone !== localZone) {
+    const date = monthName ? `${month + 1}월 ${Number(dayText)}일 ` : "";
+    const clock = `${hour < 12 ? "오전" : "오후"} ${hour % 12 || 12}시${minute ? ` ${minute}분` : ""}`;
+    return `${date}${clock} (${zone})`;
+  }
+  const at = new Date(now);
+  at.setSeconds(0, 0);
+  at.setHours(hour, minute);
+  if (monthName) {
+    at.setMonth(month, Number(dayText));
+    // 연도가 없다. 이미 하루 넘게 지난 날짜면 내년이다(12월에 받은 "Jan 2").
+    if (at.getTime() < now.getTime() - 24 * 60 * 60 * 1000) at.setFullYear(at.getFullYear() + 1);
+  } else if (at.getTime() <= now.getTime()) {
+    at.setDate(at.getDate() + 1);
+  }
+  return at.toISOString();
+}
+
+// 막대 이름은 아는 것만 한국어로 옮긴다. 모르는 이름은 원문 그대로 둔다.
+// "Current session"은 5시간 구간으로 본다(2026-12-01 출력에는 그 줄이 없어 문구는 확인하지 못했다).
+function claudeGaugeName(name) {
+  const value = String(name || "").trim();
+  if (/^current session$/i.test(value)) return { label: "5시간" };
+  if (/^current week \(all models\)$/i.test(value)) return { label: "주간" };
+  const scoped = /^current week \((.+)\)$/i.exec(value);
+  if (scoped) return { label: `${scoped[1]} · 주간`, scope: scoped[1], window: "주간" };
+  return { label: value };
+}
+
+// `/usage`의 result 문장에서 "이름: N% used · resets …" 줄만 막대로 읽는다. 아래의 기여도 줄("83%  Start fresh …")은
+// "이름:" 꼴이 아니라 읽지 않는다.
+function parseClaudeUsageText(text, now = new Date()) {
+  const gauges = [];
+  for (const line of String(text || "").split(/\r?\n/)) {
+    const match = /^\s*([^:\n]{1,80}?):\s*(\d{1,3}(?:\.\d+)?)%\s+used\b(?:\s*[·•|-]\s*resets?\s+(.+?))?\s*$/i.exec(line);
+    if (!match) continue;
+    const percent = Math.min(100, Math.max(0, Math.round(Number(match[2]))));
+    gauges.push({ ...claudeGaugeName(match[1]), usedPercent: percent, resetText: match[3] ? claudeResetText(match[3], now) : "" });
+  }
+  return gauges;
+}
+
+// `claude -p /usage --output-format json`의 응답을 받아들일지 정한다. 로컬 명령으로 답한 것(local_command "usage",
+// num_turns 0)만 받는다. 모델이 실제로 불린 응답(num_turns > 0 또는 total_cost_usd > 0)은 이 CLI 버전이 명령을 모르고
+// 모델에 보내 사용자의 한도를 쓴 것이다. 그때만 unsupported로 알려 같은 버전에서는 다시 부르지 않게 한다.
+// 모델을 부르지 않고 끝난 비정상 응답(로그인 풀림, 일시적 오류 등)은 이번 조회만 실패로 알리고 다음에 다시 부른다.
+function readClaudeUsageResponse(stdout, now = new Date()) {
+  const text = String(stdout || "").trim();
+  let data = null;
+  for (const candidate of [text, ...text.split(/\r?\n/).reverse()]) {
+    if (!candidate.startsWith("{")) continue;
+    try {
+      data = JSON.parse(candidate);
+      break;
+    } catch {
+      // 다음 줄을 본다.
+    }
+  }
+  if (!data || typeof data !== "object") return { ok: false, reason: "응답을 해석하지 못했습니다" };
+  const modelCalled = Number(data.num_turns) > 0 || Number(data.total_cost_usd) > 0;
+  if (modelCalled) {
+    return { ok: false, unsupported: true, reason: "이 Claude CLI는 /usage를 모델에 보냈습니다(사용량 조회를 지원하지 않음)" };
+  }
+  if (data.is_error) return { ok: false, reason: "Claude CLI가 오류를 알렸습니다" };
+  if (data.local_command !== "usage") return { ok: false, reason: "Claude CLI가 사용량을 돌려주지 않았습니다" };
+  const gauges = parseClaudeUsageText(data.result, now);
+  if (gauges.length === 0) return { ok: false, reason: "사용량 문구를 해석하지 못했습니다" };
+  return { ok: true, gauges };
+}
+
+// stdin은 닫고(입력을 기다리지 않게) 인자는 배열 그대로 넘긴다. .cmd 셸을 거칠 때도 인자에 셸 특수문자가 없다.
+function runClaudeUsageCommand({ commandPath, needsShell, cwd, env, timeoutMs = CLAUDE_USAGE_TIMEOUT_MS, spawnFn = spawn }) {
+  return new Promise((resolve) => {
+    let child;
+    let stdout = "";
+    let settled = false;
+    const finish = (value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(value);
+    };
+    const timer = setTimeout(() => {
+      try { child?.kill(); } catch { /* 이미 끝났으면 끌 것이 없다. */ }
+      finish({ ok: false, reason: "응답 시간 초과" });
+    }, timeoutMs);
+    if (typeof timer.unref === "function") timer.unref();
+    try {
+      child = spawnFn(needsShell ? `"${commandPath}"` : commandPath, [...CLAUDE_USAGE_ARGS], {
+        cwd, env, shell: Boolean(needsShell), windowsHide: true, stdio: ["ignore", "pipe", "pipe"],
+      });
+    } catch {
+      finish({ ok: false, reason: "Claude CLI를 실행하지 못했습니다" });
+      return;
+    }
+    child.on("error", () => finish({ ok: false, reason: "Claude CLI를 실행하지 못했습니다" }));
+    child.stdout.on("data", (chunk) => {
+      if (stdout.length < MAX_OUTPUT_BYTES) stdout += String(chunk);
+    });
+    child.stderr?.on("data", () => {});
+    child.on("close", () => finish({ ok: true, stdout }));
+  });
+}
+
+// App Server의 rateLimits를 막대로 바꾼다. 기본 한도(rateLimits)의 두 구간과, 따로 오는 한도(rateLimitsByLimitId)의 구간.
+// rateLimitResetCredits와 credits는 쓰지 않는다.
+function codexRateLimitGauges(result, nowMs = Date.now()) {
+  const limits = result?.rateLimits;
+  if (!limits || typeof limits !== "object") return [];
+  const gauges = [];
+  const add = (snapshot, scope) => {
+    for (const key of ["primary", "secondary"]) {
+      const window = snapshot?.[key];
+      if (!window || typeof window !== "object") continue;
+      const resetsAt = Number(window.resetsAt);
+      const resetPassed = Number.isFinite(resetsAt) && resetsAt * 1000 <= nowMs;
+      gauges.push({
+        label: rateWindowLabel({ window_minutes: Number(window.windowDurationMins), scope }),
+        usedPercent: resetPassed ? 0 : Math.min(100, Math.max(0, Number(window.usedPercent) || 0)),
+        resetText: resetPassed ? "이미 초기화됨" : Number.isFinite(resetsAt) ? new Date(resetsAt * 1000).toISOString() : "",
+      });
+    }
+  };
+  add(limits, null);
+  for (const [id, snapshot] of Object.entries(result.rateLimitsByLimitId || {})) {
+    if (!snapshot || id === limits.limitId || snapshot.limitId === limits.limitId) continue;
+    add(snapshot, String(snapshot.limitName || snapshot.limitId || id));
+  }
+  return gauges;
+}
+
+// providerCommand(id): 탐지 서비스가 찾은 실행 파일 { commandPath, needsShell, version } 또는 null(main.js가 넘긴다).
+// memory: { get(), set(value) } — Claude가 /usage를 모르는 CLI 버전을 기억한다(앱을 다시 켜도 같은 버전은 부르지 않는다).
+function createOfficialUsage({
+  providerCommand,
+  memory = { get: () => null, set() {} },
+  spawnFn = spawn,
+  codexRequest = readCodexRateLimits,
+  cwd = null,
+  env = process.env,
+  now = () => Date.now(),
+} = {}) {
+  const cache = new Map();
+
+  async function cached(key, force, load) {
+    const old = cache.get(key);
+    if (!force && old && now() - old.at < USAGE_TTL_MS) return old.value;
+    const value = Promise.resolve().then(load);
+    cache.set(key, { at: now(), value });
+    try {
+      return await value;
+    } catch (error) {
+      if (cache.get(key)?.value === value) cache.delete(key);
+      throw error;
+    }
+  }
+
+  // 사용자의 프로젝트가 아닌 빈 폴더에서 돈다.
+  function neutralDir() {
+    const dir = cwd || path.join(os.tmpdir(), "agora-usage");
+    fs.mkdirSync(dir, { recursive: true });
+    return dir;
+  }
+
+  async function claude({ force = false } = {}) {
+    const command = await providerCommand("claude");
+    if (!command?.commandPath) throw new Error("Claude CLI를 찾지 못했습니다");
+    const unsupported = memory.get()?.claudeUnsupportedVersion;
+    if (unsupported && unsupported === (command.version || "unknown")) {
+      throw new Error("이 Claude CLI 버전은 사용량 조회(/usage)를 지원하지 않습니다");
+    }
+    return cached("claude", force, async () => {
+      const run = await runClaudeUsageCommand({ ...command, cwd: neutralDir(), env, spawnFn });
+      if (!run.ok) throw new Error(run.reason);
+      const reply = readClaudeUsageResponse(run.stdout, new Date(now()));
+      if (!reply.ok) {
+        if (reply.unsupported) memory.set({ ...(memory.get() || {}), claudeUnsupportedVersion: command.version || "unknown" });
+        throw new Error(reply.reason);
+      }
+      return reply.gauges;
+    });
+  }
+
+  async function codex({ force = false } = {}) {
+    const command = await providerCommand("codex");
+    if (!command?.commandPath) throw new Error("Codex CLI를 찾지 못했습니다");
+    return cached("codex", force, async () => {
+      const reply = await codexRequest(command.commandPath, command.needsShell, undefined, { env });
+      if (!reply?.ok) throw new Error(reply?.reason || "응답이 없습니다");
+      const gauges = codexRateLimitGauges(reply.result, now());
+      if (gauges.length === 0) throw new Error("응답에 한도 정보가 없습니다");
+      return gauges;
+    });
+  }
+
+  return { claude, codex };
+}
+
+module.exports = {
+  CLAUDE_USAGE_ARGS,
+  claudeResetText,
+  codexRateLimitGauges,
+  createOfficialUsage,
+  parseClaudeUsageText,
+  readClaudeUsageResponse,
+  runClaudeUsageCommand,
+};

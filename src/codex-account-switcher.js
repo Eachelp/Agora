@@ -9,10 +9,8 @@ const { findWindowsPathMatches } = require("./command-resolution");
 // 예전에는 auth.json을 ~/.agora/codex-switch에 복사해 두고 바꿔 끼우거나 한도가 차면 다른 계정으로 돌렸지만,
 // 구독 계정을 여러 개 돌려 쓰는 것은 약관 위험이 커서 없앴다. 다른 계정으로 바꾸려면 공식 로그인(codex login)으로
 // 새로 로그인하고, 그러면 auth.json이 그 자리에서 바뀐다. codex-switch 폴더는 예전에 남은 복사본을 지울 때만 쓴다.
-const CODEX_USAGE_URL = "https://chatgpt.com/backend-api/wham/usage";
-const USER_AGENT = "codex_cli_rs/0.76.0 (Windows; Agora)";
+// 사용량은 이 파일이 아니라 Codex CLI(app-server의 account/rateLimits/read)가 자기 로그인으로 읽는다(official-usage.js).
 const AUTH_FILE = "auth.json";
-const USAGE_CACHE_TTL_MS = 60000;
 
 class CodexAccountSwitcher {
   constructor(options = {}) {
@@ -26,9 +24,6 @@ class CodexAccountSwitcher {
     // 예전 계정 저장소(복사본·백업). 로그아웃·반납 때 지운다.
     this.switchHome = path.join(this.agoraHome, "codex-switch");
     this.profilesRoot = path.join(this.switchHome, "profiles");
-
-    // Codex 사용량 조회 60초 캐시 (계정 토큰별 분리).
-    this.usageCache = new Map();
 
   }
 
@@ -87,7 +82,8 @@ class CodexAccountSwitcher {
       openAiAuth.chatgpt_account_id ||
       accessPayload.chatgpt_account_id ||
       null;
-    const accessToken = auth?.tokens?.access_token || auth?.access_token || null;
+    // 토큰 값은 들고 다니지 않는다. 로그인돼 있는지만 본다.
+    const hasAccessToken = Boolean(auth?.tokens?.access_token || auth?.access_token);
     const subject = idPayload.sub || accessPayload.sub || null;
     const email = idPayload.email || accessPayload.email || null;
     const displayId =
@@ -99,10 +95,9 @@ class CodexAccountSwitcher {
     const organization = openAiAuth.organization_id || openAiAuth.org_id || null;
 
     return {
-      hasAuth: Boolean(accessToken),
+      hasAuth: hasAccessToken,
       authPath,
       accountId,
-      accessToken,
       subject,
       email,
       displayId,
@@ -121,7 +116,6 @@ class CodexAccountSwitcher {
         hasAuth: false,
         authPath,
         accountId: null,
-        accessToken: null,
         subject: null,
         email: null,
         displayId: null,
@@ -222,170 +216,6 @@ class CodexAccountSwitcher {
       return null;
     }
   }
-
-  normalizeUsageWindow(window, { source = "main", windowKey, scope = null } = {}) {
-    if (!window || typeof window !== "object") return null;
-
-    const usedPercent = Number(window.used_percent ?? window.usedPercent);
-    const absoluteReset = Number(
-      window.resets_at ?? window.reset_at ?? window.resetsAt ?? window.resetAt
-    );
-    const resetAfterSeconds = Number(window.reset_after_seconds ?? window.resetAfterSeconds);
-    const resetsAt = Number.isFinite(absoluteReset)
-      ? absoluteReset
-      : Number.isFinite(resetAfterSeconds)
-        ? Math.floor(Date.now() / 1000 + resetAfterSeconds)
-        : null;
-    const minuteDuration = Number(window.window_minutes ?? window.windowMinutes);
-    const secondDuration = Number(
-      window.limit_window_seconds ??
-      window.limitWindowSeconds ??
-      window.window_seconds ??
-      window.windowSeconds ??
-      window.duration_seconds ??
-      window.durationSeconds ??
-      window.period_seconds ??
-      window.periodSeconds
-    );
-    const windowMinutes = Number.isFinite(minuteDuration) && minuteDuration > 0
-      ? minuteDuration
-      : Number.isFinite(secondDuration) && secondDuration > 0
-        ? secondDuration / 60
-        : null;
-
-    return {
-      used_percent: Number.isFinite(usedPercent) ? usedPercent : 0,
-      window_minutes: windowMinutes,
-      resets_at: Number.isFinite(resetsAt) ? resetsAt : null,
-      source,
-      window_key: windowKey || null,
-      scope,
-    };
-  }
-
-  normalizeRateLimitWindows(rateLimit, { source, scope = null } = {}) {
-    if (!rateLimit || typeof rateLimit !== "object") return [];
-    const candidates = [
-      ["primary", rateLimit.primary_window ?? rateLimit.primaryWindow],
-      ["secondary", rateLimit.secondary_window ?? rateLimit.secondaryWindow],
-    ];
-    const knownKeys = new Set(["primary", "secondary"]);
-    for (const [key, window] of Object.entries(rateLimit)) {
-      if (!/(?:_window|Window)$/.test(key)) continue;
-      const windowKey = key.replace(/_window$/, "").replace(/Window$/, "");
-      if (!windowKey || knownKeys.has(windowKey)) continue;
-      knownKeys.add(windowKey);
-      candidates.push([windowKey, window]);
-    }
-
-    const windows = candidates
-      .map(([windowKey, window]) => this.normalizeUsageWindow(window, { source, windowKey, scope }))
-      .filter(Boolean);
-    return windows;
-  }
-
-  normalizeUsageWindows(payload) {
-    const windows = [];
-    const seen = new Set();
-    const add = (items) => {
-      for (const item of items) {
-        const key = `${item.source}:${item.window_key}`;
-        if (seen.has(key)) continue;
-        seen.add(key);
-        windows.push(item);
-      }
-    };
-
-    add(this.normalizeRateLimitWindows(payload.rate_limit ?? payload.rateLimit, { source: "main" }));
-    const additional = payload.additional_rate_limits ?? payload.additionalRateLimits;
-    if (Array.isArray(additional)) {
-      additional.forEach((item, index) => {
-        if (!item || typeof item !== "object") return;
-        const limitName = String(item.limit_name ?? item.limitName ?? "추가 사용량").trim() || "추가 사용량";
-        add(this.normalizeRateLimitWindows(item.rate_limit ?? item.rateLimit, {
-          source: `additional:${index}:${limitName}`,
-          scope: limitName,
-        }));
-      });
-    }
-    add(this.normalizeRateLimitWindows(payload.code_review_rate_limit ?? payload.codeReviewRateLimit, {
-      source: "code-review",
-      scope: "코드 리뷰",
-    }));
-    return windows;
-  }
-
-  // 더블클릭 사용량 조회는 live ~/.codex/auth.json 기준으로 매번 직접 조회합니다.
-  async fetchCurrentUsage({ force = false } = {}) {
-    if (typeof fetch !== "function") {
-      throw new Error("이 Electron 런타임에서 fetch를 사용할 수 없습니다.");
-    }
-
-    const current = this.readCurrentAuthSummary();
-    if (!current.hasAuth || !current.accessToken) {
-      throw new Error("현재 Codex 로그인 정보가 없습니다.");
-    }
-
-    const key = current.accessToken;
-    const cached = this.usageCache.get(key);
-    if (!force && cached && Date.now() - cached.at < USAGE_CACHE_TTL_MS) {
-      return cached.value;
-    }
-
-    const headers = {
-      Authorization: `Bearer ${current.accessToken}`,
-      "User-Agent": USER_AGENT,
-      Accept: "application/json",
-    };
-
-    if (current.accountId) {
-      headers["ChatGPT-Account-Id"] = current.accountId;
-    }
-
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 12000);
-    let response;
-    try {
-      response = await fetch(CODEX_USAGE_URL, {
-        method: "GET",
-        headers,
-        signal: controller.signal,
-      });
-    } finally {
-      clearTimeout(timeout);
-    }
-
-    if (!response.ok) {
-      throw new Error(`사용량 API가 HTTP ${response.status}를 반환했습니다.`);
-    }
-
-    const payload = await response.json();
-    const windows = this.normalizeUsageWindows(payload);
-    const primary = windows.find((w) => w.source === "main" && w.window_key === "primary") || null;
-    const secondary = windows.find((w) => w.source === "main" && w.window_key === "secondary") || null;
-    const planType = payload.plan_type || payload.planType || current.planType || null;
-    const email = payload.email || current.email || current.displayId || null;
-
-    const value = {
-      profile: {
-        ...current,
-        displayId: email,
-        planType,
-        label: this.formatProfileLabel(email || current.displayId, planType),
-      },
-      source: "backend-api",
-      recordedAt: new Date().toISOString(),
-      rateLimits: {
-        plan_type: planType,
-        primary,
-        secondary,
-        windows,
-      },
-    };
-    this.usageCache.set(key, { at: Date.now(), value });
-    return value;
-  }
-
 }
 
 module.exports = {

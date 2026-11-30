@@ -76,20 +76,16 @@ test("멈춘 동안 사용량 묶음은 AGY 토큰을 읽지 않고 Google 서�
   t.after(() => { global.fetch = originalFetch; clearUsageCache(); });
   global.fetch = async (url) => {
     requests.push(url);
-    if (url === "https://api.anthropic.com/api/oauth/usage") {
-      return { ok: true, status: 200, json: async () => ({ five_hour: { utilization: 30 } }) };
-    }
     throw new Error(`예상하지 못한 주소: ${url}`);
   };
   let tokenReads = 0;
   const snapshots = createProviderSnapshots({
-    codexAccountSwitcher: { async fetchCurrentUsage() { return { rateLimits: {} }; } },
+    officialUsage: { claude: async () => [], codex: async () => [] },
     claudeAccountSwitcher: { listProfiles: () => [] },
     antigravityAccountSwitcher: {
       async read() { tokenReads += 1; return { token: { access_token: "agy-access" } }; },
       listProfiles: () => [{ id: "agy-profile" }],
     },
-    claudeLiveStore: { read: () => ({ claudeAiOauth: { accessToken: "c", refreshToken: "r" } }) },
     getClaudeAuthStatus: async () => ({}),
     providerVersion: () => "1.5.11",
     agyAccessPaused: true,

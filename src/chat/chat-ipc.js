@@ -434,6 +434,16 @@ function createChatFeature(options) {
     return capabilityService?.getRecord?.(id)?.version || null;
   }
 
+  // 사용량을 공식 CLI로 읽을 때 쓰는 실행 파일(main 프로세스 안에서만 쓴다. 화면으로 보내지 않는다).
+  // 설정 창이 채팅 창보다 먼저 열려도 쓸 수 있게 탐지를 기다린다(이미 탐지했으면 캐시를 돌려준다).
+  async function providerCommand(id) {
+    const service = ensureCapabilityService();
+    await service.discover();
+    const record = service.getRecord(id);
+    if (!record?.commandPath || record.status !== "cli") return null;
+    return { commandPath: record.commandPath, needsShell: Boolean(record.needsShell), version: record.version || null };
+  }
+
   // src/chat/ipc/로 나눈 모듈을 조립한다. 모듈은 함께 쓰는 상태와 함수를 ctx 하나로 받는다.
   // let 상태는 접근자로 넘겨 늘 지금 값을 읽게 하고, 모듈이 내놓은 함수도 ctx에 더해 모듈끼리 부를 수 있게 한다.
   // 팩토리는 만들어지는 동안 ctx를 읽지 않는다(이 구역이 ctx를 채우는 도중이다). 시험 chat-ipc-ctx가 이 규칙과
@@ -521,6 +531,7 @@ function createChatFeature(options) {
     showSystemNotice,
     notifyProviderAccountChanged,
     providerVersion,
+    providerCommand,
     chooseWorkspace,
     // 설정 창에서 Gemini API 키를 저장·지운 뒤 main이 부른다.
     refreshApiProvider,

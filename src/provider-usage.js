@@ -1,7 +1,4 @@
 const crypto = require("node:crypto");
-const os = require("node:os");
-const { createClaudeFileStore } = require("./claude-live-credentials");
-const { rateWindowLabel } = require("./codex-usage-label");
 
 const cache = new Map();
 
@@ -194,41 +191,6 @@ function normalizeAgyQuota(data) {
   return [...primaryGauges, ...scopedGauges, ...otherGauges];
 }
 
-const CLAUDE_LIMIT_WINDOWS = { session: WINDOW_5H, weekly: WINDOW_WEEK };
-
-function normalizeClaudeUsage(data) {
-  const windows = [
-    [WINDOW_5H, data?.five_hour],
-    [WINDOW_WEEK, data?.seven_day],
-  ];
-  const main = windows.flatMap(([label, value]) => {
-    const utilization = Number(value?.utilization);
-    if (!Number.isFinite(utilization)) return [];
-    return [{
-      label,
-      usedPercent: clampPercent(utilization),
-      resetText: value.resets_at || "",
-    }];
-  });
-  // 모델 전용 한도(2026-10 기준 Fable 주간)는 limits 배열에 scope.model로 따로 옵니다.
-  // 예전 모델별 필드(seven_day_opus·seven_day_sonnet)는 읽지 않습니다. 다시 채워져 오면
-  // limits와 같은 한도를 두 번 세게 됩니다.
-  const scoped = (Array.isArray(data?.limits) ? data.limits : []).flatMap((limit) => {
-    const scope = String(limit?.scope?.model?.display_name || "").trim();
-    const window = CLAUDE_LIMIT_WINDOWS[limit?.group];
-    const percent = Number(limit?.percent);
-    if (!scope || !window || !Number.isFinite(percent)) return [];
-    return [{
-      label: `${scope} · ${window}`,
-      usedPercent: clampPercent(percent),
-      resetText: limit.resets_at || "",
-      scope,
-      window,
-    }];
-  });
-  return [...main, ...scoped];
-}
-
 async function json(url, options, timeout = 8000) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeout);
@@ -241,44 +203,6 @@ async function json(url, options, timeout = 8000) {
   } finally {
     clearTimeout(timer);
   }
-}
-
-// 사용량 조회는 읽기 전용이다. refresh 토큰은 한 번 쓰면 새 것으로 바뀌는 일회용이라, 여기서 갱신하고
-// 저장에 실패하면 새 토큰이 사라져 Claude CLI 로그인이 조용히 풀린다. 갱신은 CLI가 쓸 때 스스로 한다.
-const CLAUDE_EXPIRED_MESSAGE = "토큰 만료 (Claude를 한 번 쓰면 갱신)";
-class ClaudeTokenExpiredError extends Error {
-  constructor() {
-    super(CLAUDE_EXPIRED_MESSAGE);
-    this.expired = true;
-  }
-}
-
-// credentialStore를 넘기지 않으면 파일 저장소를 사용합니다. (macOS 실사용은 main.js가 Keychain 저장소를 주입)
-async function fetchClaudeUsage({ home = os.homedir(), force = false, credentialStore } = {}) {
-  const store = credentialStore || createClaudeFileStore(home);
-  const credentials = store.read();
-  if (!credentials) throw new Error("Claude 로그인 정보가 없습니다.");
-  const oauth = credentials.claudeAiOauth;
-  if (!oauth?.accessToken) throw new Error("Claude 로그인 정보가 없습니다.");
-  const key = tokenKey("claude", oauth.refreshToken || oauth.accessToken);
-
-  return cached(key, async () => {
-    const request = () => json("https://api.anthropic.com/api/oauth/usage", {
-      headers: {
-        authorization: `Bearer ${oauth.accessToken}`,
-        "anthropic-beta": "oauth-2025-04-20",
-      },
-    });
-
-    let data;
-    try {
-      data = await request();
-    } catch (error) {
-      if (error.status === 401) throw new ClaudeTokenExpiredError();
-      throw error;
-    }
-    return { provider: "claude", gauges: normalizeClaudeUsage(data) };
-  }, { force });
 }
 
 function tierLabel(assist) {
@@ -352,58 +276,26 @@ async function fetchAntigravityIdentity({ credential, force = false } = {}) {
   }, { force });
 }
 
-// Codex 버전에 따라 reset_at 또는 resets_at으로 들어오므로 화면 로직에서는 이 helper만 사용합니다.
-function getResetAtSec(rateWindow) {
-  const resetAt = Number(rateWindow?.resets_at ?? rateWindow?.reset_at);
-  return Number.isFinite(resetAt) ? resetAt : null;
-}
-
-// 현재 live ~/.codex/auth.json의 토큰으로 직접 조회한 rate_limits를 게이지 목록으로 바꿉니다.
-// 설정 창과 채팅 사이드바의 사용량 카드가 같은 형태를 사용합니다.
-function codexUsageGauges(usage) {
-  const { rateLimits } = usage;
-  const gauges = [];
-
-  for (const window of rateLimits.windows || [rateLimits.primary, rateLimits.secondary]) {
-    if (!window) continue;
-
-    // 기록 이후 초기화 시각이 이미 지났으면 실제 사용량은 0으로 리셋된 상태입니다.
-    // 오래된 used_percent를 그대로 보여주면 오해를 부르므로 초기화된 것으로 표시합니다.
-    const resetAtSec = getResetAtSec(window);
-    const resetPassed = Number.isFinite(resetAtSec) && resetAtSec * 1000 <= Date.now();
-
-    gauges.push({
-      label: rateWindowLabel(window),
-      usedPercent: resetPassed ? 0 : Number(window.used_percent) || 0,
-      // 다른 공급자처럼 원본 시각(ISO)만 넘깁니다. 표시 포맷은 usage-view.resetLabel
-      // 한 곳에서만 만듭니다(채팅 사이드바와 설정 창이 그 함수를 공유).
-      resetText: resetPassed
-        ? "이미 초기화됨"
-        : Number.isFinite(resetAtSec) ? new Date(resetAtSec * 1000).toISOString() : "",
-    });
-  }
-
-  return gauges;
-}
-
 // 설정 창과 채팅 사이드바가 함께 쓰는 공급자별 계정·사용량 묶음. 계정 전환기, Claude 로그인 상태 확인,
 // 설치된 CLI 버전(providerVersion)은 main.js가 넘깁니다.
 function createProviderSnapshots({
-  codexAccountSwitcher,
   claudeAccountSwitcher,
   antigravityAccountSwitcher,
-  claudeLiveStore,
   getClaudeAuthStatus,
+  // 공식 CLI로 읽는 사용량(official-usage.js의 createOfficialUsage). main.js가 넘긴다.
+  officialUsage,
   providerVersion,
   // 이용 정책 때문에 AGY를 부르지 않는가(agy-policy.js). main.js가 넘긴다.
   agyAccessPaused = false,
 }) {
+  // 공식 경로가 실패해도 직접 호출로 되돌아가지 않는다. 까닭을 그대로 보인다.
+  const usageError = (error) => `사용량을 읽지 못했습니다: ${error?.message || String(error)}`;
+
   async function loadCodexUsage(forceUsage) {
     try {
-      const usage = await codexAccountSwitcher.fetchCurrentUsage({ force: forceUsage });
-      return { id: "codex", label: "Codex", gauges: codexUsageGauges(usage) };
-    } catch {
-      return { id: "codex", label: "Codex", error: "조회 불가", gauges: [] };
+      return { id: "codex", label: "Codex", gauges: await officialUsage.codex({ force: forceUsage }) };
+    } catch (error) {
+      return { id: "codex", label: "Codex", error: usageError(error), gauges: [] };
     }
   }
 
@@ -455,11 +347,9 @@ function createProviderSnapshots({
 
     let usage;
     try {
-      const data = await fetchClaudeUsage({ force: forceUsage, credentialStore: claudeLiveStore });
-      usage = { id: "claude", label: "Claude", gauges: data.gauges };
+      usage = { id: "claude", label: "Claude", gauges: await officialUsage.claude({ force: forceUsage }) };
     } catch (error) {
-      // 만료는 사용자가 할 일이 있는 상태라 이유를 그대로 보여 준다.
-      usage = { id: "claude", label: "Claude", error: error?.expired ? error.message : "조회 불가", gauges: [] };
+      usage = { id: "claude", label: "Claude", error: usageError(error), gauges: [] };
     }
     return { accounts, usage };
   }
@@ -492,9 +382,7 @@ module.exports = {
   createProviderSnapshots,
   fetchAntigravityIdentity,
   fetchAntigravityUsage,
-  fetchClaudeUsage,
   normalizeAgyQuota,
-  normalizeClaudeUsage,
   pickPrimaryWindows,
   tierLabel,
 };
