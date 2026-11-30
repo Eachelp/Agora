@@ -444,7 +444,7 @@ function createProviderGroup(provider) {
   // 공급자마다 이 PC에 로그인된 계정 하나만 다룬다. 다른 계정은 공식 로그인을 다시 해서 바꾸고,
   // 그러면 지금 로그인이 그 자리에서 바뀐다(계정 전환·저장 계정은 없앴다).
   const signedIn = Boolean(provider.accounts?.length);
-  const addButton = createElement("button", "button", signedIn ? "다른 계정으로 로그인" : "로그인");
+  const addButton = createElement("button", "button", signedIn ? "계정 변경" : "로그인");
   addButton.type = "button";
   addButton.title = provider.loginDisabledReason
     || (signedIn ? "새 계정으로 로그인하면 지금 계정은 이 PC에서 로그아웃됩니다" : "");

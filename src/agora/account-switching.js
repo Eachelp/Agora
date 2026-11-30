@@ -718,7 +718,7 @@ ${error.message}`;
     showAccountNotice(`${providerLabel} 계정 오류\n${error?.message || String(error)}`);
   }
 
-  // 트레이 메뉴: 공급자마다 지금 계정 하나와 '다른 계정으로 로그인'.
+  // 트레이 메뉴: 공급자마다 지금 계정 하나와 '계정 변경'(로그인돼 있지 않으면 '로그인').
   function buildSimpleProviderSubmenu(switcher, provider, providerLabel) {
     let accounts = [];
     try {

@@ -87,7 +87,7 @@ test("설정 renderer는 안전한 DOM API를 쓰고 성공 카드를 남기지 
 
 test("계정 설정은 지금 계정 하나와 로그아웃만 보이고, 전환·저장 계정 삭제는 없다", () => {
   assert.doesNotMatch(settingsJs, /action: "switch"|action: "delete"|"전환"|"삭제 중…"/);
-  assert.match(settingsJs, /signedIn \? "다른 계정으로 로그인" : "로그인"/);
+  assert.match(settingsJs, /signedIn \? "계정 변경" : "로그인"/);
   assert.match(settingsJs, /createElement\("button", "button danger-button", "로그아웃"\)/);
   assert.match(settingsJs, /window\.confirm/);
   assert.match(settingsCss, /\.danger-button/);
