@@ -16,10 +16,9 @@ const SLACK = 100;
 
 const LIMITS = Object.freeze({
   "src/chat.js": 1075,
-  "src/agora/account-switching.js": 1215,
+  "src/agora/account-switching.js": 820,
   "src/settings.js": 937,
   "src/chat/chat-agent-runner.js": 876,
-  "src/codex-account-switcher.js": 870,
 });
 
 function sourceFiles(dir = path.join(ROOT, "src"), found = []) {

@@ -84,10 +84,9 @@ test("멈춘 동안 사용량 묶음은 AGY 토큰을 읽지 않고 Google 서�
   let tokenReads = 0;
   const snapshots = createProviderSnapshots({
     codexAccountSwitcher: { async fetchCurrentUsage() { return { rateLimits: {} }; } },
-    claudeAccountSwitcher: { snapshotCurrent() {}, listProfiles: () => [] },
+    claudeAccountSwitcher: { listProfiles: () => [] },
     antigravityAccountSwitcher: {
       async read() { tokenReads += 1; return { token: { access_token: "agy-access" } }; },
-      async snapshotCurrent() {},
       listProfiles: () => [{ id: "agy-profile" }],
     },
     claudeLiveStore: { read: () => ({ claudeAiOauth: { accessToken: "c", refreshToken: "r" } }) },
@@ -100,12 +99,13 @@ test("멈춘 동안 사용량 묶음은 AGY 토큰을 읽지 않고 Google 서�
   assert.deepEqual([agy.error, agy.gauges], ["조회 중지(약관)", []]);
   assert.equal(tokenReads, 0, "agy 로그인 토큰을 읽지 않는다");
   assert.equal(requests.some((url) => /googleapis\.com/.test(url)), false, "Google 한도·계정 서버에 접속하지 않는다");
-  // 저장된 계정 목록(이 PC의 파일)은 그대로 보인다.
+  // 지금 계정 표시(이 PC의 계정 파일)는 그대로 보인다.
   const { agy: agySnapshot } = await snapshots.loadProviderSnapshots(false);
   assert.deepEqual(agySnapshot.accounts, [{ id: "agy-profile" }]);
 });
 
-test("멈춘 동안 AGY 로그인 전의 계정·한도 조회는 토큰을 읽지 않고 건너뛴다", () => {
+test("멈춘 동안 AGY 로그인은 로그인 정보를 건드리지 않고 거절한다", () => {
   const source = read("src/agora/account-switching.js");
-  assert.match(source, /const credential = ui\.agyAccessPaused \? null : await antigravityAccountSwitcher\.read\(\);/);
+  assert.match(source, /if \(ui\.agyAccessPaused\) throw new Error\("AGY는 Antigravity 약관 때문에 일시 중지돼 있어/);
+  assert.doesNotMatch(source, /antigravityAccountSwitcher\.read\(\)/, "계정 모듈은 AGY 토큰을 읽지 않는다");
 });

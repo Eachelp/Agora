@@ -54,23 +54,24 @@ test("새 이름의 기간 창도 기간 값으로 분류한다", () => {
   assert.equal(rateWindowLabel(windows[0]), "월간");
 });
 
-test("Codex는 활성 저장 프로필은 거부하고 비활성 auth 사본만 삭제한다", (t) => {
+test("Codex 로그아웃은 라이브 auth.json과 예전 복사본 폴더를 지우고, 목록은 라이브 계정 하나만 본다", (t) => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "codepet-codex-"));
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));
   const switcher = new CodexAccountSwitcher({ homeDir: home });
   const liveAuth = path.join(home, ".codex", "auth.json");
-  const profilePath = path.join(home, ".agora", "codex-switch", "profiles", "inactive");
+  const legacy = path.join(home, ".agora", "codex-switch", "profiles", "old-copy");
   fs.mkdirSync(path.dirname(liveAuth), { recursive: true });
-  fs.mkdirSync(profilePath, { recursive: true });
-  fs.writeFileSync(liveAuth, "live");
-  fs.writeFileSync(path.join(profilePath, "auth.json"), "saved");
+  fs.mkdirSync(legacy, { recursive: true });
+  fs.writeFileSync(liveAuth, JSON.stringify({ tokens: { access_token: "a", account_id: "acc-1" } }));
+  fs.writeFileSync(path.join(legacy, "auth.json"), "saved");
 
-  switcher.getProfile = () => ({ key: "active", active: true, profilePath });
-  assert.throws(() => switcher.deleteProfile("active"), /현재 사용 중/);
-  switcher.getProfile = () => ({ key: "inactive", active: false, profilePath });
-  switcher.deleteProfile("inactive");
-  assert.equal(fs.existsSync(profilePath), false);
-  assert.equal(fs.readFileSync(liveAuth, "utf8"), "live");
+  const listed = switcher.listProfiles();
+  assert.equal(listed.length, 1, "예전 복사본은 목록에 오르지 않는다");
+  assert.equal(listed[0].key, "current");
+  assert.deepEqual(switcher.logout(), { live: true, removedProfile: true });
+  assert.equal(fs.existsSync(liveAuth), false);
+  assert.equal(fs.existsSync(path.join(home, ".agora", "codex-switch")), false);
+  assert.deepEqual(switcher.listProfiles(), []);
 });
 
 

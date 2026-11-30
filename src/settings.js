@@ -404,7 +404,7 @@ function createLoginPanel(provider, login) {
     panel.appendChild(createElement(
       "p",
       "login-hint",
-      provider.id === "codex" ? "'전환' 목록에서 새 계정을 고르세요." : "계정 목록을 갱신했습니다."
+      "로그인한 계정으로 바뀌었습니다."
     ));
   } else {
     const reason = login.timedOut
@@ -441,8 +441,13 @@ function createProviderGroup(provider) {
     createElement("h2", "", provider.label)
   );
 
-  const addButton = createElement("button", "button", "계정 추가");
+  // 공급자마다 이 PC에 로그인된 계정 하나만 다룬다. 다른 계정은 공식 로그인을 다시 해서 바꾸고,
+  // 그러면 지금 로그인이 그 자리에서 바뀐다(계정 전환·저장 계정은 없앴다).
+  const signedIn = Boolean(provider.accounts?.length);
+  const addButton = createElement("button", "button", signedIn ? "다른 계정으로 로그인" : "로그인");
   addButton.type = "button";
+  addButton.title = provider.loginDisabledReason
+    || (signedIn ? "새 계정으로 로그인하면 지금 계정은 이 PC에서 로그아웃됩니다" : "");
   addButton.addEventListener("click", () =>
     runAccountAction({ provider: provider.id, action: "login" }, addButton)
   );
@@ -450,11 +455,11 @@ function createProviderGroup(provider) {
   group.appendChild(heading);
   const login = loginStates.get(provider.id);
   if (login) group.appendChild(createLoginPanel(provider, login));
-  addButton.disabled = Boolean(login?.running);
+  addButton.disabled = Boolean(login?.running) || Boolean(provider.loginDisabledReason);
 
   const list = createElement("div", "stack-list");
-  if (!provider.accounts?.length) {
-    list.appendChild(createEmptyState("저장된 계정 없음"));
+  if (!signedIn) {
+    list.appendChild(createEmptyState(provider.loginDisabledReason || "로그인되어 있지 않음"));
     group.appendChild(list);
     return group;
   }
@@ -475,48 +480,18 @@ function createProviderGroup(provider) {
     identity.appendChild(copy);
 
     const actions = createElement("div", "list-actions");
-    const switchButton = createElement(
-      "button",
-      "button",
-      account.active ? "사용 중" : "전환"
-    );
-    switchButton.type = "button";
-    switchButton.disabled = account.active;
-    switchButton.addEventListener("click", () =>
-      runAccountAction(
-        { provider: provider.id, action: "switch", profileKey: account.key },
-        switchButton
-      )
-    );
-    actions.appendChild(switchButton);
-
     const accountLabel = account.email || account.label || provider.label;
-    if (account.active) {
-      // 활성 계정은 저장 프로필만 지울 수 없다(늘 활성이라 삭제가 영영 막힌다).
-      // 대신 "로그아웃"으로 이 PC의 라이브 인증과 저장 정보를 함께 지운다.
-      const logoutButton = createElement("button", "button danger-button", "로그아웃");
-      logoutButton.type = "button";
-      logoutButton.title = "이 PC에서 로그아웃합니다. 다른 기기의 로그인은 그대로 남습니다";
-      logoutButton.addEventListener("click", () => {
-        if (!window.confirm(
-          `이 PC에서 "${accountLabel}" 계정을 로그아웃할까요?\n` +
-          "이 PC에 저장된 로그인 정보가 지워집니다. 다른 기기의 로그인은 그대로 남습니다."
-        )) return;
-        runAccountAction({ provider: provider.id, action: "logout" }, logoutButton);
-      });
-      actions.appendChild(logoutButton);
-    } else {
-      const deleteButton = createElement("button", "button danger-button", "삭제");
-      deleteButton.type = "button";
-      deleteButton.addEventListener("click", () => {
-        if (!window.confirm(`"${accountLabel}" 저장 계정을 삭제할까요?`)) return;
-        runAccountAction(
-          { provider: provider.id, action: "delete", profileKey: account.key },
-          deleteButton
-        );
-      });
-      actions.appendChild(deleteButton);
-    }
+    const logoutButton = createElement("button", "button danger-button", "로그아웃");
+    logoutButton.type = "button";
+    logoutButton.title = "이 PC에서 로그아웃합니다. 다른 기기의 로그인은 그대로 남습니다";
+    logoutButton.addEventListener("click", () => {
+      if (!window.confirm(
+        `이 PC에서 "${accountLabel}" 계정을 로그아웃할까요?\n` +
+        "이 PC의 로그인 정보가 지워집니다. 다른 기기의 로그인은 그대로 남습니다."
+      )) return;
+      runAccountAction({ provider: provider.id, action: "logout" }, logoutButton);
+    });
+    actions.appendChild(logoutButton);
     row.append(identity, actions);
     list.appendChild(row);
   }
@@ -583,13 +558,7 @@ function renderAll(options = {}) {
 }
 
 async function runAccountAction(input, sourceButton) {
-  const busyLabel = input.action === "switch"
-    ? "전환 중…"
-    : input.action === "delete"
-      ? "삭제 중…"
-      : input.action === "logout"
-        ? "로그아웃 중…"
-        : "시작 중…";
+  const busyLabel = input.action === "logout" ? "로그아웃 중…" : "시작 중…";
   setButtonBusy(sourceButton, true, busyLabel);
   try {
     const response = await api.account(input);

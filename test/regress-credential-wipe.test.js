@@ -58,18 +58,23 @@ function blockClaudeLive(home) {
   return dir;
 }
 
-function seedClaudeProfile(switching) {
-  const store = switching.claudeAccountSwitcher.store;
-  store.save({ secret: { claudeAiOauth: { refreshToken: "r", accessToken: "a" } }, email: "me@x.com", active: true });
+// 예전 계정 전환이 남긴 사본 하나를 흉내 낸다(이제 앱은 사본을 만들지 않는다).
+function seedLegacyCopy(store) {
+  fs.mkdirSync(store.dir, { recursive: true });
+  fs.writeFileSync(path.join(store.dir, "0123456789abcdef.json"), JSON.stringify({ key: "0123456789abcdef", secret: {} }));
   return store;
 }
 
-test("Claude 로그아웃: 라이브 자격 증명을 지우지 못하면 실패를 던지고 저장 프로필도 남긴다", { skip: SKIP_MAC_KEYCHAIN }, async (t) => {
+function seedClaudeProfile(switching) {
+  return seedLegacyCopy(switching.claudeAccountSwitcher.store);
+}
+
+test("Claude 로그아웃: 라이브 자격 증명을 지우지 못하면 실패를 던지고 예전 사본도 남긴다", { skip: SKIP_MAC_KEYCHAIN }, async (t) => {
   const { switching, home } = makeSwitching(t);
   blockClaudeLive(home);
   const store = seedClaudeProfile(switching);
   await assert.rejects(switching.logoutProvider("claude"), /Claude 로그인 파일을 지우지 못했습니다/);
-  assert.equal(store.list().length, 1, "아직 로그인 상태이므로 프로필은 그대로다");
+  assert.equal(store.count(), 1, "아직 로그인 상태이므로 사본은 그대로다");
 });
 
 test("AGY 로그아웃: 자격 저장소 삭제가 실패하면 실패를 던진다", async (t) => {
@@ -82,8 +87,7 @@ test("전체 지우기: Claude·AGY 라이브 삭제 실패를 failures로 알�
   const { switching, home } = makeSwitching(t);
   blockClaudeLive(home);
   const claudeStore = seedClaudeProfile(switching);
-  const agyStore = switching.antigravityAccountSwitcher.store;
-  agyStore.save({ secret: { token: { refresh_token: "r" } }, email: "g@x.com", active: true });
+  const agyStore = seedLegacyCopy(switching.antigravityAccountSwitcher.store);
   switching.antigravityAccountSwitcher.clear = async () => { throw new Error("CredDelete 오류"); };
 
   const { failures, results } = await switching.wipeAllAccounts();
@@ -91,8 +95,8 @@ test("전체 지우기: Claude·AGY 라이브 삭제 실패를 failures로 알�
   assert.match(failures.find((f) => f.startsWith("claude:")), /Claude 로그인 파일을 지우지 못했습니다/);
   assert.match(failures.find((f) => f.startsWith("agy:")), /CredDelete 오류/);
   assert.ok(results.codex, "실패한 provider가 있어도 Codex는 지운다");
-  assert.equal(claudeStore.list().length, 0, "저장 프로필은 계속 지운다");
-  assert.equal(agyStore.list().length, 0);
+  assert.equal(claudeStore.count(), 0, "예전 사본은 계속 지운다");
+  assert.equal(agyStore.count(), 0);
 });
 
 test("전체 지우기: 모두 성공하면 failures가 비어 있다", async (t) => {

@@ -72,11 +72,10 @@ test("README가 .agora 저장소·권한·첨부·AGY 구분을 문서화한다"
   assert.match(readme, /워크스페이스와 권한/);
   assert.match(readme, /첨부 파일/);
   assert.match(readme, /IDE와 `agy` CLI는 별개/);
-  // 예전 문구는 "자격 증명은 저장하지 않습니다"였는데 사실이 아니었다 — 계정 전환은
-  // 각 CLI의 auth.json 사본을 ~/.agora 아래에 둔다. 저장하지 않는 것은 비밀번호이고,
-  // 저장하는 것은 인증정보 사본이다. 둘을 구분해 밝히는지 확인한다.
-  assert.match(readme, /비밀번호를 직접 입력받지 않습니다/);
-  assert.match(readme, /인증정보 사본을 이 PC에 저장/);
+  // 계정 전환을 없애면서(2026-11-30) 인증정보 사본도 더 이상 저장하지 않는다. 예전 버전이 남긴 사본을
+  // 지우는 방법까지 밝히는지 확인한다.
+  assert.match(readme, /비밀번호를 직접 입력받지 않고, CLI가 발급한 로그인 인증정보를 복사해 저장하지도 않습니다/);
+  assert.match(readme, /예전 버전의 계정 전환이 남긴 사본/);
 });
 
 test("위험 우회 플래그는 명시적 자동 승인 경로에만 있다", () => {

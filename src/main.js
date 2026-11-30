@@ -135,7 +135,7 @@ const chatFeature = createChatFeature({
   anchorMind,
 });
 
-// 계정 전환·로그인 스크립트·Codex 로컬 프록시 제어는 agora/account-switching.js가
+// 계정 로그인·로그아웃(공급자마다 지금 계정 하나)은 agora/account-switching.js가
 // 담당합니다. 그 모듈은 트레이/채팅 UI를 소유하지 않으므로, 여기서 필요한 함수만 주입합니다.
 accountSwitching = createAccountSwitching({
   electron: { app, shell },
@@ -166,9 +166,7 @@ const {
   claudeAccountSwitcher,
   antigravityAccountSwitcher,
   claudeLiveStore,
-  isCodexProxyModeEnabled,
-  setCodexProxyMode,
-  restoreCodexProxyMode,
+  cleanupCodexProxyConfig,
   teardownCodexProxyOnQuit,
   startCodexLogin,
   logoutProvider,
@@ -178,10 +176,7 @@ const {
   openProviderLoginUrl,
   isProviderLoginRunning,
   getProviderLoginSnapshots,
-  switchCodexAccount,
   buildProviderAccountSubmenu,
-  switchProviderAccount,
-  deleteProviderAccount,
   startProviderLogin,
   getClaudeAuthStatus,
 } = accountSwitching;
@@ -249,12 +244,6 @@ function buildTrayMenu() {
     },
     { type: "separator" },
     { label: "계정", submenu: buildProviderAccountSubmenu() },
-    {
-      label: "Codex 재시작 없는 전환 (프록시)",
-      type: "checkbox",
-      checked: isCodexProxyModeEnabled(),
-      click: () => setCodexProxyMode(!isCodexProxyModeEnabled()),
-    },
     { type: "separator" },
     {
       label: "로그인 시 자동 실행",
@@ -389,18 +378,9 @@ function registerIpcHandlers() {
         return { ok: true, data: await getSettingsData(), login: { running: false } };
       }
 
-      let succeeded = false;
-      if (action === "login") {
-        succeeded = provider === "codex" ? await startCodexLogin() : await startProviderLogin(provider);
-      } else if (action === "switch" && typeof input.profileKey === "string") {
-        succeeded = provider === "codex"
-          ? await switchCodexAccount(input.profileKey)
-          : await switchProviderAccount(provider, input.profileKey);
-      } else if (action === "delete" && typeof input.profileKey === "string") {
-        succeeded = Boolean(deleteProviderAccount(provider, input.profileKey));
-      } else {
-        return { ok: false, error: "알 수 없는 계정 작업입니다." };
-      }
+      // 계정 전환·저장 계정 삭제는 없앴다(이 PC에 로그인된 계정 하나만 다룬다). 다른 계정은 로그인으로 바꾼다.
+      if (action !== "login") return { ok: false, error: "알 수 없는 계정 작업입니다." };
+      const succeeded = provider === "codex" ? await startCodexLogin() : await startProviderLogin(provider);
 
       if (!succeeded) {
         return {
@@ -496,10 +476,9 @@ app.whenReady().then(() => {
   if (process.argv.includes("--chat") || !process.argv.includes("--settings")) {
     openChatWindow();
   }
-  // 반환된 promise는 accountSwitching 내부에서 codexProxyStartupPromise로 스스로
-  // 추적합니다(ensureCodexProxyReadyForRun/switchCodexAccount가 내부적으로 대기).
-  // main.js에서는 별도로 기다리거나 저장할 필요가 없습니다.
-  restoreCodexProxyMode();
+  // 예전 Codex 자동 전환 프록시가 config.toml에 남긴 주소를 지운다(프록시는 없앴다). Codex 실행은
+  // accountSwitching 안에서 이 정리를 기다린다.
+  cleanupCodexProxyConfig();
 
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) {
@@ -555,6 +534,7 @@ function sendAnchorMindStatus(status) {
   chatFeature.getWindow()?.webContents.send("chat:anchormind-status", status);
 }
 
+// 지금 로그인된 Codex 계정(있으면 하나).
 function codexAccountRows() {
   return codexAccountSwitcher.listProfiles().map((profile) => ({
     key: profile.key,
@@ -586,7 +566,7 @@ async function getSettingsData({ forceUsage = false } = {}) {
     providers: [
       { id: "claude", label: "Claude", accounts: claude.accounts },
       { id: "codex", label: "Codex", accounts: codexAccounts },
-      { id: "agy", label: "AGY", accounts: agy.accounts },
+      { id: "agy", label: "AGY", accounts: agy.accounts, loginDisabledReason: agyAccessPaused() ? "일시 중지(Antigravity 약관)" : "" },
     ],
     usage: [claude.usage, codexUsage, agy.usage],
     anchorMind: { enabled, folder, startCommand, stopCommand, status: anchorMind.status() },

@@ -1,8 +1,7 @@
 "use strict";
 
-// F122 AGORA_HOME이 홈 밖이어도 Codex 저장소 삭제가 거부되지 않는다.
-// F123 로그아웃은 active 표시가 아니라 라이브 계정의 저장 프로필을 지운다.
-// F125 시작·전환 때 라이브 사본이 더 새 프로필 사본(프록시가 갱신)을 덮어쓰지 않는다.
+// F122 AGORA_HOME이 홈 밖이어도 Codex 로그아웃·전체 지우기가 거부되지 않는다.
+// (F123·F125는 저장 프로필 사본과 계정 전환을 다뤘는데, 둘 다 없앴다.)
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
@@ -44,43 +43,36 @@ function makeSwitcher(t, { outsideHome = false } = {}) {
   return { switcher: new CodexAccountSwitcher({ homeDir, agoraHome }), homeDir, agoraHome };
 }
 
-test("F122: AGORA_HOME이 홈 밖이어도 백업 정리가 던지지 않고 20개로 유지된다", (t) => {
+
+// 예전 계정 전환이 남긴 복사본 폴더(프로필·백업·활성 표시)를 흉내 낸다.
+function seedLegacyStore(switcher) {
+  writeJson(path.join(switcher.profilesRoot, "a", "auth.json"), auth("a@x.com"));
+  writeJson(path.join(switcher.switchHome, "backups", "20260101-000000", "auth.json"), auth("a@x.com"));
+  fs.writeFileSync(path.join(switcher.switchHome, "active"), "a\n");
+}
+
+test("F122: AGORA_HOME이 홈 밖이어도 로그아웃은 라이브 auth.json과 예전 복사본 폴더를 끝까지 지운다", (t) => {
   const { switcher } = makeSwitcher(t, { outsideHome: true });
   writeJson(switcher.targetAuthPath, auth("a@x.com"));
-  switcher.ensureDirs();
-  for (let i = 0; i < 25; i += 1) {
-    fs.mkdirSync(path.join(switcher.backupsRoot, `2026010${String(i).padStart(2, "0")}-000000`), { recursive: true });
-  }
-  assert.doesNotThrow(() => switcher.createBackup(new Date()));
-  assert.equal(fs.readdirSync(switcher.backupsRoot).length, 20);
-});
-
-test("F122: AGORA_HOME이 홈 밖이어도 이미 저장된 계정으로 다시 로그인하면 pending 폴더가 정리된다", (t) => {
-  const { switcher } = makeSwitcher(t, { outsideHome: true });
-  writeJson(switcher.profileAuthPath("a"), auth("a@x.com", { refresh: "old" }));
-  const pending = switcher.createLoginProfile();
-  writeJson(path.join(pending.homePath, "auth.json"), auth("a@x.com", { refresh: "new" }));
-
-  const profiles = switcher.listProfiles();
-  assert.equal(profiles.length, 1);
-  assert.equal(fs.existsSync(pending.homePath), false, "병합된 pending 폴더는 사라진다");
-  assert.equal(switcher.listProfiles().length, 1, "다음 목록 조회도 던지지 않는다");
-});
-
-test("F122: AGORA_HOME이 홈 밖이어도 로그아웃과 전체 지우기가 끝까지 동작한다", (t) => {
-  const { switcher } = makeSwitcher(t, { outsideHome: true });
-  writeJson(switcher.targetAuthPath, auth("a@x.com"));
-  writeJson(switcher.profileAuthPath("a"), auth("a@x.com"));
-  switcher.writeActiveProfileKey("a");
+  seedLegacyStore(switcher);
 
   const result = switcher.logout();
-  assert.equal(result.live, true);
+  assert.deepEqual(result, { live: true, removedProfile: true });
   assert.equal(fs.existsSync(switcher.targetAuthPath), false);
-  assert.equal(fs.existsSync(switcher.activePath), false);
-
-  writeJson(switcher.profileAuthPath("b"), auth("b@x.com"));
-  switcher.wipeAll();
   assert.equal(fs.existsSync(switcher.switchHome), false);
+  assert.deepEqual(switcher.listProfiles(), []);
+});
+
+test("F122: AGORA_HOME이 홈 밖이어도 전체 지우기가 끝까지 동작하고, 남은 것이 없어도 던지지 않는다", (t) => {
+  const { switcher } = makeSwitcher(t, { outsideHome: true });
+  writeJson(switcher.targetAuthPath, auth("b@x.com"));
+  seedLegacyStore(switcher);
+
+  assert.deepEqual(switcher.wipeAll(), { live: true, removedProfiles: 1 });
+  assert.equal(fs.existsSync(switcher.targetAuthPath), false);
+  assert.equal(fs.existsSync(switcher.switchHome), false);
+  assert.deepEqual(switcher.wipeAll(), { live: false, removedProfiles: 0 }, "두 번째 지우기도 던지지 않는다");
+  assert.deepEqual(switcher.logout(), { live: false, removedProfile: false });
 });
 
 test("F122: 홈 밖·저장소 밖 경로는 여전히 지우지 않는다", (t) => {
@@ -91,57 +83,15 @@ test("F122: 홈 밖·저장소 밖 경로는 여전히 지우지 않는다", (t)
   assert.ok(fs.existsSync(stranger));
 });
 
-test("F123: 로그아웃은 active 표시가 가리키는 계정이 아니라 라이브 계정의 프로필을 지운다", (t) => {
+test("Codex 계정 목록은 라이브 auth.json 하나만 보이고, 예전 복사본은 목록에 오르지 않으며 새로 만들지도 않는다", (t) => {
   const { switcher } = makeSwitcher(t);
-  writeJson(switcher.profileAuthPath("a"), auth("a@x.com"));
-  writeJson(switcher.profileAuthPath("b"), auth("b@x.com"));
-  // 실행 중인 Codex 앱이 A 토큰을 라이브에 되써서, 표시(B)와 라이브(A)가 어긋난 상태.
+  writeJson(path.join(switcher.profilesRoot, "old", "auth.json"), auth("old@x.com"));
   writeJson(switcher.targetAuthPath, auth("a@x.com"));
-  switcher.writeActiveProfileKey("b");
 
-  const result = switcher.logout();
-  assert.equal(result.live, true);
-  assert.equal(result.removedProfile, true);
-  assert.equal(fs.existsSync(switcher.profileDir("a")), false, "로그아웃한 A의 저장 로그인이 지워진다");
-  assert.equal(fs.existsSync(switcher.profileDir("b")), true, "다른 계정 B는 그대로다");
-});
-
-test("F123: 라이브 인증이 없으면 active 표시의 프로필을 지운다", (t) => {
-  const { switcher } = makeSwitcher(t);
-  writeJson(switcher.profileAuthPath("b"), auth("b@x.com"));
-  switcher.writeActiveProfileKey("b");
-  const result = switcher.logout();
-  assert.equal(result.live, false);
-  assert.equal(fs.existsSync(switcher.profileDir("b")), false);
-});
-
-test("F125: 프록시가 갱신해 더 새로운 프로필 사본을 오래된 라이브 사본이 덮어쓰지 않는다", (t) => {
-  const { switcher } = makeSwitcher(t);
-  writeJson(switcher.profileAuthPath("a"), auth("a@x.com", { refresh: "R2", lastRefresh: "2026-10-11T10:00:00.000Z" }));
-  writeJson(switcher.targetAuthPath, auth("a@x.com", { refresh: "R1", lastRefresh: "2026-10-11T08:00:00.000Z" }));
-
-  switcher.ensureCurrentAccountProfile();
-  const stored = JSON.parse(fs.readFileSync(switcher.profileAuthPath("a"), "utf8"));
-  assert.equal(stored.tokens.refresh_token, "R2");
-});
-
-test("F125: 라이브가 더 새로우면 (Codex CLI가 먼저 갱신) 프로필 사본을 갱신한다", (t) => {
-  const { switcher } = makeSwitcher(t);
-  writeJson(switcher.profileAuthPath("a"), auth("a@x.com", { refresh: "R1", lastRefresh: "2026-10-11T08:00:00.000Z" }));
-  writeJson(switcher.targetAuthPath, auth("a@x.com", { refresh: "R2", lastRefresh: "2026-10-11T10:00:00.000Z" }));
-
-  switcher.ensureCurrentAccountProfile();
-  const stored = JSON.parse(fs.readFileSync(switcher.profileAuthPath("a"), "utf8"));
-  assert.equal(stored.tokens.refresh_token, "R2");
-});
-
-test("F125: 계정 전환 때도 더 새로운 프로필 사본이 유지된다", (t) => {
-  const { switcher } = makeSwitcher(t);
-  writeJson(switcher.profileAuthPath("a"), auth("a@x.com", { refresh: "R2", lastRefresh: "2026-10-11T10:00:00.000Z" }));
-  writeJson(switcher.profileAuthPath("b"), auth("b@x.com"));
-  writeJson(switcher.targetAuthPath, auth("a@x.com", { refresh: "R1", lastRefresh: "2026-10-11T08:00:00.000Z" }));
-
-  switcher.switchToProfile("b");
-  const stored = JSON.parse(fs.readFileSync(switcher.profileAuthPath("a"), "utf8"));
-  assert.equal(stored.tokens.refresh_token, "R2");
+  const listed = switcher.listProfiles();
+  assert.equal(listed.length, 1);
+  assert.equal(listed[0].email, "a@x.com");
+  assert.equal(listed[0].active, true);
+  assert.ok(!JSON.stringify(listed).includes("refresh"), "목록에 토큰을 싣지 않는다");
+  assert.deepEqual(fs.readdirSync(switcher.profilesRoot), ["old"], "복사본을 새로 만들지 않는다");
 });

@@ -4,50 +4,34 @@ const path = require("node:path");
 const {
   ProviderProfileStore,
   atomicWrite,
-  safeProfile,
 } = require("./provider-profile-store");
 
+// AGY 계정: 이 PC에 로그인된 계정 하나만 다룬다(2026-11-30). 예전에는 로그인 정보를 ~/.agora/antigravity-switch에
+// 복사해 두고 바꿔 끼웠지만 없앴다(Antigravity 약관, agy-policy.js). 저장소(store)는 예전에 남은 복사본을 지울 때만 쓴다.
 class AntigravityAccountSwitcher {
   constructor({
     home = null,
     store,
     read = async () => null,
-    write = async () => {},
     clear = async () => {},
     restart = async () => {},
   } = {}) {
     const liveHome = home || os.homedir();
     this.store = store || new ProviderProfileStore("antigravity", home);
     this.read = read;
-    this.write = write;
     this.clear = clear;
     this.restart = restart;
     this.accountFile = path.join(liveHome, ".gemini", "google_accounts.json");
   }
 
-  async snapshotCurrent(meta = {}) {
-    const secret = await this.read();
-    if (!secret?.token?.refresh_token) {
-      throw new Error("AGY 로그인 정보를 찾지 못했습니다.");
-    }
-    return this.store.save({
-      secret,
-      email: meta.email || this.currentAccountHint(),
-      plan: meta.plan,
-      active: true,
-    });
-  }
-
+  // 지금 로그인된 계정(있으면 하나). 로그인 정보는 읽지 않고 AGY가 남긴 계정 파일의 이메일만 본다.
   listProfiles() {
-    return this.store.list();
-  }
-
-  deleteProfile(key) {
-    return this.store.delete(key);
+    const email = this.currentAccountHint();
+    return email ? [{ key: "current", label: email, email, plan: null, active: true, hasAuth: true }] : [];
   }
 
   // 이 PC에서 로그아웃한다. OS 자격 저장소의 인증(clear)과 로컬 계정 파일을 지우고,
-  // 저장된 현재 프로필도 지운다. 다른 기기 로그인은 건드리지 않는다.
+  // 예전에 남은 복사본도 지운다. 다른 기기 로그인은 건드리지 않는다.
   // 저장소에 인증이 없을 때 clear는 정상 종료한다. 던졌다면 진짜 실패이므로 그대로 알리고,
   // 아직 로그인 상태인데 프로필만 사라지지 않게 거기서 멈춘다.
   async logout() {
@@ -57,8 +41,8 @@ class AntigravityAccountSwitcher {
       throw new Error(`AGY 로그인 정보를 지우지 못했습니다: ${error?.message || error}`);
     }
     this.forgetAccountFile();
-    const removed = this.store.removeActive();
-    return { live: true, removedProfile: Boolean(removed) };
+    const removed = this.store.clearAll();
+    return { live: true, removedProfile: removed > 0 };
   }
 
   // 반납용: 라이브 인증 + 계정 파일 + 이 PC의 모든 저장 프로필을 지운다.
@@ -112,19 +96,6 @@ class AntigravityAccountSwitcher {
     atomicWrite(this.accountFile, { ...rest, old });
   }
 
-  updateAccountHint(email) {
-    if (!email) return;
-    let current = {};
-    try {
-      current = JSON.parse(fs.readFileSync(this.accountFile, "utf8"));
-    } catch {
-      // 파일이 없으면 새로 만듭니다.
-    }
-    const old = [...new Set([...(Array.isArray(current.old) ? current.old : []), current.active])]
-      .filter((value) => value && value !== email);
-    atomicWrite(this.accountFile, { ...current, active: email, old });
-  }
-
   // 자격 증명을 이미 바꾼 뒤의 IDE 재시작이다. 실패해도 변경은 적용된 상태이므로,
   // 호출자가 '실패'로 오해하지 않게 표시를 달아 던진다(restartFailedAfterChange).
   async restartAfterChange() {
@@ -136,48 +107,12 @@ class AntigravityAccountSwitcher {
     }
   }
 
-  async switchToProfile(key) {
-    const profile = this.store.get(key);
-    if (!profile?.secret?.token?.refresh_token) {
-      // live credential 변경 전 검증 실패: credential이 그대로임을 호출자에게 알린다
-      // (Stage C account lifecycle이 불필요한 invalidation을 만들지 않도록).
-      const error = new Error("저장된 AGY 계정을 찾지 못했습니다.");
-      error.accountSwitchSafe = true;
-      throw error;
-    }
-    try {
-      await this.snapshotCurrent();
-    } catch {
-      // 현재 로그인이 없더라도 저장된 프로필로 복구할 수 있습니다.
-    }
-    await this.write(profile.secret);
-    this.store.setActive(key);
-    this.updateAccountHint(profile.email);
-    await this.restartAfterChange();
-    return safeProfile(profile, true);
-  }
-
-  async prepareLogin(meta = {}) {
-    // 새 로그인 전에 현재 자격 증명이 프로필에 저장돼야 되돌아올 수 있습니다.
-    let current = null;
-    try {
-      current = await this.read();
-    } catch {
-      // 첫 로그인처럼 live 자격 증명이 없으면 저장 단계만 건너뜁니다.
-    }
-    try {
-      if (current?.token?.refresh_token) {
-        this.store.save({ secret: current, email: meta.email, plan: meta.plan, active: true });
-      }
-    } catch (error) {
-      // clear() 시작 전 실패: live credential이 확실히 그대로다(accountSwitchSafe).
-      error.accountSwitchSafe = true;
-      throw error;
-    }
+  // 다른 계정으로 로그인하기 전 정리: 지금 로그인을 지우고 AGY를 다시 띄워 로그인 화면을 연다.
+  // 지금 로그인은 어디에도 옮겨 두지 않는다(돌아가려면 그 계정으로 다시 로그인한다).
+  async prepareLogin() {
     try {
       await this.clear();
       this.clearAccountHint();
-      this.store.clearActive();
       await this.restartAfterChange();
     } catch (error) {
       // clear()가 시도된 이후의 모든 실패(restart 실패 포함)는 live 계정 상태가

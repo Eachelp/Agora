@@ -423,18 +423,6 @@ function createProviderSnapshots({
       };
     }
 
-    let identity = {};
-    try {
-      identity = await fetchAntigravityIdentity({ credential, force: forceUsage });
-    } catch {
-      // 계정 조회가 막혀도 저장된 힌트와 한도 조회는 각각 계속 시도합니다.
-    }
-    try {
-      await antigravityAccountSwitcher.snapshotCurrent({ email: identity.email });
-    } catch {
-      // 로그인 정보 자체가 없으면 아래 한도 조회에서 로그인 오류로 처리합니다.
-    }
-
     let usage;
     try {
       const data = await fetchAntigravityUsage({
@@ -442,19 +430,11 @@ function createProviderSnapshots({
         force: forceUsage,
         cliVersion: providerVersion("agy"),
       });
-      await antigravityAccountSwitcher.snapshotCurrent({
-        email: data.email || identity.email,
-        plan: data.plan,
-      });
       usage = { id: "agy", label: "AGY", gauges: data.gauges };
     } catch {
-      try {
-        await antigravityAccountSwitcher.snapshotCurrent();
-      } catch {
-        // 로그인 정보 자체가 없으면 저장할 프로필도 없습니다.
-      }
       usage = { id: "agy", label: "AGY", error: "조회 불가", gauges: [] };
     }
+    // 계정 목록은 지금 로그인된 계정 하나다. 로그인 정보는 어디에도 옮겨 적지 않는다(계정 전환을 없앴다).
     return { accounts: antigravityAccountSwitcher.listProfiles(), usage };
   }
 
@@ -463,16 +443,12 @@ function createProviderSnapshots({
     try {
       status = await getClaudeAuthStatus();
     } catch {
-      // 사용량과 저장된 프로필은 별도로 확인합니다.
+      // 상태 조회가 막혀도 계정 표시는 로그인 정보로 따로 확인합니다.
     }
-    try {
-      claudeAccountSwitcher.snapshotCurrent({
-        email: status.email,
-        plan: status.subscriptionType,
-      });
-    } catch {
+    const accounts = claudeAccountSwitcher.listProfiles({ email: status.email, plan: status.subscriptionType });
+    if (accounts.length === 0) {
       return {
-        accounts: claudeAccountSwitcher.listProfiles(),
+        accounts,
         usage: { id: "claude", label: "Claude", error: "로그인 필요", gauges: [] },
       };
     }
@@ -480,17 +456,12 @@ function createProviderSnapshots({
     let usage;
     try {
       const data = await fetchClaudeUsage({ force: forceUsage, credentialStore: claudeLiveStore });
-      // 조회하는 동안 Claude CLI가 토큰을 갱신했을 수 있으므로 최신 값을 다시 저장합니다.
-      claudeAccountSwitcher.snapshotCurrent({
-        email: status.email,
-        plan: status.subscriptionType,
-      });
       usage = { id: "claude", label: "Claude", gauges: data.gauges };
     } catch (error) {
       // 만료는 사용자가 할 일이 있는 상태라 이유를 그대로 보여 준다.
       usage = { id: "claude", label: "Claude", error: error?.expired ? error.message : "조회 불가", gauges: [] };
     }
-    return { accounts: claudeAccountSwitcher.listProfiles(), usage };
+    return { accounts, usage };
   }
 
   // 세 공급자의 계정·한도를 한 번에 읽습니다. 설정 창과 채팅 사이드바가 같은 경로를 씁니다.

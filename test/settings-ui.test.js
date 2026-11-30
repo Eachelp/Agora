@@ -85,26 +85,25 @@ test("설정 renderer는 안전한 DOM API를 쓰고 성공 카드를 남기지 
   assert.doesNotMatch(settingsJs, /완료했습니다|적용했습니다|setNotice/);
 });
 
-test("계정 설정은 비활성 프로필 삭제를 확인하고 삭제 중 상태를 표시한다", () => {
-  assert.match(settingsJs, /action: "delete", profileKey: account\.key/);
+test("계정 설정은 지금 계정 하나와 로그아웃만 보이고, 전환·저장 계정 삭제는 없다", () => {
+  assert.doesNotMatch(settingsJs, /action: "switch"|action: "delete"|"전환"|"삭제 중…"/);
+  assert.match(settingsJs, /signedIn \? "다른 계정으로 로그인" : "로그인"/);
+  assert.match(settingsJs, /createElement\("button", "button danger-button", "로그아웃"\)/);
   assert.match(settingsJs, /window\.confirm/);
-  // 삭제 버튼은 비활성 계정 행에만 그린다(활성은 로그아웃). 예전엔 활성이면
-  // disabled로 두어 계정이 하나면 영영 못 지웠다.
-  assert.match(settingsJs, /if \(account\.active\) \{/);
-  assert.match(settingsJs, /\} else \{[\s\S]{0,400}createElement\("button", "button danger-button", "삭제"\)/);
-  assert.ok(!/deleteButton\.disabled = account\.active/.test(settingsJs), "활성 계정을 disabled 삭제로 막지 않는다");
-  assert.match(settingsJs, /"삭제 중…"/);
   assert.match(settingsCss, /\.danger-button/);
+  // 설정 IPC도 로그인·로그아웃·로그인 진행 조작만 받는다.
+  assert.match(mainJs, /if \(action !== "login"\) return \{ ok: false, error: "알 수 없는 계정 작업입니다." \};/);
 });
 
-test("트레이 메뉴는 설정·채팅·계정·프록시·종료만 제공한다", () => {
+test("트레이 메뉴는 설정·채팅·계정·종료만 제공하고 Codex 프록시 토글은 없다", () => {
   assert.match(mainJs, /label:\s*"설정…"/);
   assert.match(mainJs, /label:\s*"에이전트 채팅방…"/);
   assert.match(mainJs, /label:\s*"완전 종료"/);
   assert.doesNotMatch(mainJs, /펫 보이기|펫 숨기기|펫 바꾸기|마우스 따라가기|이동 일시 정지/);
-  // isCodexProxyModeEnabled는 src/agora/account-switching.js에 있습니다.
-  assert.match(accountSwitchingJs, /readSettings\(\)\.codexProxyMode === true/);
-  assert.doesNotMatch(accountSwitchingJs, /readSettings\(\)\.codexProxyMode !== false/);
+  assert.doesNotMatch(mainJs, /재시작 없는 전환|setCodexProxyMode/);
+  // 예전 프록시 설정을 켜 두었어도 끄고, config.toml에 남은 주소를 지운다.
+  assert.match(accountSwitchingJs, /if \(readSettings\(\)\.codexProxyMode === true\) writeSettings\(\{ codexProxyMode: false \}\);/);
+  assert.doesNotMatch(accountSwitchingJs, /new CodexProxy|enableProxyInConfig/);
 });
 
 test("계정 안내는 펫 말풍선 대신 채팅 창 시스템 공지로 전달된다", () => {

@@ -187,8 +187,9 @@ test("account-switching source: 모든 credential mutation 경로가 awaitable b
 
   // boundary는 반드시 await된다 — fire-and-forget 호출이 남아 있으면 안 된다.
   // (선언부 `async function installAccountBoundaryOrFail(provider)`는 제외한다.)
+  // 남은 credential mutation 경로: Claude·AGY·Codex 로그인, 로그아웃, 이 PC 전체 지우기(계정 전환은 없앴다).
   const calls = source.match(/(?<!function )installAccountBoundaryOrFail\(/g) || [];
-  assert.ok(calls.length >= 6, `모든 mutation 경로가 boundary를 거쳐야 한다(현재 ${calls.length})`);
+  assert.equal(calls.length, 5, `모든 mutation 경로가 boundary를 거쳐야 한다(현재 ${calls.length})`);
   const awaited = source.match(/await installAccountBoundaryOrFail\(/g) || [];
   assert.equal(awaited.length, calls.length, "boundary 호출은 예외 없이 await되어야 한다");
 
@@ -210,42 +211,26 @@ test("account-switching source: 모든 credential mutation 경로가 awaitable b
   assert.doesNotMatch(source, /function notifyAccountLifecycle/, "fail-open seam은 제거되었다");
 });
 
-// ---- account switcher 사전 검증 실패 fact ----
+// ---- 계정 전환·복사본 저장 API는 없다(공급자마다 이 PC의 계정 하나) ----
 
-test("Claude/AGY/Codex switcher의 사전 검증 실패는 accountSwitchSafe=true를 표시한다", async (t) => {
+test("Claude/AGY/Codex switcher에는 저장 계정 전환·복사·삭제 API가 없다", (t) => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "agora-switch-safe-"));
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));
 
-  const claude = new ClaudeAccountSwitcher({ home });
-  await assert.rejects(
-    () => claude.switchToProfile("missing-profile"),
-    (error) => {
-      assert.equal(error.accountSwitchSafe, true, "Claude 검증 실패는 credential 무변경 fact");
-      return true;
+  const switchers = {
+    claude: new ClaudeAccountSwitcher({ home }),
+    agy: new AntigravityAccountSwitcher({ home }),
+    codex: new CodexAccountSwitcher({ homeDir: home }),
+  };
+  const removed = [
+    "switchToProfile", "snapshotCurrent", "deleteProfile", "saveCurrentAccount",
+    "ensureCurrentAccountProfile", "createLoginProfile", "createBackup",
+  ];
+  for (const [id, switcher] of Object.entries(switchers)) {
+    for (const name of removed) {
+      assert.equal(typeof switcher[name], "undefined", `${id}.${name}는 없어야 한다`);
     }
-  );
-
-  const agy = new AntigravityAccountSwitcher({
-    home,
-    read: async () => null,
-    write: async () => {},
-    clear: async () => {},
-    restart: async () => {},
-  });
-  await assert.rejects(
-    () => agy.switchToProfile("missing-profile"),
-    (error) => {
-      assert.equal(error.accountSwitchSafe, true, "AGY 검증 실패는 credential 무변경 fact");
-      return true;
-    }
-  );
-
-  const codex = new CodexAccountSwitcher({ homeDir: home });
-  assert.throws(
-    () => codex.switchToProfile("missing-profile"),
-    (error) => {
-      assert.equal(error.accountSwitchSafe, true, "Codex 검증 실패는 credential 무변경 fact");
-      return true;
-    }
-  );
+    assert.deepEqual(switcher.listProfiles(), [], `${id}: 로그인이 없으면 목록이 빈다`);
+  }
+  assert.equal(typeof switchers.claude.store.save, "undefined", "복사본 저장소는 지우기만 한다");
 });

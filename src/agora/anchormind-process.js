@@ -36,7 +36,7 @@ function createAnchorMindProcess({
 }) {
   // ponytail: 소유 표지는 메모리에만 있다. Agora가 비정상 종료하면 서버가 켜진 채 남고, 다음 실행은 그 서버를
   // 사용자가 켠 것으로 보아 끄지 않는다. 문제가 되면 settings.json에 표지를 남기고 시작할 때 맞춘다
-  // (account-switching.js restoreCodexProxyMode 선례).
+  // (account-switching.js cleanupCodexProxyConfig 선례).
   let owned = null; // { cwd, stop, child }
   let pending = null;
   let stopping = null;

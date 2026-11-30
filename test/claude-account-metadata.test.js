@@ -49,7 +49,7 @@ test("Claude CLI 조회가 없어도 로컬 oauthAccount 이메일로 현재 프
   });
 
   const local = readClaudeAccountMetadata(home);
-  const profile = new ClaudeAccountSwitcher({ home }).snapshotCurrent();
+  const [profile] = new ClaudeAccountSwitcher({ home }).listProfiles();
 
   assert.equal(local.email, "Claude.User@Example.com");
   assert.equal(profile.email, "claude.user@example.com");

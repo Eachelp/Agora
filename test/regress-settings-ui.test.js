@@ -116,7 +116,7 @@ test("F131: 로그인 시작 응답이 이벤트로 이미 받은 로그인 주�
       : Promise.resolve({ ok: true })),
   };
   const ui = await loadSettings(api);
-  const [addClaude] = ui.groupButtons("계정 추가");
+  const [addClaude] = ui.groupButtons("로그인");
   addClaude.dispatch("click");
   // main은 계정 목록을 읽는 동안 로그인 CLI의 이벤트를 먼저 보낸다. 응답이 맨 마지막에 도착한다.
   ui.handlers.login({ provider: "claude", type: "started" });
@@ -130,7 +130,7 @@ test("F131: 로그인 시작 응답이 이벤트로 이미 받은 로그인 주�
 
 test("F131: 이벤트 없이 응답만 오면 그대로 진행 중 패널을 만든다", async () => {
   const ui = await loadSettings({ account: async () => ({ ok: true, data: baseState(), login: { running: true } }) });
-  ui.groupButtons("계정 추가")[0].dispatch("click");
+  ui.groupButtons("로그인")[0].dispatch("click");
   await settle();
   assert.equal(ui.groupButtons("브라우저 열기").length, 1);
   assert.equal(ui.groupButtons("취소").length, 1);
@@ -146,14 +146,14 @@ test("F163: 설정 창을 다시 열면 진행 중인 로그인의 패널(주소
   assert.equal(openBrowser.disabled, false);
   assert.equal(ui.groupButtons("취소").length, 1, "취소 버튼");
   assert.equal(ui.groupButtons("코드 보내기").length, 1, "인증 코드 입력");
-  // 로그인 중인 제공자의 '계정 추가'는 눌러도 거부될 뿐이므로 꺼 둔다.
-  assert.equal(ui.groupButtons("계정 추가")[0].disabled, true);
+  // 로그인 중인 제공자의 '로그인'은 눌러도 거부될 뿐이므로 꺼 둔다.
+  assert.equal(ui.groupButtons("로그인")[0].disabled, true);
 });
 
 test("F163: 진행 중인 로그인이 없으면 패널이 없다", async () => {
   const ui = await loadSettings({});
   assert.equal(ui.groupButtons("취소").length, 0);
-  assert.equal(ui.groupButtons("계정 추가")[0].disabled, false);
+  assert.equal(ui.groupButtons("로그인")[0].disabled, false);
 });
 
 test("F163: 로그인 러너가 진행 중인 로그인의 주소와 프롬프트 여부를 알려 준다(main이 설정 창에 싣는 값)", async () => {

@@ -6,44 +6,31 @@ const { CodexAccountSwitcher } = require("../codex-account-switcher");
 const { ClaudeAccountSwitcher } = require("../claude-account-switcher");
 const { normalizeClaudeAccountMetadata } = require("../claude-account-metadata");
 const { AntigravityAccountSwitcher } = require("../antigravity-account-switcher");
-const {
-  clearUsageCache,
-  fetchAntigravityIdentity,
-  fetchAntigravityUsage,
-} = require("../provider-usage");
-const { deleteCredential, readCredential, writeCredential } = require("../credential-store");
+const { clearUsageCache } = require("../provider-usage");
+const { deleteCredential, readCredential } = require("../credential-store");
 const { createClaudeLiveStore } = require("../claude-live-credentials");
-const {
-  CodexProxy,
-  disableProxyInConfig,
-  enableProxyInConfig,
-} = require("../codex-proxy");
+// 예전 Codex 자동 전환 프록시가 config.toml에 남긴 주소를 지우는 데만 쓴다(프록시는 없앴다).
+const { disableProxyInConfig } = require("../codex-proxy");
 const { buildAccountSubmenu } = require("../account-submenu");
 const { commandNeedsShell, findWindowsPathMatches, selectCommandPath } = require("../command-resolution");
 const { cliCandidates } = require("../providers/provider-capabilities");
 const { buildWindowsCodexLaunchScript } = require("../codex-desktop-launch");
 const { createCliLoginRunner } = require("./cli-login");
 
-// Codex/Claude/AGY 계정 전환, 로그인 스크립트 생성, Codex 로컬 프록시 제어를 모아 놓은
-// 모듈입니다. 이 모듈은 트레이·채팅 창 같은 UI를 소유하지 않습니다 — 그 UI들을 다루는
+// Codex/Claude/AGY 로그인·로그아웃을 모아 놓은 모듈입니다. 공급자마다 이 PC에 로그인된 계정 하나만 다룹니다.
+// 예전의 계정 전환(로그인 정보 복사본을 저장해 두고 바꿔 끼우기)과 Codex 한도 자동 전환 프록시는 약관 위험 때문에
+// 없앴습니다(2026-11-30). 다른 계정으로 바꾸려면 공식 로그인을 다시 하고, 그러면 지금 로그인이 그 자리에서 바뀝니다.
+// 이 모듈은 트레이·채팅 창 같은 UI를 소유하지 않습니다 — 그 UI들을 다루는
 // 함수/상태는 ui 인자로 주입받고, 사용자 안내는 채팅 창 시스템 공지로 전달합니다.
 
-// Codex 계정 전환 뒤 Codex Desktop App을 다시 띄우는 설정입니다.
-// codex-auth/codex-profile류 스위처들은 auth를 바꾼 뒤 실행 중인 클라이언트를 재시작해야
-// 새 auth가 확실히 적용되는 구조를 씁니다.
-// enabledAfterAccountSwitch를 false로 바꾸면 active 프로필만 저장하고 재시작은 하지 않습니다.
+// Codex 로그인으로 auth.json이 바뀐 뒤 Codex Desktop App을 다시 띄우는 설정입니다.
+// 떠 있던 앱은 옛 계정을 들고 있어 다시 띄워야 새 계정이 적용됩니다. false면 재시작하지 않습니다.
 const CODEX_DESKTOP_RESTART_CONFIG = Object.freeze({
   enabledAfterAccountSwitch: true,
   windowsProcessPathMarker: "\\WindowsApps\\OpenAI.Codex_",
   launchDelayMs: 900,
   timeoutMs: 20000,
 });
-
-// Codex 로컬 프록시용 계정 캐시 TTL입니다.
-// listProfiles()는 디렉토리 스캔 + auth.json 해시 등 무거운 동기 fs라서, 프록시가 요청마다
-// 호출하면 메인 프로세스가 매번 블로킹됩니다. 프로필은 명시적 전환/로그인 때만 바뀌므로
-// 짧은 TTL로 캐시하고, 전환 지점에서 명시적으로 무효화합니다.
-const PROXY_ACCOUNTS_TTL_MS = 1500;
 
 // ui: main.js가 소유한 UI/설정 계층에 대한 접근을 주입받는 인자입니다.
 //   electron: { app, shell }
@@ -63,7 +50,7 @@ function createAccountSwitching(ui) {
   } = ui;
 
   // Codex Desktop 종료·재실행은 실제 사용자 앱을 건드리는 부작용이다.
-  // 테스트가 switchCodexAccount를 통과할 때 진짜 Codex가 꺼졌다 켜지지 않도록
+  // 테스트가 Codex 로그인을 통과할 때 진짜 Codex가 꺼졌다 켜지지 않도록
   // seam으로 분리한다(주입하지 않으면 운영 구현 그대로).
   const codexDesktop = ui.codexDesktop || {
     stop: () => stopCodexDesktopApp(),
@@ -331,43 +318,68 @@ Write-Output "Stopped $($processes.Count) AGY process(es)."
     return lines.join("\n") || result?.error || "";
   }
 
-  // 새 Codex 로그인. pending profile의 CODEX_HOME에서 `codex login`을 앱 안에서
-  // 돌린다 — 예전에는 이 명령을 담은 스크립트를 터미널 창으로 열었다. 로그인이
-  // 끝나 auth.json이 생기면 목록에 실제 계정명으로 나타난다(전환은 사용자 몫).
+  // Codex 로그인. 공식 로그인(codex login)을 기본 ~/.codex에서 돌려, 성공하면 지금 계정이 그 자리에서
+  // 새 계정으로 바뀐다. 취소하거나 실패하면 기존 auth.json은 그대로다(미리 로그아웃하지 않는다).
+  // auth.json이 바뀌는 동안 진행 중인 Codex 턴이 섞이지 않게 계정 경계를 세우고, 끝나면 Codex Desktop을
+  // 다시 띄워 새 계정을 읽게 한다.
   async function startCodexLogin() {
     if (cliLogin.isRunning("codex")) {
       showAccountNotice("이미 Codex 로그인이 진행 중입니다.");
       return false;
     }
+    let boundary = null;
+    let started = false;
     try {
-      codexAccountSwitcher.ensureCurrentAccountProfile();
-      const profile = codexAccountSwitcher.createLoginProfile();
       const codexCommand = (process.platform === "win32" && codexAccountSwitcher.resolveCodexCommandForBatch?.())
         || resolveCommand("codex", codexCommandCandidates());
       if (!codexCommand) throw new Error("Codex 명령을 찾지 못했습니다.");
+      boundary = await installAccountBoundaryOrFail("codex");
       cliLogin.start({
         provider: "codex",
         command: codexCommand,
         args: ["login"],
-        env: loginEnv({ CODEX_HOME: profile.homePath }),
+        env: loginEnv(),
         onEvent: notifyAccountLogin,
-        onExit: (result) => {
-          appendDebugLog(`codex login exit: ok=${result.ok} code=${result.code} profile=${profile.key}`);
+        onExit: async (result) => {
+          completeAccountBoundary(boundary, "codex");
+          appendDebugLog(`codex login exit: ok=${result.ok} code=${result.code}`);
           clearUsageCache("codex");
           refreshTrayMenu();
           if (result.ok) {
-            showAccountNotice("Codex 로그인이 끝났습니다. 설정의 '전환' 목록에서 새 계정을 고르세요.");
+            showAccountNotice(`Codex 로그인이 끝났습니다. 지금 계정이 새 계정으로 바뀌었습니다.\n${await restartCodexDesktopText()}`);
           } else if (!result.cancelled) {
-            showAccountNotice(`Codex 로그인이 끝나지 않았습니다.\n${loginFailureText(result)}`);
+            showAccountNotice(`Codex 로그인이 끝나지 않았습니다. 기존 계정은 그대로입니다.\n${loginFailureText(result)}`);
           }
         },
       });
-      appendDebugLog(`codex login started: profile=${profile.key}; home=${profile.homePath}; codex=${codexCommand}`);
+      started = true;
+      appendDebugLog(`codex login started: codex=${codexCommand}`);
       return true;
     } catch (error) {
       appendDebugLog(`codex login start failed: ${error?.message || String(error)}`);
       showAccountNotice(`Codex 로그인을 시작하지 못했어요.\n${error?.message || String(error)}`);
       return false;
+    } finally {
+      if (!started && boundary) completeAccountBoundary(boundary, "codex");
+    }
+  }
+
+  // 로그인으로 auth.json이 바뀐 뒤 Codex Desktop을 다시 띄운다. 떠 있던 앱은 옛 계정을 들고 있다.
+  // 실제로 멈춘 앱이 있을 때만 다시 띄운다(꺼져 있던 앱을 새로 켜지 않는다).
+  async function restartCodexDesktopText() {
+    try {
+      const stopped = await codexDesktop.stop();
+      const count = /Stopped (\d+)/.exec(String(stopped?.stdout || ""));
+      if (stopped?.skipped || (count && Number(count[1]) === 0)) {
+        return "열려 있던 Codex 터미널은 새로 시작해야 새 계정이 적용됩니다.";
+      }
+      const result = await codexDesktop.launch();
+      return result?.skipped
+        ? "열려 있던 Codex 앱과 터미널은 새로 시작해야 새 계정이 적용됩니다."
+        : "Codex Desktop App을 다시 실행했습니다. 열려 있던 Codex 터미널은 새로 시작해야 적용됩니다.";
+    } catch (error) {
+      appendDebugLog(`Codex Desktop restart after login failed: ${error?.message || String(error)}`);
+      return `Codex Desktop App을 다시 실행하지 못했습니다. 직접 다시 열어 주세요.\n${error?.message || String(error)}`;
     }
   }
 
@@ -479,15 +491,6 @@ Write-Output "Stopped $($ids.Count) Codex Desktop process(es)."
     });
   }
 
-  // Codex 계정은 저장된 auth profile 단위로 표시합니다.
-  // 빈 pending 로그인 폴더는 codex-account-switcher.js에서 걸러서 UI에 나오지 않습니다.
-  function formatCodexAccountLabel(profile) {
-    const label = profile.hasAuth
-      ? profile.label || `Codex ${profile.shortId || "unknown"}`
-      : `${profile.id || profile.key} (로그인 필요)`;
-    return profile.active ? `${label} (현재)` : label;
-  }
-
   // provider 계정 변경은 전환 경계를 먼저 엽니다.
   //
   // 요구 순서:
@@ -519,7 +522,7 @@ Write-Output "Stopped $($ids.Count) Codex Desktop process(es)."
       // 영원히 잠긴 채로 남습니다.
       completeAccountBoundary(result, provider);
       const error = new Error(
-        `${provider} 계정 세션 경계를 설치하지 못해 계정을 전환하지 않았습니다.`
+        `${provider} 계정 세션 경계를 설치하지 못해 계정을 바꾸지 않았습니다.`
       );
       error.accountSwitchSafe = true;
       throw error;
@@ -574,168 +577,6 @@ Write-Output "Stopped $($ids.Count) Codex Desktop process(es)."
     }
   }
 
-  // 실제 계정 전환입니다.
-  // Codex Desktop을 먼저 멈추고, 저장된 auth를 ~/.codex/auth.json으로 교체한 뒤 다시 실행합니다.
-  // 이미 떠 있는 일반 Codex CLI 터미널 세션은 사용자가 새로 시작해야 합니다.
-  async function switchCodexAccount(profileKey) {
-    const proxyModeRequested = isCodexProxyModeEnabled();
-    if (proxyModeRequested && codexProxyStartupPromise) {
-      await codexProxyStartupPromise;
-    }
-
-    if (proxyModeRequested && !codexProxyActive) {
-      const reason = codexProxyLastError?.message || "프록시가 아직 활성화되지 않았습니다.";
-      showAccountNotice(
-        `Codex 계정을 전환하지 않았습니다.\n재시작 없는 프록시 모드 시작에 실패했습니다.\n${reason}`
-      );
-      return false;
-    }
-
-    // 프록시가 실제로 config에 주입되어 트래픽이 프록시를 탈 때만 무재시작 경로를 씁니다.
-    // (start만 되고 주입이 실패한 상태에서 이 경로로 빠지면 전환이 조용히 무시됩니다.)
-    if (codexProxyActive) {
-      let boundary;
-      try {
-        // boundary + old inflight turn 실제 settle까지 대기한 뒤에만 auth를 바꾼다.
-        boundary = await installAccountBoundaryOrFail("codex");
-      } catch (error) {
-        showAccountNotice(
-          `Codex 계정을 전환하지 않았습니다.\n세션 경계를 설치하지 못했습니다.\n${error.message || String(error)}`
-        );
-        return false;
-      }
-      try {
-        const result = codexAccountSwitcher.switchToProfile(profileKey);
-        invalidateProxyAccountsCache();
-        refreshTrayMenu();
-        showAccountNotice(
-          `"${result.profile.label}" 계정으로 전환했습니다.\n프록시 모드: 재시작 없이 다음 요청부터 바로 적용됩니다.`
-        );
-        return true;
-      } catch (error) {
-        showAccountNotice(`Codex auth 전환에 실패했습니다.\n${error.message || String(error)}`);
-        return false;
-      } finally {
-        completeAccountBoundary(boundary, "codex");
-      }
-    }
-
-    let desktopBoundary;
-    try {
-      // boundary + old inflight turn 실제 settle이 먼저다. 실패하면 Codex Desktop을
-      // 멈추지도, auth를 바꾸지도 않는다(아무것도 건드리지 않은 채 fail-closed).
-      desktopBoundary = await installAccountBoundaryOrFail("codex");
-    } catch (error) {
-      showAccountNotice(
-        `Codex 계정을 전환하지 않았습니다.\n세션 경계를 설치하지 못했습니다.\n${error.message || String(error)}`
-      );
-      return false;
-    }
-
-    // stop → auth 교체 → 재실행까지가 하나의 전환 트랜잭션이다. 그 전체 구간 동안
-    // 새 턴 시작(admission)을 닫아 둔다.
-    try {
-      showAccountNotice(
-        "Codex Desktop App을 멈추고 계정 전환을 준비하는 중입니다."
-      );
-
-      let stopError = null;
-      try {
-        await codexDesktop.stop();
-      } catch (error) {
-        stopError = error;
-        appendDebugLog(`Codex Desktop stop failed before switch: ${error.message || String(error)}`);
-      }
-
-      try {
-        const result = codexAccountSwitcher.switchToProfile(profileKey);
-        refreshTrayMenu();
-
-        let launchText = "Codex Desktop App 재실행을 요청했습니다.";
-        try {
-          const restartResult = await codexDesktop.launch();
-          launchText = restartResult.skipped
-            ? "재시작 설정이 꺼져 있어 auth만 교체했습니다."
-            : "Codex Desktop App 재실행을 요청했습니다.";
-        } catch (launchError) {
-          launchText = `auth 교체는 완료됐지만 Codex Desktop 재실행은 실패했습니다.\n${launchError.message || String(launchError)}`;
-          appendDebugLog(`Codex Desktop launch failed after switch: ${launchError.message || String(launchError)}`);
-        }
-
-        const stopText = stopError
-          ? `Codex Desktop 종료 확인은 실패했지만 auth 교체는 진행했습니다.\n${stopError.message || String(stopError)}\n`
-          : "";
-
-        showAccountNotice(
-          `"${result.profile.label}" 계정으로 전환했습니다.\n${stopText}${launchText}\n열려 있던 Codex CLI 터미널은 새로 시작해야 적용됩니다.`
-        );
-        return true;
-      } catch (switchError) {
-        // 위에서 Codex Desktop을 먼저 껐으므로, 전환이 실패해도(auth는 그대로) 앱을 다시 띄운다.
-        let relaunchText = "";
-        try {
-          const relaunch = await codexDesktop.launch();
-          if (!relaunch?.skipped) relaunchText = "\nCodex Desktop App을 이전 계정 그대로 다시 실행했습니다.";
-        } catch (launchError) {
-          relaunchText = `\n꺼 둔 Codex Desktop App을 다시 실행하지 못했습니다. 직접 열어 주세요.\n${launchError.message || String(launchError)}`;
-          appendDebugLog(`Codex Desktop launch failed after failed switch: ${launchError.message || String(launchError)}`);
-        }
-        showAccountNotice(
-          `Codex auth 전환에 실패했습니다.\n${switchError.message || String(switchError)}${relaunchText}`
-        );
-        return false;
-      }
-    } catch (error) {
-      showAccountNotice(
-        `Codex 계정을 전환하지 못했어요.\n${error.message || String(error)}`
-      );
-      return false;
-    } finally {
-      completeAccountBoundary(desktopBoundary, "codex");
-    }
-  }
-
-  // 트레이/우클릭 메뉴에서도 같은 기능을 쓸 수 있게 작은 서브메뉴를 만듭니다.
-  function buildCodexAccountSubmenu() {
-    const profiles = codexAccountSwitcher.listProfiles();
-    return buildAccountSubmenu({
-      profiles,
-      formatLabel: formatCodexAccountLabel,
-      onSwitch: (key) => switchCodexAccount(key),
-      onLogin: () => startCodexLogin(),
-    });
-  }
-
-  async function switchProviderAccount(provider, profileKey) {
-    if (provider === "codex") return switchCodexAccount(profileKey);
-    const switcher = provider === "agy" ? antigravityAccountSwitcher : claudeAccountSwitcher;
-    // boundary 설치 + old inflight turn 실제 settle까지 대기. 실패하면 여기서
-    // 던져서 switchToProfile(=credential mutation)에 도달하지 않는다.
-    const boundary = await installAccountBoundaryOrFail(provider);
-    let restartError = null;
-    try {
-      // switchToProfile은 write 이전에 await snapshotCurrent() 같은 async 구간을
-      // 갖는다. 전환 트랜잭션이 끝날 때까지 admission이 닫혀 있어야 그 구간에
-      // 새 turn이 old credential로 시작하지 않는다.
-      await switcher.switchToProfile(profileKey);
-    } catch (error) {
-      // 자격 증명은 이미 바뀌었고 IDE 재시작만 실패한 경우는 실패가 아니라 부분 성공이다.
-      if (!error?.restartFailedAfterChange) throw error;
-      restartError = error;
-    } finally {
-      completeAccountBoundary(boundary, provider);
-    }
-    clearUsageCache(provider);
-    refreshTrayMenu();
-    if (restartError) {
-      showAccountNotice(
-        `계정은 전환했지만 AGY를 다시 실행하지 못했습니다. AGY를 직접 열어 주세요.
-${restartError.message || String(restartError)}`
-      );
-    }
-    return true;
-  }
-
   // 이 PC에서 로그아웃한다. 라이브 자격 증명(이 PC의 로컬 복사본)을 지우므로
   // credential mutation이다 — 전환·로그인과 똑같이 계정 경계 뒤에서 한다.
   // 진행 중이던 턴이 반쯤 지워진 자격 증명으로 이어지지 않게 막고,
@@ -756,7 +597,6 @@ ${restartError.message || String(restartError)}`
     } finally {
       completeAccountBoundary(boundary, provider);
     }
-    if (provider === "codex") invalidateProxyAccountsCache();
     clearUsageCache(provider);
     refreshTrayMenu();
     return result;
@@ -796,63 +636,22 @@ ${restartError.message || String(restartError)}`
     } finally {
       completeAccountBoundary(boundary, provider);
     }
-    if (provider === "codex") invalidateProxyAccountsCache();
     clearUsageCache(provider);
     return result;
-  }
-
-  function deleteProviderAccount(provider, profileKey) {
-    if (typeof profileKey !== "string" || !profileKey) {
-      throw new Error("올바르지 않은 계정 키입니다.");
-    }
-    const switcher = provider === "codex"
-      ? codexAccountSwitcher
-      : provider === "agy"
-        ? antigravityAccountSwitcher
-        : provider === "claude"
-          ? claudeAccountSwitcher
-          : null;
-    if (!switcher) throw new Error("지원하지 않는 계정 유형입니다.");
-    const deleted = switcher.deleteProfile(profileKey);
-    if (provider === "codex") invalidateProxyAccountsCache();
-    clearUsageCache(provider);
-    refreshTrayMenu();
-    return deleted;
   }
 
   async function startProviderLogin(provider) {
     if (provider === "codex") return Boolean(await startCodexLogin());
 
     if (provider === "agy") {
-      let meta = {};
-      try {
-        const credential = ui.agyAccessPaused ? null : await antigravityAccountSwitcher.read(); // 정책상 멈춤이면 토큰 없이 → 조회가 던지고 건너뛴다
-        try {
-          const identity = await fetchAntigravityIdentity({ credential, force: true });
-          meta.email = identity.email;
-        } catch {
-          // 한도 API와 별개인 계정 조회가 막히면 기존 저장 메타데이터를 유지합니다.
-        }
-        try {
-          const current = await fetchAntigravityUsage({
-            credential,
-            force: true,
-            cliVersion: getChatFeature()?.providerVersion?.("agy"),
-          });
-          meta = { email: current.email || meta.email, plan: current.plan };
-        } catch {
-          // 한도 조회가 막혀도 확인한 이메일과 현재 자격 증명은 저장할 수 있습니다.
-        }
-      } catch {
-        // 처음 로그인하는 PC라면 저장할 현재 계정이 없습니다.
-      }
+      // AGY는 약관 때문에 멈춰 있다(agy-policy.js). 멈춘 동안은 로그인 정보도 건드리지 않는다.
+      if (ui.agyAccessPaused) throw new Error("AGY는 Antigravity 약관 때문에 일시 중지돼 있어 로그인을 바꾸지 않습니다.");
       // boundary 설치 + old inflight turn 실제 settle까지 대기 후에만
       // prepareLogin(clear + restart = live credential mutation)으로 넘어간다.
       // 실패하면 던져서 credential을 건드리지 않는다.
       const boundary = await installAccountBoundaryOrFail("agy");
       try {
-        // prepareLogin도 clear 이전에 await read() async 구간을 갖는다.
-        await antigravityAccountSwitcher.prepareLogin(meta);
+        await antigravityAccountSwitcher.prepareLogin();
       } catch (error) {
         if (!error?.restartFailedAfterChange) throw error;
         // 로그인 정보는 이미 지워졌다. 목록을 새로 고치고, 무슨 일이 일어났는지 그대로 알린다.
@@ -873,15 +672,7 @@ ${error.message}`;
       if (cliLogin.isRunning("claude")) throw new Error("이미 Claude 로그인이 진행 중입니다.");
       const claudeCommand = resolveCommand("claude", claudeCommandCandidates());
       if (!claudeCommand) throw new Error("Claude 명령을 찾지 못했습니다.");
-      try {
-        const status = await getClaudeAuthStatus();
-        claudeAccountSwitcher.snapshotCurrent({
-          email: status.email,
-          plan: status.subscriptionType,
-        });
-      } catch {
-        // 처음 로그인하는 PC라면 저장할 현재 계정이 없습니다.
-      }
+      // 지금 로그인은 어디에도 옮겨 두지 않는다. 공식 로그인이 성공하면 그 자리에서 새 계정으로 바뀐다.
       // 로그인이 live credential을 바꾸는 시간 창이 열리기 전에 boundary를 설치하고
       // old inflight turn이 실제로 끝날 때까지 기다린다. 실패하면 던져서 로그인을
       // 아예 시작하지 않는다.
@@ -905,13 +696,7 @@ ${error.message}`;
             clearUsageCache("claude");
             appendDebugLog(`claude login exit: ok=${result.ok} code=${result.code}`);
             if (result.ok) {
-              try {
-                const status = await getClaudeAuthStatus();
-                claudeAccountSwitcher.snapshotCurrent({ email: status.email, plan: status.subscriptionType });
-              } catch {
-                // 상태 조회가 막혀도 로그인 자체는 끝났다. 목록은 다음 조회 때 채워진다.
-              }
-              showAccountNotice("Claude 로그인이 끝났습니다.");
+              showAccountNotice("Claude 로그인이 끝났습니다. 지금 계정이 새 계정으로 바뀌었습니다.");
             } else if (!result.cancelled) {
               showAccountNotice(`Claude 로그인이 끝나지 않았습니다.\n${loginFailureText(result)}`);
             }
@@ -933,13 +718,17 @@ ${error.message}`;
     showAccountNotice(`${providerLabel} 계정 오류\n${error?.message || String(error)}`);
   }
 
+  // 트레이 메뉴: 공급자마다 지금 계정 하나와 '다른 계정으로 로그인'.
   function buildSimpleProviderSubmenu(switcher, provider, providerLabel) {
-    const profiles = switcher.listProfiles();
+    let accounts = [];
+    try {
+      accounts = switcher.listProfiles();
+    } catch {
+      accounts = [];
+    }
     return buildAccountSubmenu({
-      profiles,
-      formatLabel: (profile) => profile.active ? `${profile.label} (현재)` : profile.label,
-      onSwitch: (key) => switchProviderAccount(provider, key)
-        .catch((error) => showProviderAccountError(providerLabel, error)),
+      account: accounts[0] || null,
+      loginDisabledReason: provider === "agy" && ui.agyAccessPaused ? "일시 중지(약관)" : "",
       onLogin: () => startProviderLogin(provider)
         .catch((error) => showProviderAccountError(providerLabel, error)),
     });
@@ -949,226 +738,48 @@ ${error.message}`;
     // 순서는 provider-capabilities/레일/사용량과 같은 Claude → Codex → AGY로 고정합니다.
     return [
       { label: "Claude", submenu: buildSimpleProviderSubmenu(claudeAccountSwitcher, "claude", "Claude") },
-      { label: "Codex", submenu: buildCodexAccountSubmenu() },
+      { label: "Codex", submenu: buildSimpleProviderSubmenu(codexAccountSwitcher, "codex", "Codex") },
       { label: "AGY", submenu: buildSimpleProviderSubmenu(antigravityAccountSwitcher, "agy", "AGY") },
     ];
   }
 
-  // Agora는 원래 Codex 설정/프록시를 건드리지 않습니다.
-  // 사용자가 메뉴에서 명시적으로 켠 경우에만 프록시를 사용합니다.
-  function isCodexProxyModeEnabled() {
-    return readSettings().codexProxyMode === true;
-  }
+  // 예전 Codex 자동 전환 프록시(여러 계정을 한도에 따라 돌려 쓰던 것)는 없앴다(2026-11-30).
+  // 그때 config.toml에 넣은 localhost 주소가 남아 있으면 Codex 전체가 막히므로, 시작할 때와 Codex를 부르기 전에
+  // 지운다. 사용자가 켜 두었던 설정 값도 끈다.
+  let codexConfigCleanup = null;
 
-  let cachedProxyAccounts = null;
-  let cachedProxyAccountsAt = 0;
-
-  function invalidateProxyAccountsCache() {
-    cachedProxyAccounts = null;
-  }
-
-  function listCodexProxyAccounts() {
-    const now = Date.now();
-    if (cachedProxyAccounts && now - cachedProxyAccountsAt < PROXY_ACCOUNTS_TTL_MS) {
-      return cachedProxyAccounts;
-    }
-
-    const profiles = codexAccountSwitcher.listProfiles().filter((profile) => profile.hasAuth);
-    const activeKey = codexAccountSwitcher.readActiveProfileKey();
-    const accounts = profiles.map((profile) => ({
-      key: profile.key,
-      label: profile.label,
-      authPath: path.join(profile.homePath, "auth.json"),
-    }));
-    accounts.sort((left, right) =>
-      (right.key === activeKey ? 1 : 0) - (left.key === activeKey ? 1 : 0)
-    );
-    if (accounts.length === 0 && fs.existsSync(codexAccountSwitcher.targetAuthPath)) {
-      accounts.push({ key: "live", label: "현재 계정", authPath: codexAccountSwitcher.targetAuthPath });
-    }
-
-    cachedProxyAccounts = accounts;
-    cachedProxyAccountsAt = now;
-    return accounts;
-  }
-
-  // 프록시가 실제로 config.toml에 주입되어 Codex 트래픽이 프록시를 타는 상태인지입니다.
-  // start()만 성공하고 주입이 실패하면 running은 true여도 이 값은 false입니다.
-  let codexProxyActive = false;
-  let codexProxyStartupPromise = null;
-  let codexProxyLastError = null;
-  let codexProxyRecoveryPromise = null;
-
-  // 채팅에서 Codex를 실행하기 직전에 설정과 실제 리스너 상태를 다시 맞춥니다.
-  // 앱 강제 종료나 오래된 인스턴스가 남긴 죽은 localhost 주소 때문에 새 CLI가
-  // 재시도만 반복하는 상황을 시작 시점뿐 아니라 매 실행마다 복구합니다.
-  async function ensureCodexProxyReadyForRun() {
-    if (codexProxyRecoveryPromise) return codexProxyRecoveryPromise;
-    codexProxyRecoveryPromise = (async () => {
-      if (codexProxyStartupPromise) await codexProxyStartupPromise;
-
-      if (!isCodexProxyModeEnabled()) {
-        disableProxyInConfig();
-        if (codexProxy.running) codexProxy.stop();
-        codexProxyActive = false;
-        codexProxyLastError = null;
-        return;
-      }
-
-      if (codexProxyActive && codexProxy.running) return;
-
-      try {
-        disableProxyInConfig();
-        codexProxy.stop();
-        const port = await codexProxy.start();
-        enableProxyInConfig(port);
-        codexProxyActive = true;
-        codexProxyLastError = null;
-      } catch (error) {
-        codexProxyActive = false;
-        codexProxyLastError = error;
-        try {
-          disableProxyInConfig();
-        } catch {
-          // 설정을 되돌리지 못해도 아래에서 프록시를 멈추고 원래 오류를 알린다.
-        }
-        codexProxy.stop();
-        throw new Error(`Codex 로컬 프록시 복구 실패: ${error?.message || String(error)}`);
-      }
-    })().finally(() => {
-      codexProxyRecoveryPromise = null;
-    });
-    return codexProxyRecoveryPromise;
-  }
-
-  async function prepareChatAgent(agent) {
-    if (agent?.id === "codex") await ensureCodexProxyReadyForRun();
-  }
-
-  async function setCodexProxyMode(enabled) {
-    try {
-      if (enabled) {
-        const port = await codexProxy.start();
-        enableProxyInConfig(port);
-        codexProxyActive = true;
-        codexProxyLastError = null;
-        writeSettings({ codexProxyMode: true });
-        showAccountNotice(
-          "재시작 없는 전환(프록시)을 켰습니다.\n실행 중인 Codex CLI/앱은 한 번만 다시 시작하면 이후 전환부터는 재시작이 필요 없습니다."
-        );
-      } else {
-        disableProxyInConfig();
-        codexProxy.stop();
-        codexProxyActive = false;
-        codexProxyLastError = null;
-        writeSettings({ codexProxyMode: false });
-        showAccountNotice("재시작 없는 전환(프록시)을 껐습니다.\nCodex는 원래 방식으로 되돌아갑니다.");
-      }
-    } catch (error) {
-      appendDebugLog(`codex proxy toggle failed: ${error.message || String(error)}`);
-      showAccountNotice(`프록시 모드 전환에 실패했습니다.\n${error.message || String(error)}`);
-      if (enabled) {
-        // 주입이 실패했으면 Codex가 반쯤 걸린 상태가 되지 않도록 config를 원복하고 완전히 끕니다.
-        codexProxyActive = false;
-        codexProxyLastError = error;
-        try {
-          disableProxyInConfig();
-        } catch {
-          // 원복 실패는 무시합니다.
-        }
-        codexProxy.stop();
-        writeSettings({ codexProxyMode: false });
-      }
-    }
-    refreshTrayMenu();
-  }
-
-  // 앱 시작 시 프록시를 복원합니다.
-  function restoreCodexProxyMode() {
-    codexProxyStartupPromise = (async () => {
-      // crash/강제 종료로 이전 실행이 남긴 죽은 프록시 마커를 항상 먼저 정리합니다. (fail-closed)
-      // 이렇게 하지 않으면 config.toml이 죽은 포트를 가리켜 Codex 전체가 막힙니다.
+  function cleanupCodexProxyConfig() {
+    codexConfigCleanup = (async () => {
       try {
         disableProxyInConfig();
       } catch (error) {
         appendDebugLog(`codex proxy stale cleanup failed: ${error.message || String(error)}`);
       }
-      if (!isCodexProxyModeEnabled()) return;
       try {
-        const port = await codexProxy.start();
-        enableProxyInConfig(port);
-        codexProxyActive = true;
-        codexProxyLastError = null;
-      } catch (error) {
-        // 주입 실패(예: 사용자가 직접 openai_base_url을 설정)면 프록시를 완전히 끕니다.
-        // 그래야 switchCodexAccount가 프록시 경로로 잘못 빠져 조용히 아무것도 안 하는 상황을 막습니다.
-        appendDebugLog(`codex proxy restore failed: ${error.message || String(error)}`);
-        codexProxyActive = false;
-        codexProxyLastError = error;
-        codexProxy.stop();
+        if (readSettings().codexProxyMode === true) writeSettings({ codexProxyMode: false });
+      } catch {
+        // 설정을 못 고쳐도 프록시는 더 이상 켜지지 않는다.
       }
     })();
-    return codexProxyStartupPromise;
+    return codexConfigCleanup;
   }
 
-  // 종료 시 모드와 무관하게 주입된 마커를 항상 제거합니다. (다음 실행 때 필요하면 재주입)
+  async function prepareChatAgent(agent) {
+    if (agent?.id !== "codex") return;
+    if (codexConfigCleanup) await codexConfigCleanup;
+    disableProxyInConfig();
+  }
+
+  // 종료 시에도 남은 마커를 지운다.
   function teardownCodexProxyOnQuit() {
     try {
       disableProxyInConfig();
     } catch {
       // 종료 경로에서는 실패해도 앱 종료를 막지 않습니다.
     }
-    codexProxy.stop();
-    codexProxyActive = false;
   }
 
   const codexAccountSwitcher = new CodexAccountSwitcher();
-  codexAccountSwitcher.cleanupStalePendingProfiles();
-  codexAccountSwitcher.ensureCurrentAccountProfile();
-
-  // Codex 재시작 없는 전환 + 한도 자동 로테이션용 로컬 프록시입니다. (명시적 opt-in)
-  // 선호 순서: 활성 프로필 → 나머지 저장 프로필. 저장 프로필이 하나도 없으면 live auth.json 하나로 동작.
-  // 저장 프로필에서 직접 읽으므로 실행 중인 Codex 앱이 auth.json을 되덮어써도 전환이 유지됩니다.
-  const codexProxy = new CodexProxy({
-    log: appendDebugLog,
-    resolveAccounts: async () => listCodexProxyAccounts(),
-    readAuth: (authPath) => {
-      const summary = codexAccountSwitcher.readAuthSummaryFromFile(authPath);
-      return summary.hasAuth ? { accessToken: summary.accessToken, accountId: summary.accountId } : null;
-    },
-    notifySwitch: (account, reason) => {
-      // 프록시는 이미 이 계정으로 응답을 스트리밍하는 중입니다. 활성 프로필 영속화(디스크 백업 복사 등
-      // 무거운 동기 작업)와 UI 갱신은 응답 중계를 지연시키지 않도록 다음 tick으로 미룹니다.
-      setImmediate(async () => {
-        // 활성 프로필 영속화도 live auth.json을 바꾸는 credential mutation입니다.
-        // boundary 설치 + old inflight turn 실제 settle 이후에만 진행하고,
-        // 실패하면 auth를 건드리지 않습니다(fail-closed).
-        let persistError = null;
-        let boundary;
-        try {
-          boundary = await installAccountBoundaryOrFail("codex");
-          if (account.key !== "live") {
-            codexAccountSwitcher.switchToProfile(account.key);
-            invalidateProxyAccountsCache();
-            refreshTrayMenu();
-          }
-        } catch (error) {
-          persistError = error;
-          appendDebugLog(`auto-switch persist failed: ${error.message || String(error)}`);
-        } finally {
-          completeAccountBoundary(boundary, "codex");
-        }
-        appendDebugLog(`codex auto-switch to ${account.key} (${reason})`);
-        // 프록시는 이미 이 계정으로 중계하고 있지만, 활성 프로필 영속화가 실패했다면
-        // "전환 완료"라고 보고하지 않습니다(경계 실패가 성공으로 둔갑하면 안 됩니다).
-        showAccountNotice(
-          persistError
-            ? `Codex 한도가 소진돼 "${account.label}" 계정으로 중계 중입니다.\n다만 활성 계정 저장은 실패해서 다음 실행에는 반영되지 않을 수 있어요.\n${persistError.message || String(persistError)}`
-            : `Codex 한도가 소진돼 "${account.label}" 계정으로 자동 전환했습니다.\n재시작 없이 바로 적용됐어요.`
-        );
-      });
-    },
-  });
 
   // macOS에서는 Claude Code live 자격 증명이 Keychain에 있으므로 플랫폼 저장소를 주입합니다.
   // 테스트가 OS와 무관하게 같은 동작을 검증하도록 live 저장소를 주입할 수 있다(운영은 플랫폼 기본값).
@@ -1176,7 +787,6 @@ ${error.message}`;
   const claudeAccountSwitcher = new ClaudeAccountSwitcher({ liveStore: claudeLiveStore });
   const antigravityAccountSwitcher = new AntigravityAccountSwitcher({
     read: async () => JSON.parse(await readCredential("gemini:antigravity")),
-    write: async (value) => writeCredential("gemini:antigravity", value),
     clear: async () => deleteCredential("gemini:antigravity"),
     restart: restartAntigravityApp,
   });
@@ -1190,9 +800,7 @@ ${error.message}`;
     claudeLiveStore,
 
     prepareChatAgent,
-    isCodexProxyModeEnabled,
-    setCodexProxyMode,
-    restoreCodexProxyMode,
+    cleanupCodexProxyConfig,
     teardownCodexProxyOnQuit,
     startCodexLogin,
     logoutProvider,
@@ -1202,10 +810,7 @@ ${error.message}`;
     openProviderLoginUrl,
     isProviderLoginRunning,
     getProviderLoginSnapshots,
-    switchCodexAccount,
     buildProviderAccountSubmenu,
-    switchProviderAccount,
-    deleteProviderAccount,
     startProviderLogin,
     getClaudeAuthStatus,
   };

@@ -339,12 +339,10 @@ function snapshotDeps(overrides = {}) {
       },
     },
     claudeAccountSwitcher: {
-      snapshotCurrent(hint) { calls.push(["claude.snapshotCurrent", hint]); },
-      listProfiles: () => [{ id: "claude-profile" }],
+      listProfiles(hint) { calls.push(["claude.listProfiles", hint]); return [{ id: "claude-profile" }]; },
     },
     antigravityAccountSwitcher: {
       async read() { return { token: { access_token: "agy-access", refresh_token: "agy-refresh" } }; },
-      async snapshotCurrent(hint) { calls.push(["agy.snapshotCurrent", hint]); },
       listProfiles: () => [{ id: "agy-profile" }],
     },
     claudeLiveStore: { read: () => ({ claudeAiOauth: { accessToken: "claude-access", refreshToken: "claude-refresh" } }) },
@@ -403,10 +401,10 @@ test("조회가 실패하면 공급자마다 화면에 보일 이유를 단다(�
     },
     {
       name: "Claude 로그인 정보가 없음",
-      overrides: { claudeAccountSwitcher: { snapshotCurrent() { throw new Error("no login"); }, listProfiles: () => [{ id: "saved-claude" }] } },
+      overrides: { claudeAccountSwitcher: { listProfiles: () => [] } },
       expected: { claude: "로그인 필요" },
-      // 로그인이 풀려도 저장해 둔 계정 목록은 그대로 보여 준다.
-      check: async (snapshots) => assert.deepEqual((await snapshots.loadProviderSnapshots(false)).claude.accounts, [{ id: "saved-claude" }]),
+      // 로그인이 없으면 계정도 없다(저장해 둔 계정 목록은 없앴다).
+      check: async (snapshots) => assert.deepEqual((await snapshots.loadProviderSnapshots(false)).claude.accounts, []),
     },
     { name: "Claude 토큰 만료(401)", servers: { claudeStatus: 401 }, expected: { claude: "토큰 만료 (Claude를 한 번 쓰면 갱신)" } },
     { name: "Claude 서버 오류(500)", servers: { claudeStatus: 500 }, expected: { claude: "조회 불가" } },
@@ -415,7 +413,6 @@ test("조회가 실패하면 공급자마다 화면에 보일 이유를 단다(�
       overrides: {
         antigravityAccountSwitcher: {
           read: async () => { throw new Error("no login"); },
-          snapshotCurrent: async () => {},
           listProfiles: () => [{ id: "saved-agy" }],
         },
       },
@@ -426,11 +423,6 @@ test("조회가 실패하면 공급자마다 화면에 보일 이유를 단다(�
       name: "AGY 서버 오류(500)",
       servers: { agyStatus: 500 },
       expected: { agy: "조회 불가" },
-      // 한도를 못 읽어도 지금 계정은 이메일과 함께 한 번, 실패한 뒤 다시 한 번 저장한다.
-      check: (snapshots, calls) => assert.deepEqual(
-        calls.filter(([name]) => name === "agy.snapshotCurrent").map(([, hint]) => hint),
-        [{ email: "agy@example.com" }, undefined]
-      ),
     },
   ];
   for (const entry of cases) {
@@ -460,9 +452,9 @@ test("새로 고침은 Claude·AGY의 60초 캐시(계정 조회 포함)를 건�
   const count = (suffix) => requests.filter((url) => url.endsWith(suffix)).length;
   await snapshots.getUsageData();
   await snapshots.getUsageData();
-  assert.deepEqual([count("/oauth/usage"), count(":retrieveUserQuotaSummary"), count("/oauth2/v2/userinfo")], [1, 1, 1]);
+  assert.deepEqual([count("/oauth/usage"), count(":retrieveUserQuotaSummary")], [1, 1]);
   await snapshots.getUsageData({ forceUsage: true });
-  assert.deepEqual([count("/oauth/usage"), count(":retrieveUserQuotaSummary"), count("/oauth2/v2/userinfo")], [2, 2, 2]);
+  assert.deepEqual([count("/oauth/usage"), count(":retrieveUserQuotaSummary")], [2, 2]);
   // Codex는 계정 전환기가 캐시를 맡으므로 새로 고침 여부를 그대로 넘긴다.
   assert.deepEqual(
     calls.filter(([name]) => name === "codex.fetchCurrentUsage").map(([, options]) => options),
@@ -470,13 +462,11 @@ test("새로 고침은 Claude·AGY의 60초 캐시(계정 조회 포함)를 건�
   );
 });
 
-test("조회한 계정의 이메일과 플랜을 조회 전후로 계정 전환기에 남긴다", async (t) => {
+test("계정 표시는 상태 조회의 이메일·플랜을 넘겨 만들고, 로그인 정보는 저장하지 않는다", async (t) => {
   stubUsageServers(t);
   const { deps, calls } = snapshotDeps();
   await createProviderSnapshots(deps).loadProviderSnapshots(false);
   const hints = (name) => calls.filter(([entry]) => entry === name).map(([, hint]) => hint);
-  // Claude는 조회하는 동안 CLI가 토큰을 갱신했을 수 있어 조회 뒤에 한 번 더 저장한다.
-  assert.deepEqual(hints("claude.snapshotCurrent"), [{ email: "me@example.com", plan: "max" }, { email: "me@example.com", plan: "max" }]);
-  // AGY는 계정 이메일을 먼저 저장하고, 한도 조회로 플랜을 알면 함께 저장한다.
-  assert.deepEqual(hints("agy.snapshotCurrent"), [{ email: "agy@example.com" }, { email: "agy@example.com", plan: "pro-tier" }]);
+  assert.deepEqual(hints("claude.listProfiles"), [{ email: "me@example.com", plan: "max" }]);
+  assert.equal(calls.some(([name]) => /snapshot|save/i.test(name)), false);
 });

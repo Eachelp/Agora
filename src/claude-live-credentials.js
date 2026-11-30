@@ -46,7 +46,7 @@ function readKeychainAccount(service) {
   return match ? match[1] : null;
 }
 
-// getSettingsData 한 번에 read()가 여러 번(snapshotCurrent 2회 + listProfiles) 호출되는데
+// getSettingsData 한 번에 read()가 여러 번(계정 목록·사용량 조회) 호출되는데
 // 각 호출이 `security` 서브프로세스를 새로 띄워 메인 프로세스를 블로킹합니다. 짧은 TTL로 캐시해
 // 같은 설정 로드 안에서는 한 번만 spawn하도록 합니다. write는 캐시를 무효화합니다.
 const KEYCHAIN_READ_TTL_MS = 2000;
