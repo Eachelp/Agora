@@ -468,3 +468,30 @@ test("쓰기 방에서 지휘 AI(Claude)가 API 모드 Gemini에게 단계를 �
   assert.deepEqual(tools, ["list_files", "read_file", "search_files"]);
   assert.match(generate.bodies[0].body.systemInstruction.parts[0].text, /Claude나 Codex에게 넘기세요/);
 });
+
+test("저장돼 있던 지휘 모델이 지금 무효면 다른 칸만 저장할 때 거절하지 않고 풀며, 이번에 고른 무효 모델만 거절한다", async (t) => {
+  const mode = { on: true };
+  let models = MODEL_LIST;
+  const geminiApi = createGeminiApiProvider({
+    credentials: credentials(SECRET),
+    fetch: async () => jsonResponse(models),
+    getMode: () => mode.on,
+    setMode: (value) => { mode.on = value; },
+  });
+  const app = await makeFeature(t, { mode, geminiApi });
+  const sessionId = (await app.invoke("chat:state")).activeSessionId;
+  const saved = await app.invoke("chat:orchestrator:set", { sessionId, enabled: true, leadId: "agy", leadModel: "gemini-4-argon", leadEffort: "low" });
+  assert.equal(saved.ok, true, saved.error);
+  assert.equal(saved.meta.orchestrator.leadModel, "gemini-4-argon");
+  // 모델 목록이 바뀐다(모드 전환·키 교체와 같은 효과). 저장된 지휘 모델은 이제 목록에 없다.
+  models = { models: [MODEL_LIST.models[0]] };
+  await app.feature.refreshApiProvider();
+  const other = await app.invoke("chat:orchestrator:set", { sessionId, enabled: true, leadId: "agy", leadReadOnly: true });
+  assert.equal(other.ok, true, other.error);
+  assert.equal(other.meta.orchestrator.leadReadOnly, true);
+  assert.equal(other.meta.orchestrator.leadModel, undefined, "무효가 된 저장값은 참가자 설정 그대로로 푼다");
+  assert.equal(other.meta.orchestrator.leadEffort, "low", "참가자 모델에서도 쓸 수 있는 노력은 그대로 둔다");
+  const chosen = await app.invoke("chat:orchestrator:set", { sessionId, enabled: true, leadId: "agy", leadModel: "gemini-4-argon" });
+  assert.equal(chosen.ok, false);
+  assert.match(chosen.error, /지휘 모델로 쓸 수 없는 모델/);
+});

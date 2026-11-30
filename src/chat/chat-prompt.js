@@ -165,6 +165,12 @@ function buildAgentPrompt({
       if (orchestration?.canCallSelf) {
         lines.push(`@${agent.id} 자신도 맡길 수 있습니다. 맡기면 지금의 지휘 차례와 별개로, 이 참가자의 기본 모델이 작업자로 일하는 차례가 따로 시작됩니다.`);
       }
+      // API 키로 부르는 참가자(Gemini의 API 모드, connection "api-key")는 쓰기 방에서도 파일을 읽기만 한다. 지휘 AI가 모르고
+      // 수정 단계를 맡기면 그 단계는 고칠 내용만 적어 돌아온다.
+      const readOnlyIds = candidates.filter((entry) => entry.connection === "api-key").map((entry) => `@${entry.id}`);
+      if (readOnlyIds.length > 0 && permissionMode !== "chat") {
+        lines.push(`${readOnlyIds.join(", ")}은(는) 파일을 읽기만 하고 고치거나 명령을 실행하지 못합니다. 파일 수정·명령 실행 단계는 다른 참가자에게 맡기고, 이 참가자에게는 조사·검토·정리를 맡기세요.`);
+      }
     } else if (orchestrationRole === "worker") {
       const selfLead = orchestration.leadId === agent.id;
       lines.push(

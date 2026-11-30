@@ -182,6 +182,9 @@ function createGeminiApiProvider({
   let cached = null;
   // 키 출처("agora" | "atelier" | "none"). 설정 창을 그릴 때마다 저장소를 두 번 읽지 않게 들고 있다가 저장·지우기에 비운다.
   let knownSource = null;
+  // 마지막으로 키를 찾은 항목. 다음에는 그 항목부터 읽어 아틀리에 키를 쓰는 사람도 차례마다 저장소를 한 번만 읽는다.
+  // 저장·지우기 때 비우고, 그 항목에 키가 없어졌으면 처음 순서(Agora → 아틀리에)로 다시 찾는다.
+  let lastTarget = null;
 
   async function readTarget(target) {
     if (typeof credentials?.read !== "function") return "";
@@ -194,10 +197,16 @@ function createGeminiApiProvider({
 
   // 지금 쓸 키와 그 출처. Agora 항목이 먼저다.
   async function resolveKey() {
-    const own = await readTarget(AGORA_CREDENTIAL_TARGET);
-    if (own) return { key: own, source: "agora" };
-    const atelier = await readTarget(ATELIER_CREDENTIAL_TARGET);
-    if (atelier) return { key: atelier, source: "atelier" };
+    const order = [AGORA_CREDENTIAL_TARGET, ATELIER_CREDENTIAL_TARGET];
+    if (lastTarget) order.sort((a, b) => (a === lastTarget ? -1 : b === lastTarget ? 1 : 0));
+    for (const target of order) {
+      const key = await readTarget(target);
+      if (key) {
+        lastTarget = target;
+        return { key, source: target === AGORA_CREDENTIAL_TARGET ? "agora" : "atelier" };
+      }
+    }
+    lastTarget = null;
     return { key: "", source: "none" };
   }
 
@@ -216,6 +225,7 @@ function createGeminiApiProvider({
   function invalidate() {
     cached = null;
     knownSource = null;
+    lastTarget = null;
   }
 
   // 탐지 서비스가 API 모드인 정의 자리에서 부른다(provider-capabilities.js). 언제나 레코드를 돌려주고 던지지 않는다.

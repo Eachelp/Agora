@@ -192,14 +192,20 @@ function createChatFeature(options) {
     if (leadEffort !== undefined) effort = clean(leadEffort);
     const record = ensureCapabilityService().getRecord(nextLeadId);
     const modelOptions = record ? concreteModelOptions(record) : [];
+    // 이번 요청에서 고른 값이 무효면 거절한다. 저장돼 있던 값이 지금 무효면(예: Gemini의 API 모드를 바꿔 모델 목록이 달라짐)
+    // 거절하지 않고 "참가자 설정 그대로"(null)로 푼다. 실행 직전의 fitModelToMode(run-agent.js)와 같은 규칙이다.
     if (model && !modelOptions.some((option) => option.id === model)) {
-      throw new Error("지휘 모델로 쓸 수 없는 모델입니다.");
+      if (leadModel !== undefined) throw new Error("지휘 모델로 쓸 수 없는 모델입니다.");
+      model = null;
     }
     if (effort) {
       const effectiveModel = model || room?.findAgent(nextLeadId)?.model;
       const option = modelOptions.find((entry) => entry.id === effectiveModel);
       const efforts = (Array.isArray(option?.efforts) ? option.efforts : record?.efforts || []).filter((value) => value !== "default");
-      if (!efforts.includes(effort)) throw new Error("이 모델에서 쓸 수 없는 지휘 노력 수준입니다.");
+      if (!efforts.includes(effort)) {
+        if (leadEffort !== undefined) throw new Error("이 모델에서 쓸 수 없는 지휘 노력 수준입니다.");
+        effort = null;
+      }
     }
     return { model, effort, readOnly };
   }

@@ -5,7 +5,6 @@
 // 매 차례 새 프로세스에 같은 프롬프트를 받는다. 도구는 워크스페이스 읽기 셋뿐이고 쓰기 방에서도 같다 —
 // 파일 수정은 Claude·Codex가 맡는다(사용자 결정, 2026-11-30). 아틀리에 gemini-chat-agent.js에서 옮겼다.
 const fs = require("node:fs");
-const path = require("node:path");
 const { ENDPOINT, NO_KEY_REASON } = require("../providers/gemini-api");
 const { toolStarted, toolFinished } = require("../providers/output-events");
 const { ToolError, createWorkspaceFileTools } = require("./gemini-file-tools");

@@ -51,8 +51,15 @@ function fakeCredentials(initial = {}) {
   };
 }
 
+// 만든 임시 워크스페이스는 파일의 시험이 모두 끝나면 지운다.
+const tempRoots = [];
+test.after(() => {
+  for (const root of tempRoots) fs.rmSync(root, { recursive: true, force: true });
+});
+
 function tempWorkspace() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "agora-gemini-"));
+  tempRoots.push(root);
   fs.mkdirSync(path.join(root, "src"));
   fs.writeFileSync(path.join(root, "src", "app.js"), "const answer = 42;\nmodule.exports = answer;\n");
   fs.writeFileSync(path.join(root, ".env"), "SECRET=shh\n");
@@ -287,4 +294,45 @@ test("@gemini·@agy·@제미나이는 모두 Gemini(agy) 한 참여자다", () =
   assert.deepEqual(parseMentions("@gemini 이거", agents), ["agy"]);
   assert.deepEqual(parseMentions("@agy 이거", agents), ["agy"]);
   assert.deepEqual(parseMentions("@gemini-api 이거", agents), [], "옛 별칭은 없다");
+});
+
+test("키를 찾은 항목을 기억해 다음에는 그 항목부터 읽고, 저장·지우기나 키가 사라지면 처음 순서로 다시 찾는다", async () => {
+  const credentials = fakeCredentials({ [ATELIER_CREDENTIAL_TARGET]: "AIzaAtelier" });
+  const provider = createGeminiApiProvider({ credentials, fetch: async () => jsonResponse(MODEL_LIST) });
+  const reads = () => credentials.calls.filter((call) => call[0] === "read").map((call) => call[1]);
+  assert.equal(await provider.readKey(), "AIzaAtelier");
+  assert.deepEqual(reads(), [AGORA_CREDENTIAL_TARGET, ATELIER_CREDENTIAL_TARGET]);
+  credentials.calls.length = 0;
+  assert.equal(await provider.readKey(), "AIzaAtelier");
+  assert.deepEqual(reads(), [ATELIER_CREDENTIAL_TARGET], "아틀리에 키를 쓰는 사람도 차례마다 한 번만 읽는다");
+
+  await provider.saveKey("AIzaOwn");
+  credentials.calls.length = 0;
+  assert.equal(await provider.readKey(), "AIzaOwn", "저장 뒤에는 기억을 비우고 Agora 항목부터 본다");
+  assert.deepEqual(reads(), [AGORA_CREDENTIAL_TARGET]);
+
+  // 기억한 항목에서 키가 사라지면(다른 곳에서 지움) 다른 항목을 본다.
+  credentials.store.delete(AGORA_CREDENTIAL_TARGET);
+  credentials.calls.length = 0;
+  assert.equal(await provider.readKey(), "AIzaAtelier");
+  assert.deepEqual(reads(), [AGORA_CREDENTIAL_TARGET, ATELIER_CREDENTIAL_TARGET]);
+});
+
+test("지휘 AI 프롬프트는 API 모드 참가자가 읽기만 한다는 것을 알린다(대화 전용 방에서는 적지 않는다)", () => {
+  const { buildAgentPrompt } = require("../src/chat/chat-prompt");
+  const agents = [
+    { id: "claude", name: "Claude", aliases: ["claude"], connection: "cli" },
+    { id: "agy", name: "Gemini", aliases: ["gemini"], connection: "api-key" },
+  ];
+  const prompt = (permissionMode) => buildAgentPrompt({
+    agent: agents[0], agents, messages: [], permissionMode, orchestration: { role: "lead", leadId: "claude" },
+  });
+  assert.match(prompt("workspace-write"), /@agy은\(는\) 파일을 읽기만 하고 고치거나 명령을 실행하지 못합니다/);
+  assert.match(prompt("workspace-read"), /@agy은\(는\) 파일을 읽기만/, "지휘 AI만 읽기 전용인 쓰기 방에서도 알린다");
+  assert.doesNotMatch(prompt("chat"), /읽기만 하고 고치거나/);
+  const cliOnly = buildAgentPrompt({
+    agent: agents[0], agents: [agents[0], { ...agents[1], connection: "cli" }], messages: [], permissionMode: "workspace-write",
+    orchestration: { role: "lead", leadId: "claude" },
+  });
+  assert.doesNotMatch(cliOnly, /읽기만 하고 고치거나/);
 });
