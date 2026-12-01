@@ -17,6 +17,7 @@ const { createChatFeature } = require("./chat/chat-ipc");
 const { getInstalledFonts } = require("./installed-fonts");
 const { readSettingsFile, writeSettingsFile } = require("./settings-file");
 const { registerSessionEndTeardown } = require("./session-end");
+const { sendWhenLoaded } = require("./window-navigation");
 const { defaultAgoraHome } = require("./app-paths");
 const {
   isLinuxAutoLaunchEnabled,
@@ -107,6 +108,8 @@ function writeSettings(patch) {
 }
 
 let settingsWindow = null;
+// 설정 창에 마지막으로 요청된 탭. 창이 실리는 동안 요청이 또 오면 마지막 요청이 이긴다.
+let settingsSectionRequest = "general";
 let tray = null;
 let isQuitting = false;
 // prepareAgent 콜백은 나중(실제 에이전트 실행 시점)에만 호출되므로, accountSwitching이
@@ -619,6 +622,7 @@ function openSettingsWindow(section = "general") {
   const requestedSection = ["general", "accounts", "usage"].includes(section)
     ? section
     : "general";
+  settingsSectionRequest = requestedSection;
   if (settingsWindow && !settingsWindow.isDestroyed()) {
     settingsWindow.show();
     settingsWindow.focus();
@@ -658,7 +662,8 @@ function openSettingsWindow(section = "general") {
     settingsWindow.show();
     settingsWindow.focus();
     sendAppearanceToWindows();
-    settingsWindow.webContents.send("settings:navigate", requestedSection);
+    // ready-to-show는 문서가 다 실리기 전에 올 수 있다. 그때 보내면 renderer가 듣기 전이라 첫 탭 요청이 사라진다.
+    sendWhenLoaded(settingsWindow.webContents, "settings:navigate", () => settingsSectionRequest);
   });
   settingsWindow.on("closed", () => {
     settingsWindow = null;
