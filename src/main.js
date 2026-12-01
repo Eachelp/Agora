@@ -172,6 +172,7 @@ const {
   claudeAccountSwitcher,
   antigravityAccountSwitcher,
   cleanupCodexProxyConfig,
+  removeLegacyAccountCopies,
   teardownCodexProxyOnQuit,
   startCodexLogin,
   logoutProvider,
@@ -516,6 +517,8 @@ app.whenReady().then(() => {
   // 예전 Codex 자동 전환 프록시가 config.toml에 남긴 주소를 지운다(프록시는 없앴다). Codex 실행은
   // accountSwitching 안에서 이 정리를 기다린다.
   cleanupCodexProxyConfig();
+  // 예전 계정 전환이 남긴 로그인 사본(~/.agora/*-switch)을 지운다. 없으면 아무 일도 하지 않고, 실패해도 시작을 막지 않는다.
+  removeLegacyAccountCopies();
 
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) {

@@ -166,23 +166,27 @@ class CodexAccountSwitcher {
     }
   }
 
+  // 예전에 남은 복사본 폴더(codex-switch)만 지운다. 라이브 ~/.codex/auth.json은 건드리지 않는다(앱을 켤 때 쓴다).
+  // 지운 복사본 수를 돌려준다.
+  clearLegacyCopies() {
+    const removedProfiles = this.countLegacyProfiles();
+    this.removePathIfInsideHome(this.switchHome);
+    return removedProfiles;
+  }
+
   // 이 PC에서 로그아웃한다. 라이브 ~/.codex/auth.json과 예전에 남은 복사본(codex-switch)을 지운다.
   // 다른 기기 로그인은 건드리지 않는다.
   logout() {
     const live = fs.existsSync(this.targetAuthPath);
     this.removePathIfInsideHome(this.targetAuthPath);
-    const removedProfiles = this.countLegacyProfiles();
-    this.removePathIfInsideHome(this.switchHome);
-    return { live, removedProfile: removedProfiles > 0 };
+    return { live, removedProfile: this.clearLegacyCopies() > 0 };
   }
 
   // 반납용: 로그아웃과 같다. 지운 복사본 수를 돌려준다.
   wipeAll() {
     const live = fs.existsSync(this.targetAuthPath);
     this.removePathIfInsideHome(this.targetAuthPath);
-    const removedProfiles = this.countLegacyProfiles();
-    this.removePathIfInsideHome(this.switchHome);
-    return { live, removedProfiles };
+    return { live, removedProfiles: this.clearLegacyCopies() };
   }
 
   resolveCodexCommandForBatch() {

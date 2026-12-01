@@ -17,6 +17,7 @@ const { cliCandidates } = require("../providers/provider-capabilities");
 const { buildWindowsCodexLaunchScript } = require("../codex-desktop-launch");
 const { createCliLoginRunner } = require("./cli-login");
 const { codexMacStopResult, quitMacApp } = require("./mac-app");
+const { removeLegacyAccountCopies } = require("./legacy-copies");
 
 // Codex/Claude/AGY 로그인·로그아웃을 모아 놓은 모듈입니다. 공급자마다 이 PC에 로그인된 계정 하나만 다룹니다.
 // 예전의 계정 전환(로그인 정보 복사본을 저장해 두고 바꿔 끼우기)과 Codex 한도 자동 전환 프록시는 약관 위험 때문에
@@ -784,6 +785,10 @@ ${error.message}`;
 
     prepareChatAgent,
     cleanupCodexProxyConfig,
+    // 앱을 켤 때 예전 계정 전환이 남긴 사본만 지운다(legacy-copies.js). 지금 쓰는 로그인은 건드리지 않는다.
+    removeLegacyAccountCopies: () => removeLegacyAccountCopies({
+      claude: claudeAccountSwitcher, codex: codexAccountSwitcher, antigravity: antigravityAccountSwitcher, log: appendDebugLog,
+    }),
     teardownCodexProxyOnQuit,
     startCodexLogin,
     logoutProvider,
