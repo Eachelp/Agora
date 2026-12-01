@@ -7,7 +7,7 @@ const { ClaudeAccountSwitcher } = require("../claude-account-switcher");
 const { normalizeClaudeAccountMetadata } = require("../claude-account-metadata");
 const { AntigravityAccountSwitcher } = require("../antigravity-account-switcher");
 const { clearUsageCache } = require("../provider-usage");
-const { deleteCredential, readCredential } = require("../credential-store");
+const { deleteCredential } = require("../credential-store");
 const { createClaudeLiveStore } = require("../claude-live-credentials");
 // 예전 Codex 자동 전환 프록시가 config.toml에 남긴 주소를 지우는 데만 쓴다(프록시는 없앴다).
 const { disableProxyInConfig } = require("../codex-proxy");
@@ -628,7 +628,7 @@ Write-Output "Stopped $($ids.Count) Codex Desktop process(es)."
     if (provider === "codex") return Boolean(await startCodexLogin());
 
     if (provider === "agy") {
-      // AGY는 약관 때문에 멈춰 있다(agy-policy.js). 멈춘 동안은 로그인 정보도 건드리지 않는다.
+      // 정책 스위치(agy-policy.js)가 켜져 있으면 로그인 정보를 건드리지 않는다. 꺼져 있으면(지금) 아래처럼 로그인을 바꾼다.
       if (ui.agyAccessPaused) throw new Error("AGY는 Antigravity 약관 때문에 일시 중지돼 있어 로그인을 바꾸지 않습니다.");
       // boundary 설치 + old inflight turn 실제 settle까지 대기 후에만
       // prepareLogin(clear + restart = live credential mutation)으로 넘어간다.
@@ -770,7 +770,6 @@ ${error.message}`;
   const claudeLiveStore = ui.claudeLiveStore || createClaudeLiveStore();
   const claudeAccountSwitcher = new ClaudeAccountSwitcher({ liveStore: claudeLiveStore });
   const antigravityAccountSwitcher = new AntigravityAccountSwitcher({
-    read: async () => JSON.parse(await readCredential("gemini:antigravity")),
     clear: async () => deleteCredential("gemini:antigravity"),
     restart: restartAntigravityApp,
   });

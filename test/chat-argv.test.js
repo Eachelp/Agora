@@ -192,7 +192,7 @@ test("agy: cli 상태가 아니면 실행 불가", () => {
   assert.equal(absent.ok, false);
 });
 
-test("agy chat 모드: plan + sandbox + 슬래시 명령 차단", () => {
+test("agy chat 모드: 대화 전용 설정(--settings) + sandbox + 슬래시 명령 차단", () => {
   const result = build("agy", { model: "gemini-3.1-pro-high", effort: "high" });
   assert.equal(result.ok, true);
   assert.equal(result.cwd, CHAT_CWD);
@@ -201,7 +201,14 @@ test("agy chat 모드: plan + sandbox + 슬래시 명령 차단", () => {
   assert.equal(result.promptTransport, "argv");
   assert.ok(argv.includes("--sandbox"));
   assert.ok(argv.includes("--disable-slash-commands"));
-  assert.equal(argv[argv.indexOf("--mode") + 1], "plan");
+  // agy 1.5.21에서 읽기·쓰기가 거부 규칙으로 막히고 명령은 묻기 규칙으로 거절되는 것을 확인한 인자 그대로다(providers/agy.js).
+  assert.deepEqual(argv, [
+    "--sandbox", "--disable-slash-commands", "--output-format", "stream-json", "--print-timeout", "10h",
+    "--model", "gemini-3.1-pro-high", "--effort", "high",
+    "--settings",
+    "{\"agentMode\":\"\",\"toolPermission\":\"request-review\",\"allowNonWorkspaceAccess\":false,\"permissions\":{\"deny\":[\"read_file(*)\",\"write_file(*)\"],\"ask\":[\"command(*)\"]}}",
+  ]);
+  assert.ok(!argv.includes("--mode") && !argv.includes("--add-dir"));
   assert.equal(argv[argv.indexOf("--model") + 1], "gemini-3.1-pro-high");
   assert.equal(argv[argv.indexOf("--effort") + 1], "high");
   assert.equal(result.enforcement, "sandbox");
@@ -236,12 +243,20 @@ test("agy Claude/GPT 고정 모델에는 --effort를 붙이지 않는다", () =>
   assert.equal(gemini.argv[gemini.argv.indexOf("--effort") + 1], "high");
 });
 
-test("agy workspace 모드 매핑: read는 plan, write는 accept-edits까지만", () => {
+test("agy workspace 모드 매핑: read는 읽기 전용 설정(--settings), write는 accept-edits까지만", () => {
   const read = build("agy", { permissionMode: "workspace-read", workspace: WORKSPACE });
   assert.equal(read.ok, true);
   assert.equal(read.cwd, WORKSPACE);
-  assert.equal(read.argv[read.argv.indexOf("--mode") + 1], "plan");
-  assert.equal(read.argv[read.argv.indexOf("--add-dir") + 1], WORKSPACE);
+  // agy 1.5.21에서 실제로 쓰기·고치기·명령이 막히고 읽기는 되는 것을 확인한 인자 그대로다(providers/agy.js의 기록).
+  // --mode plan은 막는 장치가 아니라 붙이지 않는다.
+  assert.deepEqual(read.argv, [
+    "--sandbox", "--disable-slash-commands", "--output-format", "stream-json", "--print-timeout", "10h",
+    "--add-dir", WORKSPACE,
+    "--settings",
+    "{\"agentMode\":\"\",\"toolPermission\":\"request-review\",\"allowNonWorkspaceAccess\":false,\"permissions\":{\"deny\":[\"write_file(*)\"],\"ask\":[\"command(*)\"]}}",
+  ]);
+  assert.ok(!read.argv.includes("--mode"));
+  assert.equal(read.promptTransport, "argv", "설정 JSON과 프롬프트는 셸을 거치지 않는 인자 배열로 간다");
 
   const write = build("agy", { permissionMode: "workspace-write", workspace: WORKSPACE });
   assert.equal(write.argv[write.argv.indexOf("--mode") + 1], "accept-edits");

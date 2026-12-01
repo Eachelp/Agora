@@ -78,10 +78,10 @@ function renderUsageStrip() {
     name.textContent = summary.label;
     usageStripItems.append(name);
 
-    if (summary.error) {
+    if (summary.error || summary.note) {
       const unknown = document.createElement("span");
-      unknown.className = "usage-mini is-unknown";
-      unknown.textContent = summary.error;
+      unknown.className = summary.note && !summary.error ? "usage-mini is-unknown is-note" : "usage-mini is-unknown";
+      unknown.textContent = summary.error || summary.note;
       usageStripItems.append(unknown);
       continue;
     }
@@ -197,6 +197,12 @@ function openUsagePopover() {
         });
         error.append(" ", diagnose);
         card.append(error);
+      } else if (item.note) {
+        // 고장이 아닌 상태 안내(AGY의 "API 모드")는 문구만 둔다. 고칠 것이 없으므로 환경 진단 단추를 달지 않는다.
+        const note = document.createElement("p");
+        note.className = "usage-empty usage-note";
+        note.textContent = item.note;
+        card.append(note);
       } else if (!item.gauges?.length) {
         const error = document.createElement("p");
         error.className = "usage-empty";

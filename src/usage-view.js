@@ -72,6 +72,8 @@
     if (!item) return null;
     const base = { id: item.id, label: item.label, windows: [] };
     if (item.error) return { ...base, error: item.error };
+    // 고장이 아닌 상태 안내(AGY의 "API 모드"). 막대 없이 문구만 보이고 오류로 다루지 않는다.
+    if (item.note) return { ...base, note: item.note };
 
     const gauges = Array.isArray(item.gauges) ? item.gauges : [];
     if (gauges.length === 0) return { ...base, error: "한도 정보 없음" };

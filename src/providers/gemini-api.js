@@ -1,9 +1,10 @@
 "use strict";
 // Gemini(@agy)의 "API 모드": AI Studio API 키로 Gemini REST API를 직접 부른다. 키, 모델 목록, 사고 단계, 탐지 레코드.
 //
-// AGY CLI 방식(소비자 구독을 agy로 부름)은 Antigravity 약관 때문에 멈춰 있다(agy-policy.js). 사용자가 참여자 Gemini의
-// 팝오버에서 API 모드를 켜면 탐지 서비스가 agy 정의 자리에 이 모듈의 레코드를 둔다(provider-capabilities.js의 apiMode).
-// 그동안 agy 실행 파일은 한 번도 띄우지 않는다. 모드를 끄면 AGY CLI 탐지로 돌아간다.
+// Gemini는 기본으로 Antigravity CLI(agy)를 사용자의 Antigravity 로그인으로 부른다(약관이 바뀌어 다시 허용됐다,
+// 2026-12-02 확인, agy-policy.js). API 모드는 그 대신 쓰는 선택지다. 사용자가 참여자 Gemini의 팝오버에서 API 모드를 켜면
+// 탐지 서비스가 agy 정의 자리에 이 모듈의 레코드를 둔다(provider-capabilities.js의 apiMode). 그동안 agy 실행 파일은
+// 한 번도 띄우지 않는다(사용량 조회도). 모드를 끄면 AGY CLI 탐지로 돌아간다.
 //
 // 키를 읽는 순서: Agora가 저장한 키(AGORA_CREDENTIAL_TARGET) → 없으면 아틀리에(AIG/atelier)가 저장한 키(사용자 결정, 2026-11-30).
 // Agora는 자기 항목에만 쓰고 지운다. 아틀리에 항목은 다른 앱 것이라 읽기만 한다. 키 값은 로그·대화·설정 파일·화면 응답에 남기지 않는다.

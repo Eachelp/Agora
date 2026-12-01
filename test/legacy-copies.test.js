@@ -30,7 +30,7 @@ function setup(t) {
   const switchers = {
     claude: new ClaudeAccountSwitcher({ home, liveStore: createClaudeFileStore(home) }),
     codex: new CodexAccountSwitcher({ homeDir: home }),
-    antigravity: new AntigravityAccountSwitcher({ home, read: async () => ({}), clear: async () => { agyLive.clears += 1; }, restart: async () => {} }),
+    antigravity: new AntigravityAccountSwitcher({ home, clear: async () => { agyLive.clears += 1; }, restart: async () => {} }),
   };
   return { home, agoraHome, switchers, agyLive };
 }

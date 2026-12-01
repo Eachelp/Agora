@@ -20,10 +20,6 @@ function claudeSecret(refreshToken, extra = {}) {
   };
 }
 
-function agySecret(refreshToken) {
-  return { token: { access_token: `access-${refreshToken}`, refresh_token: refreshToken } };
-}
-
 // 예전 계정 전환이 남긴 복사본 하나를 흉내 낸다.
 function writeLegacyCopy(home, provider) {
   const file = path.join(home, ".agora", `${provider}-switch`, "profiles", "0123456789abcdef.json");
@@ -68,15 +64,14 @@ test("Claude 로그인이 없으면 목록이 비고, 로그아웃은 라이브 
   assert.equal(new ProviderProfileStore("claude", home).count(), 0);
 });
 
-test("AGY 계정 목록은 로그인 정보를 읽지 않고 계정 파일의 이메일만 본다", async (t) => {
+test("AGY 계정 목록은 로그인 정보를 읽지 않고 계정 파일의 이메일만 본다(로그인 정보를 읽는 길이 없다)", async (t) => {
   const home = tempHome(t);
-  let reads = 0;
-  const switcher = new AntigravityAccountSwitcher({ home, read: async () => { reads += 1; return agySecret("a"); } });
+  const switcher = new AntigravityAccountSwitcher({ home });
   assert.deepEqual(switcher.listProfiles(), []);
   atomicWrite(path.join(home, ".gemini", "google_accounts.json"), { active: "a@example.com" });
   assert.deepEqual(switcher.listProfiles().map((account) => account.email), ["a@example.com"]);
-  assert.equal(reads, 0);
-  for (const name of ["snapshotCurrent", "switchToProfile", "deleteProfile"]) {
+  // Antigravity 약관 6조 (a): agy의 토큰을 Agora에서 쓰지 않는다. 읽는 멤버 자체가 없다.
+  for (const name of ["read", "snapshotCurrent", "switchToProfile", "deleteProfile"]) {
     assert.equal(typeof switcher[name], "undefined", `${name}는 없다`);
   }
 });
@@ -87,9 +82,6 @@ test("AGY 첫 로그인은 저장할 현재 계정이 없어도 자격 증명을
   let restartCount = 0;
   const switcher = new AntigravityAccountSwitcher({
     home,
-    read: async () => {
-      throw new Error("credential not found");
-    },
     clear: async () => {
       clearCount += 1;
     },
@@ -109,10 +101,7 @@ test("AGY 새 로그인 준비는 지금 로그인을 어디에도 옮기지 않
   const home = tempHome(t);
   const accountFile = path.join(home, ".gemini", "google_accounts.json");
   atomicWrite(accountFile, { active: "old@example.com", old: ["older@example.com"] });
-  const switcher = new AntigravityAccountSwitcher({
-    home,
-    read: async () => agySecret("old"),
-  });
+  const switcher = new AntigravityAccountSwitcher({ home });
 
   await switcher.prepareLogin();
   const hint = JSON.parse(fs.readFileSync(accountFile, "utf8"));

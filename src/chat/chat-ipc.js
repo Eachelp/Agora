@@ -424,12 +424,6 @@ function createChatFeature(options) {
     };
   }
 
-  // 탐지해 둔 CLI 버전(--version 첫 줄). 아직 탐지 전이면 null이며, 여기서 탐지를 일으키지 않는다.
-  // 사용량 조회가 공급자 서버에 CLI와 같은 버전을 밝히는 데 쓴다(AGY).
-  function providerVersion(id) {
-    return capabilityService?.getRecord?.(id)?.version || null;
-  }
-
   // 사용량을 공식 CLI로 읽을 때 쓰는 실행 파일(main 프로세스 안에서만 쓴다. 화면으로 보내지 않는다).
   // 설정 창이 채팅 창보다 먼저 열려도 쓸 수 있게 탐지를 기다린다(이미 탐지했으면 캐시를 돌려준다).
   async function providerCommand(id) {
@@ -528,7 +522,6 @@ function createChatFeature(options) {
     shutdown,
     showSystemNotice,
     notifyProviderAccountChanged,
-    providerVersion,
     providerCommand,
     chooseWorkspace,
     // 설정 창에서 Gemini API 키를 저장·지운 뒤 main이 부른다.

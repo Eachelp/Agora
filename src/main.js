@@ -195,8 +195,8 @@ const { loadProviderSnapshots, getUsageData } = createProviderSnapshots({
   claudeAccountSwitcher,
   antigravityAccountSwitcher,
   getClaudeAuthStatus,
-  // 사용량은 공식 CLI가 자기 로그인으로 읽는다(claude -p /usage, codex app-server account/rateLimits/read).
-  // /usage를 모르는 Claude CLI 버전은 settings.json에 기억해 같은 버전에서는 다시 부르지 않는다(모델로 가 한도를 쓰지 않게).
+  // 사용량은 공식 CLI가 자기 로그인으로 읽는다(claude -p /usage, codex app-server account/rateLimits/read, agy -p /usage).
+  // /usage를 모르는 Claude·agy 버전은 settings.json에 기억해 같은 버전에서는 다시 부르지 않는다(모델로 가 한도를 쓰지 않게).
   officialUsage: createOfficialUsage({
     providerCommand: (providerId) => chatFeature.providerCommand(providerId),
     memory: {
@@ -204,8 +204,9 @@ const { loadProviderSnapshots, getUsageData } = createProviderSnapshots({
       set: (value) => writeSettings({ officialUsage: value }),
     },
   }),
-  providerVersion: (providerId) => chatFeature.providerVersion(providerId),
   agyAccessPaused: agyAccessPaused(),
+  // API 모드 동안은 사용량 조회도 agy를 띄우지 않는다.
+  geminiApiMode: () => geminiApi.modeEnabled(),
 });
 
 // 윈도우 로그인 시 자동 실행 설정입니다.

@@ -332,7 +332,7 @@ function createCapabilityService(options = {}) {
       return record;
     }
     record.version = version;
-    // AGY를 이용 정책 때문에 멈춘 동안(agy-policy.js, main·chat-ipc가 넘긴다)은 로그인·모델 목록 조회(`agy models`는 서버에
+    // 정책 스위치로 AGY를 멈춘 동안(agy-policy.js, main·chat-ipc가 넘긴다)은 로그인·모델 목록 조회(`agy models`는 서버에
     // 접속한다)를 하지 않고, 실행 경로 전체가 보는 status를 "cli"가 아닌 값으로 둬 채팅·지휘·토론에서 부를 수 없게 한다.
     if (def.id === "agy" && agyAccessPaused) {
       Object.assign(record, { status: AGY_PAUSED_STATUS, reason: AGY_PAUSED_REASON, authStatus: "unavailable", authReason: AGY_PAUSED_REASON });

@@ -35,7 +35,6 @@ function makePrepSwitcher(t, over = {}) {
   const calls = [];
   const switcher = new AntigravityAccountSwitcher({
     home,
-    read: async () => { calls.push("read"); return { token: { refresh_token: "r1" } }; },
     clear: over.clear || (async () => { calls.push("clear"); }),
     restart: over.restart || (async () => { calls.push("restart"); }),
   });

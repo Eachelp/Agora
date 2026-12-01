@@ -544,6 +544,9 @@ function renderUsage() {
 
     if (item.error) {
       card.appendChild(createElement("p", "usage-error", item.error));
+    } else if (item.note) {
+      // 고장이 아닌 상태 안내(AGY의 "API 모드"). 오류 문구와 같은 흐린 글씨로 두되 오류로 표시하지 않는다.
+      card.appendChild(createElement("p", "usage-note", item.note));
     } else if (!item.gauges?.length) {
       card.appendChild(createElement("p", "usage-error", "한도 정보 없음"));
     } else {

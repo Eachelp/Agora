@@ -1,22 +1,10 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const {
-  agyUserAgent,
   classifyWindow,
-  clearUsageCache,
   createProviderSnapshots,
-  fetchAntigravityUsage,
   normalizeAgyQuota,
-  tierLabel,
 } = require("../src/provider-usage");
-
-function jsonResponse(value, status = 200) {
-  return {
-    ok: status >= 200 && status < 300,
-    status,
-    json: async () => value,
-  };
-}
 
 test("창 이름은 표기가 달라도 5시간대와 주간대로만 분류한다", () => {
   for (const text of ["5시간", "5h", "5 Hours", "five_hour", "FIVE_HOURS"]) {
@@ -123,37 +111,6 @@ test("AGY 응답에 Gemini 그룹이 없으면 Claude/GPT 한도를 대표 칸�
   );
 });
 
-test("AGY 한도는 agy CLI와 같은 daily 호스트에서 설치된 CLI 버전을 밝혀 받는다", async (t) => {
-  const originalFetch = global.fetch;
-  const calls = [];
-  t.after(() => {
-    global.fetch = originalFetch;
-    clearUsageCache();
-  });
-  global.fetch = async (url, options) => {
-    calls.push({ url: String(url), userAgent: options?.headers?.["user-agent"] });
-    if (String(url).includes("loadCodeAssist")) return jsonResponse({ cloudaicompanionProject: "projects/test" });
-    if (String(url).includes("userinfo")) return jsonResponse({});
-    return jsonResponse({ groups: [] });
-  };
-  await fetchAntigravityUsage({
-    credential: { token: { access_token: "a", refresh_token: "host-test" } },
-    force: true,
-    cliVersion: "1.5.2",
-  });
-  const quota = calls.find((call) => call.url.includes("retrieveUserQuotaSummary"));
-  assert.equal(quota.url, "https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary");
-  // 예전에 고정한 1.0.11로 보내면 daily 호스트가 Gemini·Argon 그룹을 빼고 돌려줬습니다.
-  assert.match(quota.userAgent, /^antigravity\/cli\/1\.5\.2 /);
-});
-
-test("AGY user-agent는 버전 문자열에서 숫자만 뽑고, 모르면 확인된 버전을 쓴다", () => {
-  assert.equal(agyUserAgent("1.4.0", "win32", "x64"), "antigravity/cli/1.4.0 windows/amd64");
-  assert.equal(agyUserAgent("agy 1.6.3 (build abc)", "darwin", "arm64"), "antigravity/cli/1.6.3 darwin/arm64");
-  assert.equal(agyUserAgent(null, "linux", "x64"), "antigravity/cli/1.4.0 linux/amd64");
-  assert.equal(agyUserAgent("unknown", "win32", "x64"), "antigravity/cli/1.4.0 windows/amd64");
-});
-
 test("AGY의 모델 전용 그룹(Argon)은 Gemini 대표 칸을 차지하지 않고 따로 표시된다", () => {
   // 2026-10-16 agy 1.4.0 `/usage`와 같은 daily 응답입니다.
   const gauges = normalizeAgyQuota({
@@ -219,38 +176,9 @@ test("구간을 하나도 분류하지 못하면 원래 목록을 잃지 않는�
   );
 });
 
-test("AGY 응답에서 계정, 플랜, 한도만 정규화한다", async (t) => {
-  const originalFetch = global.fetch;
-  t.after(() => {
-    global.fetch = originalFetch;
-    clearUsageCache();
-  });
-  global.fetch = async (url) => {
-    if (String(url).includes("loadCodeAssist")) {
-      return jsonResponse({
-        cloudaicompanionProject: "projects/test",
-        currentTier: { displayName: "Google AI Pro" },
-      });
-    }
-    if (String(url).includes("userinfo")) return jsonResponse({ email: "agy@example.com" });
-    return jsonResponse({
-      groups: [{ displayName: "Gemini 3 Pro", buckets: [{ displayName: "5시간", remainingFraction: 0.8 }] }],
-    });
-  };
-
-  const result = await fetchAntigravityUsage({
-    credential: { token: { access_token: "access", refresh_token: "refresh" } },
-    force: true,
-  });
-  assert.equal(result.email, "agy@example.com");
-  assert.equal(result.plan, "Google AI Pro");
-  assert.equal(result.gauges[0].usedPercent, 20);
-  assert.equal(tierLabel({ currentTier: { name: "free-tier" } }), "free-tier");
-});
-
 // --- createProviderSnapshots(구조 개선 4-3에서 main.js에서 옮김) ---
-// 설정 창과 채팅 사이드바가 함께 쓰는 공급자별 계정·사용량 묶음이다. 계정 전환기·로그인 확인·CLI 버전·공식 CLI 사용량 조회는
-// 가짜로 넘기고, 네트워크는 global.fetch를 주소별 가짜 서버로 바꿔 막는다(Claude·Codex 주소는 없다. 직접 부르면 실패한다).
+// 설정 창과 채팅 사이드바가 함께 쓰는 공급자별 계정·사용량 묶음이다. 계정 전환기·로그인 확인·공식 CLI 사용량 조회는 가짜로 넘긴다.
+// 세 공급자 모두 공식 CLI로 읽으므로 이 묶음은 네트워크를 쓰지 않는다. global.fetch를 막아 두고 한 번도 불리지 않는지 본다.
 
 // 기본은 세 공급자 모두 로그인돼 있고 조회가 되는 상태다. 시험마다 바꿀 의존성만 overrides로 넘긴다.
 function snapshotDeps(overrides = {}) {
@@ -265,46 +193,37 @@ function snapshotDeps(overrides = {}) {
         calls.push(["codex.usage", options]);
         return [{ label: "5시간", usedPercent: 40, resetText: "" }];
       },
+      async agy(options) {
+        calls.push(["agy.usage", options]);
+        return [{ label: "5시간", usedPercent: 25, resetText: "" }];
+      },
     },
     claudeAccountSwitcher: {
       listProfiles(hint) { calls.push(["claude.listProfiles", hint]); return [{ id: "claude-profile" }]; },
     },
     antigravityAccountSwitcher: {
-      async read() { return { token: { access_token: "agy-access", refresh_token: "agy-refresh" } }; },
       listProfiles: () => [{ id: "agy-profile" }],
     },
     getClaudeAuthStatus: async () => ({ email: "me@example.com", subscriptionType: "max" }),
-    providerVersion: () => "1.4.2",
     ...overrides,
   };
   return { deps, calls };
 }
 
-// 공급자 서버를 주소별로 흉내 낸다. 상태 코드를 바꾸면 그 서버만 실패한다. 시험이 끝나면 fetch와 60초 캐시를 되돌린다.
-function stubUsageServers(t, { agyStatus = 200 } = {}) {
+// 이 묶음은 어떤 서버도 직접 부르지 않는다. 부르면 시험이 실패하도록 fetch를 막는다.
+function blockNetwork(t) {
   const originalFetch = global.fetch;
   const requests = [];
-  clearUsageCache();
-  t.after(() => {
-    global.fetch = originalFetch;
-    clearUsageCache();
-  });
+  t.after(() => { global.fetch = originalFetch; });
   global.fetch = async (url) => {
-    requests.push(url);
-    if (url.endsWith("/oauth2/v2/userinfo")) return jsonResponse({ email: "agy@example.com" });
-    if (url.endsWith(":loadCodeAssist")) {
-      return jsonResponse({ cloudaicompanionProject: "project-1", currentTier: { name: "pro-tier" } }, agyStatus);
-    }
-    if (url.endsWith(":retrieveUserQuotaSummary")) {
-      return jsonResponse({ groups: [{ displayName: "Gemini", buckets: [{ displayName: "5시간", remainingFraction: 0.75 }] }] }, agyStatus);
-    }
+    requests.push(String(url));
     throw new Error(`예상하지 못한 주소: ${url}`);
   };
   return requests;
 }
 
 test("사용량 묶음은 Claude → Codex → AGY 순서로 공급자마다 게이지를 돌려준다", async (t) => {
-  stubUsageServers(t);
+  const requests = blockNetwork(t);
   const { deps } = snapshotDeps();
   const snapshots = createProviderSnapshots(deps);
   const usage = await snapshots.getUsageData();
@@ -316,6 +235,7 @@ test("사용량 묶음은 Claude → Codex → AGY 순서로 공급자마다 게
   assert.deepEqual(claude.accounts, [{ id: "claude-profile" }]);
   assert.deepEqual(agy.accounts, [{ id: "agy-profile" }]);
   assert.equal(codexUsage.id, "codex");
+  assert.deepEqual(requests, [], "사용량 서버를 직접 부르지 않는다");
 });
 
 test("조회가 실패하면 공급자마다 화면에 보일 이유를 단다(로그인 필요·공식 조회 실패의 까닭)", async (t) => {
@@ -323,6 +243,7 @@ test("조회가 실패하면 공급자마다 화면에 보일 이유를 단다(�
     officialUsage: {
       claude: async () => (provider === "claude" ? Promise.reject(new Error(message)) : [{ label: "5시간", usedPercent: 30 }]),
       codex: async () => (provider === "codex" ? Promise.reject(new Error(message)) : [{ label: "5시간", usedPercent: 40 }]),
+      agy: async () => (provider === "agy" ? Promise.reject(new Error(message)) : [{ label: "5시간", usedPercent: 25 }]),
     },
   });
   const cases = [
@@ -344,25 +265,16 @@ test("조회가 실패하면 공급자마다 화면에 보일 이유를 단다(�
       expected: { claude: "사용량을 읽지 못했습니다: 이 Claude CLI는 사용량 조회(/usage)를 지원하지 않습니다" },
     },
     {
-      name: "AGY 로그인 정보가 없음",
-      overrides: {
-        antigravityAccountSwitcher: {
-          read: async () => { throw new Error("no login"); },
-          listProfiles: () => [{ id: "saved-agy" }],
-        },
-      },
-      expected: { agy: "로그인 필요" },
-      check: async (snapshots) => assert.deepEqual((await snapshots.loadProviderSnapshots(false)).agy.accounts, [{ id: "saved-agy" }]),
-    },
-    {
-      name: "AGY 서버 오류(500)",
-      servers: { agyStatus: 500 },
-      expected: { agy: "조회 불가" },
+      name: "agy를 찾지 못함",
+      overrides: failing("agy", "agy를 찾지 못했습니다"),
+      expected: { agy: "사용량을 읽지 못했습니다: agy를 찾지 못했습니다" },
+      // 사용량을 못 읽어도 지금 계정(이 PC의 계정 파일)은 그대로 보인다.
+      check: async (snapshots) => assert.deepEqual((await snapshots.loadProviderSnapshots(false)).agy.accounts, [{ id: "agy-profile" }]),
     },
   ];
   for (const entry of cases) {
     await t.test(entry.name, async (st) => {
-      stubUsageServers(st, entry.servers);
+      blockNetwork(st);
       const { deps, calls } = snapshotDeps(entry.overrides);
       const snapshots = createProviderSnapshots(deps);
       const usage = await snapshots.getUsageData();
@@ -380,29 +292,43 @@ test("조회가 실패하면 공급자마다 화면에 보일 이유를 단다(�
   }
 });
 
-test("새로 고침은 AGY의 60초 캐시(계정 조회 포함)를 건너뛰고, Claude·Codex 공식 조회에는 새로 고침 여부를 넘긴다", async (t) => {
-  const requests = stubUsageServers(t);
+test("새로 고침 여부를 세 공급자의 공식 조회에 그대로 넘긴다(60초 캐시는 official-usage.js가 맡는다)", async (t) => {
+  const requests = blockNetwork(t);
   const { deps, calls } = snapshotDeps();
   const snapshots = createProviderSnapshots(deps);
-  const count = (suffix) => requests.filter((url) => url.endsWith(suffix)).length;
   await snapshots.getUsageData();
   await snapshots.getUsageData();
-  assert.equal(count(":retrieveUserQuotaSummary"), 1);
   await snapshots.getUsageData({ forceUsage: true });
-  assert.equal(count(":retrieveUserQuotaSummary"), 2);
-  // 공식 조회의 60초 캐시는 official-usage.js가 맡으므로 새로 고침 여부를 그대로 넘긴다.
-  for (const name of ["claude.usage", "codex.usage"]) {
+  for (const name of ["claude.usage", "codex.usage", "agy.usage"]) {
     assert.deepEqual(
       calls.filter(([entry]) => entry === name).map(([, options]) => options),
       [{ force: false }, { force: false }, { force: true }],
       name
     );
   }
-  assert.ok(requests.every((url) => !/anthropic\.com|chatgpt\.com/.test(url)), "Claude·Codex 사용량 서버를 직접 부르지 않는다");
+  assert.deepEqual(requests, []);
+});
+
+test("Gemini API 모드가 켜져 있으면 AGY 사용량 조회(agy 실행)를 하지 않고 'API 모드'로 보인다. 켜짐 여부는 조회마다 다시 묻는다", async (t) => {
+  blockNetwork(t);
+  let apiMode = true;
+  const { deps, calls } = snapshotDeps({ geminiApiMode: () => apiMode });
+  const snapshots = createProviderSnapshots(deps);
+  const usage = await snapshots.getUsageData();
+  const agy = usage.find((entry) => entry.id === "agy");
+  // 고장이 아니라 사용자가 고른 상태라 오류가 아닌 안내(note)로 보낸다.
+  assert.deepEqual([agy.error, agy.note, agy.gauges], [undefined, "API 모드", []]);
+  assert.equal(calls.some(([name]) => name === "agy.usage"), false, "agy를 띄우지 않는다");
+  // 계정 표시(이 PC의 계정 파일)는 그대로 보인다.
+  assert.deepEqual((await snapshots.loadProviderSnapshots(false)).agy.accounts, [{ id: "agy-profile" }]);
+  apiMode = false;
+  const after = (await snapshots.getUsageData()).find((entry) => entry.id === "agy");
+  assert.equal(after.error, undefined);
+  assert.equal(calls.filter(([name]) => name === "agy.usage").length, 1, "API 모드를 끄면 다시 agy로 읽는다");
 });
 
 test("계정 표시는 상태 조회의 이메일·플랜을 넘겨 만들고, 로그인 정보는 저장하지 않는다", async (t) => {
-  stubUsageServers(t);
+  blockNetwork(t);
   const { deps, calls } = snapshotDeps();
   await createProviderSnapshots(deps).loadProviderSnapshots(false);
   const hints = (name) => calls.filter(([entry]) => entry === name).map(([, hint]) => hint);

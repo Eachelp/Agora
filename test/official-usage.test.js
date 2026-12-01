@@ -250,10 +250,9 @@ test("계정이 바뀌면(clearUsageCache) 공식 조회의 60초 캐시도 비�
   });
   createProviderSnapshots({
     claudeAccountSwitcher: { listProfiles: () => [] },
-    antigravityAccountSwitcher: { listProfiles: () => [], read: async () => ({}) },
+    antigravityAccountSwitcher: { listProfiles: () => [] },
     getClaudeAuthStatus: async () => ({}),
     officialUsage: usage,
-    providerVersion: () => null,
     agyAccessPaused: true,
   });
   await usage.codex();
@@ -318,11 +317,13 @@ test("시간 초과면 프로세스 트리를 끝내고, 10분 동안은 새로�
   assert.equal(spawned.length, 2, "10분이 지나면 다시 부른다");
 });
 
-test("사용량 묶음은 Claude와 Codex CLI 조회를 동시에 띄우지 않는다(Windows .cmd 동시 실행 EPERM)", async () => {
+test("사용량 묶음은 Claude·Codex·AGY CLI 조회를 동시에 띄우지 않고 Claude → Codex → AGY 차례로 돈다(Windows .cmd 동시 실행 EPERM)", async () => {
   const { createProviderSnapshots } = require("../src/provider-usage");
   let running = 0;
   let overlap = false;
-  const slow = (gauges) => async () => {
+  const order = [];
+  const slow = (name, gauges) => async () => {
+    order.push(name);
     running += 1;
     if (running > 1) overlap = true;
     await new Promise((resolve) => setTimeout(resolve, 20));
@@ -331,15 +332,18 @@ test("사용량 묶음은 Claude와 Codex CLI 조회를 동시에 띄우지 않�
   };
   const snapshots = createProviderSnapshots({
     claudeAccountSwitcher: { listProfiles: () => [{ id: "c" }] },
-    antigravityAccountSwitcher: { listProfiles: () => [], read: async () => ({}) },
+    antigravityAccountSwitcher: { listProfiles: () => [] },
     getClaudeAuthStatus: async () => ({}),
-    officialUsage: { claude: slow([{ label: "주간", usedPercent: 1 }]), codex: slow([{ label: "주간", usedPercent: 2 }]) },
-    providerVersion: () => null,
-    agyAccessPaused: true,
+    officialUsage: {
+      claude: slow("claude", [{ label: "주간", usedPercent: 1 }]),
+      codex: slow("codex", [{ label: "주간", usedPercent: 2 }]),
+      agy: slow("agy", [{ label: "주간", usedPercent: 3 }]),
+    },
   });
   const usage = await snapshots.getUsageData();
-  assert.deepEqual(usage.map((item) => item.gauges.length), [1, 1, 0]);
+  assert.deepEqual(usage.map((item) => item.gauges.length), [1, 1, 1]);
   assert.equal(overlap, false);
+  assert.deepEqual(order, ["claude", "codex", "agy"]);
 });
 
 test("탐지 서비스의 whenIdle은 도는 탐지(재확인 포함)가 끝난 뒤에 풀린다(사용량 CLI가 탐지 프로브와 겹치지 않게)", async () => {

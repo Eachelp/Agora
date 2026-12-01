@@ -949,13 +949,15 @@ input[type="search"]::placeholder {
 }
 
 .usage-gauge small,
-.usage-error {
+.usage-error,
+.usage-note {
   margin: 0;
   color: var(--muted);
   font-size: 11.5px;
 }
 
-.usage-error {
+.usage-error,
+.usage-note {
   padding-top: 12px;
 }
 

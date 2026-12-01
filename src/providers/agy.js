@@ -254,7 +254,8 @@ const definition = Object.freeze({
     "Antigravity IDE는 설치되어 있지만 agy CLI가 없습니다. https://antigravity.google/docs/cli/install 참고",
   // agy 1.2.16 --help에서 검증된 플래그: -p/--print, --model, --effort
   // low·medium·high·xhigh·max(모델마다 지원 단계가 달라 아래 modelOptions가 고른다),
-  // --mode accept-edits|plan, --sandbox, --disable-slash-commands, --add-dir.
+  // --mode accept-edits|plan, --sandbox, --disable-slash-commands, --add-dir. agy 1.5.21 --help: --settings(이번 실행에만 쓰는
+  // settings.json 값, 저장하지 않음). 읽기·대화 방이 이것으로 쓰기·명령(대화 방은 읽기도)을 막는다(agyArgv).
   // 모델 목록은 발견 시 `agy models`로 갱신되며, 아래는 그 폴백입니다.
   models: Object.freeze(AGY_MODEL_OPTIONS.map((option) => option.id)),
   modelOptions: AGY_MODEL_OPTIONS,
@@ -262,9 +263,13 @@ const definition = Object.freeze({
   allowCustomModel: false,
   modelsProbeArgs: Object.freeze(["models"]),
   supportsImages: "unsupported",
+  // 적용 방식은 agy 1.5.21에서 실제로 확인한 만큼만 적는다(아래 agyArgv의 기록).
+  // - chat: --settings의 거부·묻기 규칙이 파일 읽기·쓰기와 명령을 막는다 → 도구 정책
+  // - workspace-read: --settings의 거부·묻기 규칙이 쓰기와 명령을 막는다 → 도구 정책
+  // - workspace-write: accept-edits, 명령은 --sandbox 안에서 돈다 → 샌드박스
   permissions: Object.freeze({
-    chat: Object.freeze({ supported: true, enforcement: "sandbox" }),
-    "workspace-read": Object.freeze({ supported: true, enforcement: "sandbox" }),
+    chat: Object.freeze({ supported: true, enforcement: "tool-policy" }),
+    "workspace-read": Object.freeze({ supported: true, enforcement: "tool-policy" }),
     "workspace-write": Object.freeze({ supported: true, enforcement: "sandbox" }),
   }),
 });
@@ -345,11 +350,52 @@ function agyEffortForModel(provider, model, effort) {
   return effort;
 }
 
-// agy 1.1.10 검증 플래그 기반 매핑. 위험 플래그(--dangerously-skip-permissions)는
-// autoApprove가 명시된 workspace-write에서만 허용합니다.
-// - chat: plan 모드(수정 불가) + 샌드박스 + 슬래시 명령 차단
-// - workspace-read: plan 모드 + 샌드박스 + add-dir
-// - workspace-write: accept-edits 모드 + 샌드박스 + add-dir
+// 읽기 방(workspace-read)에서 이번 실행에만 쓰는 agy 설정(--settings, 저장하지 않음). 사용자의 ~/.gemini 설정이나
+// 작업 폴더의 .agents는 건드리지 않는다.
+// - agentMode "": 묻는 기본 모드로 고정한다. 정하지 않으면 1.5.7부터 agy -p는 auto 모드로 돈다(작업 폴더 쓰기 자동 승인,
+//   명령 자동 실행). --mode에는 기본 모드 값이 없어 설정으로만 고정할 수 있다.
+// - toolPermission·allowNonWorkspaceAccess: 사용자 설정에 더 느슨한 값이 있어도 이 실행에서는 기본값으로 둔다.
+// - deny write_file(*): 파일 쓰기와 고치기(edit_file도 write_file 권한으로 검사된다)를 막는다. 거부 규칙은 모든 모드에 걸린다.
+// - ask command(*): 명령은 물어야 하는데 헤드리스는 물을 수 없어 거절된다(soft-deny, 실행은 계속되고 종료 코드 0).
+const AGY_READ_ONLY_SETTINGS = JSON.stringify({
+  agentMode: "",
+  toolPermission: "request-review",
+  allowNonWorkspaceAccess: false,
+  permissions: { deny: ["write_file(*)"], ask: ["command(*)"] },
+});
+
+// 대화 전용 방(chat)의 설정: 읽기 방 설정에 read_file(*) 거부를 더한다. 대화 방은 작업 폴더를 주지 않고 작은 텍스트 첨부는
+// 프롬프트에 넣으므로 파일 도구가 필요 없다. allowNonWorkspaceAccess false만으로는 cwd 밖 읽기가 막히지 않았다(아래 기록).
+const AGY_CHAT_SETTINGS = JSON.stringify({
+  agentMode: "",
+  toolPermission: "request-review",
+  allowNonWorkspaceAccess: false,
+  permissions: { deny: ["read_file(*)", "write_file(*)"], ask: ["command(*)"] },
+});
+
+// agy 인자 매핑. 위험 플래그(--dangerously-skip-permissions)는 autoApprove가 명시된 workspace-write에서만 허용합니다.
+// - chat: 대화 전용 설정(--settings) + 샌드박스 + 슬래시 명령 차단
+// - workspace-read: 읽기 전용 설정(--settings) + 샌드박스 + 슬래시 명령 차단 + add-dir
+// - workspace-write: accept-edits 모드 + 샌드박스 + 슬래시 명령 차단 + add-dir
+// 프롬프트는 실행기가 --print 뒤에 인자 배열로 붙이고 셸을 거치지 않는다(chat-agent-runner.js가 argv 전달 + 셸 래퍼를
+// 거절한다). 그래서 설정 JSON도 인자 하나로 그대로 넘긴다.
+//
+// agy 1.5.21에서 실제로 돌려 본 결과(2026-12-02, 한 턴씩, 빈 임시 폴더):
+// - 예전 인자(--disable-slash-commands + --mode plan)는 stderr에 "--mode plan has no effect while slash command expansion
+//   is disabled."를 찍고, workspace-read에서 write_file이 승인 요청 없이 작업 폴더에 파일을 썼다. 슬래시 명령 차단을 빼고
+//   plan 모드를 살려도 write_file은 승인 요청 없이 썼다. 문서도 --mode plan은 "/plan 지시문을 앞에 붙일" 뿐이고 "작업
+//   폴더 안의 읽기·쓰기는 자동으로 허용된다"고 적는다.
+// - 위 읽기 전용 설정으로는: write_file(새 파일)과 edit_file(a.txt 고치기)이 "Matches user-configured deny rule."로 막혔고
+//   파일은 그대로였다. read_file은 됐다. run_command("Set-Content cmd.txt hello")는 "user denied permission to run
+//   command"로 막혔고 stderr에 "jetski: no output produced — a tool required the \"command\" permission that headless mode
+//   cannot prompt for, so it was auto-denied. …"가 찍혔다.
+// - 읽기 방 설정을 chat(작업 폴더 없음, cwd는 Agora의 빈 폴더)에 주면 cwd 밖 절대 경로의 파일이 읽혔다(allowNonWorkspaceAccess
+//   false로도 막히지 않았다). 쓰기는 거부 규칙으로 막혔다. 그래서 chat에는 read_file(*) 거부를 더했다. 그 설정으로 read_file은
+//   "permission check failed for read_file … Matches user-configured deny rule."로 막혔고 모델은 정상 답(final)을 냈다.
+//   폴더 목록을 보라는 요청에는 모델이 run_command(Get-ChildItem)를 골라 묻기 규칙으로 거절됐다. 목록·검색 전용 도구가
+//   read_file 규칙에 걸리는지는 확인하지 못했다.
+// - accept-edits(workspace-write)는 승인 요청 없이 작업 폴더에 썼다(이름 그대로의 동작).
+// --settings를 모르는 예전 agy는 이 인자로 실행이 실패한다(실행기가 CLI의 오류 줄을 그대로 보인다). 확인하지 못했다.
 function agyArgv({ permissionMode, workspace, model, effort, attachmentsDir, hasPathDeliveries, autoApprove, extraDirs = [] }) {
   // agy 1.1.10의 --print는 다음 argv를 필수 프롬프트로 소비합니다. 실제
   // 프롬프트는 runner가 모든 옵션 뒤에 붙입니다.
@@ -358,12 +404,13 @@ function agyArgv({ permissionMode, workspace, model, effort, attachmentsDir, has
   if (effort) argv.push("--effort", effort);
 
   if (permissionMode === "chat") {
-    argv.push("--mode", "plan");
+    argv.push("--settings", AGY_CHAT_SETTINGS);
     return argv;
   }
   if (permissionMode === "workspace-read") {
-    argv.push("--mode", "plan", "--add-dir", workspace);
+    argv.push("--add-dir", workspace);
     if (hasPathDeliveries && attachmentsDir) argv.push("--add-dir", attachmentsDir);
+    argv.push("--settings", AGY_READ_ONLY_SETTINGS);
     return argv;
   }
   argv.push("--mode", "accept-edits", "--add-dir", workspace);
@@ -448,12 +495,20 @@ function approvalTarget(parameters) {
   return null;
 }
 
+// 설정의 거부 규칙(읽기·대화 방의 deny write_file(*)·read_file(*))에 걸린 도구 오류. 승인해도 풀리지 않으므로 승인 요청이 아니라 보통의 도구 실패다.
+// agy 1.5.21 문구: "permission check failed for write_file \"<경로>\": Permission denied for write_file(<경로>). Matches
+// user-configured deny rule."
+function isAgyDenyRuleError(text) {
+  return /matches user-configured deny rule/i.test(String(text || ""));
+}
+
 function isAgyApprovalError(message, commandLine = "") {
   const raw = String(message || "");
   if (!raw) return false;
   const echoed = String(commandLine || "").trim();
   const text = echoed ? raw.split(echoed).join(" ") : raw;
   if (isInternalToolError(text)) return false;
+  if (isAgyDenyRuleError(text)) return false;
   return /permission|approval|권한|승인/i.test(text)
     && /denied|denies|require|request|ask|prompt|not allowed|거부|필요|요청/i.test(text);
 }
@@ -575,6 +630,9 @@ module.exports = {
   agyArgv,
   invocation,
   isInternalToolError,
+  isAgyDenyRuleError,
+  AGY_READ_ONLY_SETTINGS,
+  AGY_CHAT_SETTINGS,
   parseAgyLine,
   extractAgyConversationId,
   outputParser,

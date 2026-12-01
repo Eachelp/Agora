@@ -258,7 +258,8 @@ function openAgentPopover(anchor, agentId) {
     }
     root.append(status);
 
-    // Gemini의 "API 모드"(gemini-api.js). 일시 중지·키 없음 상태에서도 보인다. 그 상태에서 빠져나오는 길이기 때문이다.
+    // Gemini의 "API 모드"(gemini-api.js). agy를 쓸 수 없는 상태(설치 안 됨·정책 스위치로 멈춤)나 키 없음 상태에서도 보인다.
+    // 그 상태에서 빠져나오는 길이기 때문이다.
     if (provider.apiMode) root.append(makeApiModeField(agentId, provider));
 
     // 참가 토글
@@ -397,7 +398,7 @@ function openAgentPopover(anchor, agentId) {
     });
     confirmAutoApprove.addEventListener("click", () => saveAutoApprove(true));
 
-    // 일시 중지의 까닭은 위 상태 줄이 이미 보인다(같은 문장을 두 번 적지 않는다).
+    // 일시 중지의 까닭은 위 상태 줄이 이미 보인다(정책 스위치, agy-policy.js. 같은 문장을 두 번 적지 않는다).
     if (provider.connection === "api-key" && !provider.available) {
       // API 키로 부르는 모드인데 키가 없거나 모델 목록을 못 받았다. 까닭은 위 상태 줄에 있고, 여기서는 키를 넣는 곳으로 보낸다.
       root.append(makeApiKeyActions());

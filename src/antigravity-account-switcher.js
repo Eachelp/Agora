@@ -7,18 +7,18 @@ const {
 } = require("./provider-profile-store");
 
 // AGY 계정: 이 PC에 로그인된 계정 하나만 다룬다(2026-11-30). 예전에는 로그인 정보를 ~/.agora/antigravity-switch에
-// 복사해 두고 바꿔 끼웠지만 없앴다(Antigravity 약관, agy-policy.js). 저장소(store)는 예전에 남은 복사본을 지울 때만 쓴다.
+// 복사해 두고 바꿔 끼웠지만 없앴다. 저장소(store)는 예전에 남은 복사본을 지울 때만 쓴다.
+// 로그인 정보를 읽는 길은 두지 않는다. Antigravity 약관 6조 (a)는 agy의 토큰을 외부 소프트웨어에서 쓰는 것을 막는다(agy-policy.js).
+// clear는 로그아웃·계정 변경 때 저장된 로그인을 지우기만 한다.
 class AntigravityAccountSwitcher {
   constructor({
     home = null,
     store,
-    read = async () => null,
     clear = async () => {},
     restart = async () => {},
   } = {}) {
     const liveHome = home || os.homedir();
     this.store = store || new ProviderProfileStore("antigravity", home);
-    this.read = read;
     this.clear = clear;
     this.restart = restart;
     this.accountFile = path.join(liveHome, ".gemini", "google_accounts.json");

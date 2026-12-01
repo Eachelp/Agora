@@ -46,7 +46,9 @@ Agora는 Windows를 기본 지원하는 로컬 데스크톱 앱입니다.
 
 > **Antigravity IDE와 `agy` CLI는 별개입니다.** Agora에서 Gemini를 사용하려면 `agy` CLI를 따로 설치하고 로그인해야 합니다.
 
-> **Gemini는 지금 API 모드로 씁니다.** Antigravity 약관(외부 앱에서 개인 로그인으로 `agy`를 쓰는 것 금지) 때문에 Agora는 `agy` 호출을 일시 중지했습니다. 채팅 위쪽의 Gemini 칩을 눌러 **API 모드**를 켜고, 설정 → 계정 → **Gemini API 키**에 Google AI Studio에서 받은 키를 넣으면 Gemini가 Gemini API로 대화하고 프로젝트 파일을 읽습니다(파일 수정과 명령 실행은 Claude·Codex가 맡습니다). 아틀리에에 등록한 Gemini 키가 있으면 따로 넣지 않아도 그 키를 같이 씁니다. 무료 키로 보낸 내용은 Google이 제품 개선에 쓰고 사람 검토자가 볼 수 있습니다(Gemini API 약관 2026-03-23 시행본의 Unpaid Services 조항). 기밀 자료를 다룬다면 결제가 연결된 프로젝트의 키를 쓰세요.
+> **Gemini는 다시 Antigravity CLI(`agy`)로 씁니다.** Antigravity 약관이 바뀌어(2026-12-02 확인) 고치지 않은 `agy`를 헤드리스 모드(`agy -p`)로 다른 앱에서 부르는 것이 허용됩니다. Agora는 사용자의 Antigravity 로그인으로 `agy`를 실행할 뿐, `agy`의 로그인 정보를 읽거나 Google 서버를 직접 부르지 않습니다. AGY 사용량도 `agy`의 `/usage` 명령으로 읽습니다.
+>
+> **API 모드**는 선택지로 남아 있습니다. 채팅 위쪽의 Gemini 칩을 눌러 **API 모드**를 켜고, 설정 → 계정 → **Gemini API 키**에 Google AI Studio에서 받은 키를 넣으면 Gemini가 `agy` 없이 Gemini API로 대화하고 프로젝트 파일을 읽습니다(읽기 전용이라 파일 수정과 명령 실행은 Claude·Codex가 맡습니다). API 모드가 켜져 있는 동안 Agora는 `agy`를 실행하지 않습니다. 아틀리에에 등록한 Gemini 키가 있으면 따로 넣지 않아도 그 키를 같이 씁니다. 무료 키로 보낸 내용은 Google이 제품 개선에 쓰고 사람 검토자가 볼 수 있습니다(Gemini API 약관 2026-03-23 시행본의 Unpaid Services 조항). 기밀 자료를 다룬다면 결제가 연결된 프로젝트의 키를 쓰세요.
 
 ## 워크스페이스 권한
 
