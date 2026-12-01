@@ -264,8 +264,8 @@ const definition = Object.freeze({
   modelsProbeArgs: Object.freeze(["models"]),
   supportsImages: "unsupported",
   // 적용 방식은 agy 1.5.21에서 실제로 확인한 만큼만 적는다(아래 agyArgv의 기록).
-  // - chat: --settings의 거부·묻기 규칙이 파일 읽기·쓰기와 명령을 막는다 → 도구 정책
-  // - workspace-read: --settings의 거부·묻기 규칙이 쓰기와 명령을 막는다 → 도구 정책
+  // - chat: --settings의 거부 규칙이 파일 읽기·쓰기와 명령을 막는다 → 도구 정책
+  // - workspace-read: --settings의 거부 규칙이 쓰기와 명령을 막는다 → 도구 정책
   // - workspace-write: accept-edits, 명령은 --sandbox 안에서 돈다 → 샌드박스
   permissions: Object.freeze({
     chat: Object.freeze({ supported: true, enforcement: "tool-policy" }),
@@ -356,12 +356,13 @@ function agyEffortForModel(provider, model, effort) {
 //   명령 자동 실행). --mode에는 기본 모드 값이 없어 설정으로만 고정할 수 있다.
 // - toolPermission·allowNonWorkspaceAccess: 사용자 설정에 더 느슨한 값이 있어도 이 실행에서는 기본값으로 둔다.
 // - deny write_file(*): 파일 쓰기와 고치기(edit_file도 write_file 권한으로 검사된다)를 막는다. 거부 규칙은 모든 모드에 걸린다.
-// - ask command(*): 명령은 물어야 하는데 헤드리스는 물을 수 없어 거절된다(soft-deny, 실행은 계속되고 종료 코드 0).
+// - deny command(*): 명령도 거부 규칙으로 막는다. 묻기(ask)로 두면 헤드리스가 물을 수 없어 거절된 뒤 턴이 답 없이 끝났다.
+//   거부 규칙에 걸리면 모델이 오류를 받고 이어서 답한다(아래 기록).
 const AGY_READ_ONLY_SETTINGS = JSON.stringify({
   agentMode: "",
   toolPermission: "request-review",
   allowNonWorkspaceAccess: false,
-  permissions: { deny: ["write_file(*)"], ask: ["command(*)"] },
+  permissions: { deny: ["write_file(*)", "command(*)"] },
 });
 
 // 대화 전용 방(chat)의 설정: 읽기 방 설정에 read_file(*) 거부를 더한다. 대화 방은 작업 폴더를 주지 않고 작은 텍스트 첨부는
@@ -370,7 +371,7 @@ const AGY_CHAT_SETTINGS = JSON.stringify({
   agentMode: "",
   toolPermission: "request-review",
   allowNonWorkspaceAccess: false,
-  permissions: { deny: ["read_file(*)", "write_file(*)"], ask: ["command(*)"] },
+  permissions: { deny: ["read_file(*)", "write_file(*)", "command(*)"] },
 });
 
 // agy 인자 매핑. 위험 플래그(--dangerously-skip-permissions)는 autoApprove가 명시된 workspace-write에서만 허용합니다.
@@ -386,14 +387,21 @@ const AGY_CHAT_SETTINGS = JSON.stringify({
 //   plan 모드를 살려도 write_file은 승인 요청 없이 썼다. 문서도 --mode plan은 "/plan 지시문을 앞에 붙일" 뿐이고 "작업
 //   폴더 안의 읽기·쓰기는 자동으로 허용된다"고 적는다.
 // - 위 읽기 전용 설정으로는: write_file(새 파일)과 edit_file(a.txt 고치기)이 "Matches user-configured deny rule."로 막혔고
-//   파일은 그대로였다. read_file은 됐다. run_command("Set-Content cmd.txt hello")는 "user denied permission to run
+//   파일은 그대로였다. read_file은 됐다.
+// - 명령을 묻기 규칙(ask command(*))으로 두었을 때: run_command("Set-Content cmd.txt hello")는 "user denied permission to run
 //   command"로 막혔고 stderr에 "jetski: no output produced — a tool required the \"command\" permission that headless mode
-//   cannot prompt for, so it was auto-denied. …"가 찍혔다.
+//   cannot prompt for, so it was auto-denied. …"가 찍혔다. "폴더의 파일을 확인하고 a.txt를 요약하라"는 요청에서도 모델이
+//   run_command(Get-ChildItem)를 먼저 골라 거절됐고, 이어서 read_file까지 했지만 최종 답 없이 끝났다. 읽기 방의 검수 요청이
+//   답 없이 끝나므로 묻기 규칙은 쓰지 않는다.
+// - 명령을 거부 규칙(deny command(*))으로 옮기니 같은 요청에서 명령만 "Matches user-configured deny rule."로 막히고, 모델이
+//   a.txt를 읽어 최종 답을 냈다. 파일은 그대로였다. agy에는 폴더 목록 전용 도구가 없어(모델의 답) 읽기 방의 Gemini는 경로를
+//   아는 파일만 읽는다. 대화 방의 명령 거부는 같은 규칙이라 따로 돌려 보지 않았다.
 // - 읽기 방 설정을 chat(작업 폴더 없음, cwd는 Agora의 빈 폴더)에 주면 cwd 밖 절대 경로의 파일이 읽혔다(allowNonWorkspaceAccess
 //   false로도 막히지 않았다). 쓰기는 거부 규칙으로 막혔다. 그래서 chat에는 read_file(*) 거부를 더했다. 그 설정으로 read_file은
 //   "permission check failed for read_file … Matches user-configured deny rule."로 막혔고 모델은 정상 답(final)을 냈다.
-//   폴더 목록을 보라는 요청에는 모델이 run_command(Get-ChildItem)를 골라 묻기 규칙으로 거절됐다. 목록·검색 전용 도구가
-//   read_file 규칙에 걸리는지는 확인하지 못했다.
+//   폴더 목록을 보라는 요청에는 모델이 run_command(Get-ChildItem)를 골라 (그때의) 묻기 규칙으로 거절됐다. 목록·검색 전용
+//   도구가 read_file 규칙에 걸리는지는 확인하지 못했다.
+// - 읽기 방 설정으로도 작업 폴더 밖 절대 경로의 파일은 읽힌다(위 chat 시험과 같은 설정). 읽기 방은 쓰기와 명령만 막는다.
 // - accept-edits(workspace-write)는 승인 요청 없이 작업 폴더에 썼다(이름 그대로의 동작).
 // --settings를 모르는 예전 agy는 이 인자로 실행이 실패한다(실행기가 CLI의 오류 줄을 그대로 보인다). 확인하지 못했다.
 function agyArgv({ permissionMode, workspace, model, effort, attachmentsDir, hasPathDeliveries, autoApprove, extraDirs = [] }) {

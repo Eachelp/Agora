@@ -2,8 +2,9 @@
 
 // agy 읽기 방(workspace-read)의 막기와 그 뒤 화면. 2026-12-02 agy 1.5.21에서 실제로 받은 줄(경로만 바꿨다)을 그대로 쓴다.
 // - 설정의 거부 규칙(deny write_file(*))에 걸린 쓰기·고치기는 승인으로 풀리지 않는다 → 승인 요청이 아니라 보통의 도구 실패다.
-// - 묻기 규칙(ask command(*))에 걸린 명령은 헤드리스가 물을 수 없어 거절된다 → 지금처럼 승인 요청으로 읽는다
-//   (읽기 방에서는 카드 없이 "방 권한을 올리라"는 사유로 끝난다, room/response-turn.js의 unapprovableResult).
+// - 명령도 거부 규칙(deny command(*))으로 막는다. 묻기 규칙으로 두었을 때는 헤드리스가 물을 수 없어 거절된 뒤 턴이 답 없이
+//   끝났다. 그때 받은 줄은 지금도 승인 요청으로 읽는다(쓰기 방의 명령이 같은 문구로 거절된다. 읽기 방에서는 카드 없이
+//   "방 권한을 올리라"는 사유로 끝난다, room/response-turn.js의 unapprovableResult).
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -38,16 +39,16 @@ const COMMAND_STDERR = "jetski: no output produced — a tool required the \"com
 const FINAL = JSON.stringify({ event: "result", result: { status: "SUCCESS", response: "거부 규칙에 막혀 probe.txt를 만들지 못했습니다.\n", num_turns: 1 } });
 const EMPTY_RESULT = JSON.stringify({ event: "result", result: { status: "SUCCESS", response: "", num_turns: 1 } });
 
-test("읽기 방 설정은 확인한 값 그대로다(기본 모드 고정, 쓰기 거부, 명령 묻기)", () => {
+test("읽기 방 설정은 확인한 값 그대로다(기본 모드 고정, 쓰기·명령 거부)", () => {
   assert.deepEqual(JSON.parse(AGY_READ_ONLY_SETTINGS), {
     agentMode: "", toolPermission: "request-review", allowNonWorkspaceAccess: false,
-    permissions: { deny: ["write_file(*)"], ask: ["command(*)"] },
+    permissions: { deny: ["write_file(*)", "command(*)"] },
   });
 });
 
 test("대화 방 설정은 읽기 방 설정에 read_file(*) 거부를 더한 것이다", () => {
   const chat = JSON.parse(AGY_CHAT_SETTINGS);
-  assert.deepEqual(chat.permissions, { deny: ["read_file(*)", "write_file(*)"], ask: ["command(*)"] });
+  assert.deepEqual(chat.permissions, { deny: ["read_file(*)", "write_file(*)", "command(*)"] });
   assert.deepEqual({ ...chat, permissions: undefined }, { ...JSON.parse(AGY_READ_ONLY_SETTINGS), permissions: undefined });
 });
 
@@ -83,6 +84,23 @@ test("거부 규칙에 걸린 write_file·edit_file은 승인 요청이 아니�
   const command = parseAgyLine(COMMAND_DENIED);
   assert.equal(command.kind, "approval-required");
   assert.deepEqual(command.target, { type: "command", command: "Set-Content cmd.txt hello" });
+});
+
+// 거부 규칙에 걸린 명령(읽기·대화 방의 deny command(*)). 2026-12-02 agy 1.5.21에서 읽기 방에 "폴더의 파일을 확인하고 a.txt를
+// 요약"을 시켰을 때 run_command(Get-ChildItem -Force)가 이 규칙으로 막히고 모델이 이어서 답했다. 오류 줄 전체는 받아 두지
+// 않았다. 끝 문구("Matches user-configured deny rule.")만 실제 그대로이고 앞부분은 write_file 줄의 꼴을 따랐다.
+test("거부 규칙에 걸린 명령도 승인 요청이 아니라 끝난 명령으로 읽고, 모델의 답으로 정상 끝난다", async (t) => {
+  const denied = step({
+    step_type: "tool", state: "ERROR", step_index: 2,
+    tool_info: {
+      name: "run_command", parameters: { CommandLine: "Get-ChildItem -Force" },
+      error: { message: "permission check failed for command \"Get-ChildItem -Force\": Permission denied for command(Get-ChildItem -Force). Matches user-configured deny rule." },
+    },
+  });
+  assert.equal(parseAgyLine(denied).kind, "command-finished");
+  const result = await fakeAgy(t, { lines: [denied, FINAL] });
+  assert.equal(result.ok, true);
+  assert.ok(!result.approvalRequired);
 });
 
 // 가짜 agy: 받은 줄을 stdout으로, stderr 문구를 stderr로 내고 끝난다.

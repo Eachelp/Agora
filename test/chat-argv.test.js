@@ -206,7 +206,7 @@ test("agy chat 모드: 대화 전용 설정(--settings) + sandbox + 슬래시 �
     "--sandbox", "--disable-slash-commands", "--output-format", "stream-json", "--print-timeout", "10h",
     "--model", "gemini-3.1-pro-high", "--effort", "high",
     "--settings",
-    "{\"agentMode\":\"\",\"toolPermission\":\"request-review\",\"allowNonWorkspaceAccess\":false,\"permissions\":{\"deny\":[\"read_file(*)\",\"write_file(*)\"],\"ask\":[\"command(*)\"]}}",
+    "{\"agentMode\":\"\",\"toolPermission\":\"request-review\",\"allowNonWorkspaceAccess\":false,\"permissions\":{\"deny\":[\"read_file(*)\",\"write_file(*)\",\"command(*)\"]}}",
   ]);
   assert.ok(!argv.includes("--mode") && !argv.includes("--add-dir"));
   assert.equal(argv[argv.indexOf("--model") + 1], "gemini-3.1-pro-high");
@@ -253,7 +253,7 @@ test("agy workspace 모드 매핑: read는 읽기 전용 설정(--settings), wri
     "--sandbox", "--disable-slash-commands", "--output-format", "stream-json", "--print-timeout", "10h",
     "--add-dir", WORKSPACE,
     "--settings",
-    "{\"agentMode\":\"\",\"toolPermission\":\"request-review\",\"allowNonWorkspaceAccess\":false,\"permissions\":{\"deny\":[\"write_file(*)\"],\"ask\":[\"command(*)\"]}}",
+    "{\"agentMode\":\"\",\"toolPermission\":\"request-review\",\"allowNonWorkspaceAccess\":false,\"permissions\":{\"deny\":[\"write_file(*)\",\"command(*)\"]}}",
   ]);
   assert.ok(!read.argv.includes("--mode"));
   assert.equal(read.promptTransport, "argv", "설정 JSON과 프롬프트는 셸을 거치지 않는 인자 배열로 간다");
