@@ -469,7 +469,7 @@ test("쓰기 방에서 지휘 AI(Claude)가 API 모드 Gemini에게 단계를 �
   assert.match(generate.bodies[0].body.systemInstruction.parts[0].text, /Claude나 Codex에게 넘기세요/);
 });
 
-test("저장돼 있던 지휘 모델이 지금 무효면 다른 칸만 저장할 때 거절하지 않고 풀며, 이번에 고른 무효 모델만 거절한다", async (t) => {
+test("저장돼 있던 지휘 모델이 지금 무효여도 다른 칸만 저장할 때 거절·삭제하지 않고, 실행 때는 지금 모드의 모델로 풀린다", async (t) => {
   const mode = { on: true };
   let models = MODEL_LIST;
   const geminiApi = createGeminiApiProvider({
@@ -489,8 +489,13 @@ test("저장돼 있던 지휘 모델이 지금 무효면 다른 칸만 저장할
   const other = await app.invoke("chat:orchestrator:set", { sessionId, enabled: true, leadId: "agy", leadReadOnly: true });
   assert.equal(other.ok, true, other.error);
   assert.equal(other.meta.orchestrator.leadReadOnly, true);
-  assert.equal(other.meta.orchestrator.leadModel, undefined, "무효가 된 저장값은 참가자 설정 그대로로 푼다");
-  assert.equal(other.meta.orchestrator.leadEffort, "low", "참가자 모델에서도 쓸 수 있는 노력은 그대로 둔다");
+  assert.equal(other.meta.orchestrator.leadModel, "gemini-4-argon", "건드리지 않은 저장값은 그대로 둔다");
+  assert.equal(other.meta.orchestrator.leadEffort, "low");
+  // 지휘 차례는 저장된 무효 모델 대신 지금 목록의 기본 모델로 돈다(run-agent.js의 fitModelToMode).
+  const generate = stubGenerate(t, ["DONE"]);
+  await app.invoke("chat:send", { sessionId, text: "@agy 정리해 줘" });
+  await waitFor(() => generate.bodies.length >= 1);
+  assert.match(generate.bodies[0].url, /gemini-3\.8-flash:generateContent$/);
   const chosen = await app.invoke("chat:orchestrator:set", { sessionId, enabled: true, leadId: "agy", leadModel: "gemini-4-argon" });
   assert.equal(chosen.ok, false);
   assert.match(chosen.error, /지휘 모델로 쓸 수 없는 모델/);

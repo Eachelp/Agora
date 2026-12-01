@@ -336,3 +336,32 @@ test("지휘 AI 프롬프트는 API 모드 참가자가 읽기만 한다는 것�
   });
   assert.doesNotMatch(cliOnly, /읽기만 하고 고치거나/);
 });
+
+test("모델 목록 조회가 한 번 실패해도 마지막으로 받은 목록으로 부를 수 있게 두고(오래됨 표시), 키가 없어지면 키 없음이다", async () => {
+  const credentials = fakeCredentials({ [ATELIER_CREDENTIAL_TARGET]: "AIzaTest" });
+  let failing = false;
+  let clock = 0;
+  const provider = createGeminiApiProvider({
+    credentials,
+    now: () => clock,
+    fetch: async () => (failing ? jsonResponse({ error: { message: "backend unavailable" } }, 503) : jsonResponse(MODEL_LIST)),
+  });
+  assert.equal((await provider.record(agyDef)).status, "api");
+  failing = true;
+  clock += 11 * 60 * 1000; // 모델 목록 캐시(10분)가 지났다.
+  const stale = await provider.record(agyDef);
+  assert.equal(stale.status, "api", "마지막 목록으로 계속 부를 수 있다");
+  assert.deepEqual(stale.models, ["gemini-3.8-flash", "gemini-4-argon"]);
+  assert.equal(stale.catalogStale, true);
+  assert.match(stale.reason, /마지막으로 받은 목록/);
+  const forced = await provider.record(agyDef, { force: true });
+  assert.equal(forced.status, "api", "다시 탐지(force)도 같다");
+  // 키가 없어지면(아틀리에에서 지움) 마지막 목록이 있어도 키 없음이다.
+  credentials.store.delete(ATELIER_CREDENTIAL_TARGET);
+  provider.invalidate();
+  assert.equal((await provider.record(agyDef, { force: true })).status, "absent");
+  // 지운 뒤 처음 받는 실패는 마지막 목록이 없어 부를 수 없음이다.
+  failing = true;
+  await provider.saveKey("AIzaNew").catch(() => {});
+  assert.equal((await provider.record(agyDef, { force: true })).status, "absent");
+});

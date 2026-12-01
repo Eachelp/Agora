@@ -31,10 +31,14 @@ async function cached(key, load, { ttl = 60000, force = false } = {}) {
   }
 }
 
+// 공식 CLI 사용량 캐시(official-usage.js)도 같은 자리에서 비운다. 계정 모듈(account-switching.js)은 이 함수만 부른다.
+const extraCacheClears = new Set();
+
 function clearUsageCache(provider = null) {
   for (const key of cache.keys()) {
     if (!provider || key.startsWith(`${provider}:`)) cache.delete(key);
   }
+  for (const clear of extraCacheClears) clear(provider);
 }
 
 // 화면에 쓰는 두 구간입니다. 공급자가 몇 개를 주든 여기로 줄여서 보여 줍니다.
@@ -288,6 +292,7 @@ function createProviderSnapshots({
   // 이용 정책 때문에 AGY를 부르지 않는가(agy-policy.js). main.js가 넘긴다.
   agyAccessPaused = false,
 }) {
+  if (typeof officialUsage?.clear === "function") extraCacheClears.add(officialUsage.clear);
   // 공식 경로가 실패해도 직접 호출로 되돌아가지 않는다. 까닭을 그대로 보인다.
   const usageError = (error) => `사용량을 읽지 못했습니다: ${error?.message || String(error)}`;
 
@@ -355,12 +360,12 @@ function createProviderSnapshots({
   }
 
   // 세 공급자의 계정·한도를 한 번에 읽습니다. 설정 창과 채팅 사이드바가 같은 경로를 씁니다.
+  // Claude·Codex 조회는 CLI를 띄우므로 차례로 돈다(Windows 일부 환경에서 .cmd를 동시에 띄우면 EPERM, provider-capabilities.js).
   async function loadProviderSnapshots(forceUsage) {
-    const [codexUsage, agy, claude] = await Promise.all([
-      loadCodexUsage(forceUsage),
-      loadAntigravityProvider(forceUsage),
-      loadClaudeProvider(forceUsage),
-    ]);
+    const agyPending = loadAntigravityProvider(forceUsage);
+    const claude = await loadClaudeProvider(forceUsage);
+    const codexUsage = await loadCodexUsage(forceUsage);
+    const agy = await agyPending;
     return { codexUsage, agy, claude };
   }
 

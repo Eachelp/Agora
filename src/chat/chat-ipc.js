@@ -192,20 +192,16 @@ function createChatFeature(options) {
     if (leadEffort !== undefined) effort = clean(leadEffort);
     const record = ensureCapabilityService().getRecord(nextLeadId);
     const modelOptions = record ? concreteModelOptions(record) : [];
-    // 이번 요청에서 고른 값이 무효면 거절한다. 저장돼 있던 값이 지금 무효면(예: Gemini의 API 모드를 바꿔 모델 목록이 달라짐)
-    // 거절하지 않고 "참가자 설정 그대로"(null)로 푼다. 실행 직전의 fitModelToMode(run-agent.js)와 같은 규칙이다.
-    if (model && !modelOptions.some((option) => option.id === model)) {
-      if (leadModel !== undefined) throw new Error("지휘 모델로 쓸 수 없는 모델입니다.");
-      model = null;
+    // 이번 요청에서 고른 값만 검증하고, 무효면 거절한다. 이번 요청에서 건드리지 않은 저장값은 지금 목록에 없어도(모델 목록
+    // 조회 실패, Gemini의 API 모드 전환 등) 거절하지도 지우지도 않고 그대로 둔다. 목록이 돌아오면 다시 그대로 쓰인다.
+    if (leadModel !== undefined && model && !modelOptions.some((option) => option.id === model)) {
+      throw new Error("지휘 모델로 쓸 수 없는 모델입니다.");
     }
-    if (effort) {
+    if (leadEffort !== undefined && effort) {
       const effectiveModel = model || room?.findAgent(nextLeadId)?.model;
       const option = modelOptions.find((entry) => entry.id === effectiveModel);
       const efforts = (Array.isArray(option?.efforts) ? option.efforts : record?.efforts || []).filter((value) => value !== "default");
-      if (!efforts.includes(effort)) {
-        if (leadEffort !== undefined) throw new Error("이 모델에서 쓸 수 없는 지휘 노력 수준입니다.");
-        effort = null;
-      }
+      if (!efforts.includes(effort)) throw new Error("이 모델에서 쓸 수 없는 지휘 노력 수준입니다.");
     }
     return { model, effort, readOnly };
   }
@@ -439,6 +435,8 @@ function createChatFeature(options) {
   async function providerCommand(id) {
     const service = ensureCapabilityService();
     await service.discover();
+    // 매시간 재확인 같은 탐지가 도는 중이면 끝난 뒤에 CLI를 띄운다.
+    if (typeof service.whenIdle === "function") await service.whenIdle();
     const record = service.getRecord(id);
     if (!record?.commandPath || record.status !== "cli") return null;
     return { commandPath: record.commandPath, needsShell: Boolean(record.needsShell), version: record.version || null };

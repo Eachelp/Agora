@@ -71,7 +71,7 @@ async function setup(t) {
   });
   const invoke = async (channel, input = {}) => handlers.get(channel)({}, input);
   const state = await invoke("chat:state");
-  const env = { feature, invoke, sent, calls, sessionId: state.activeSessionId };
+  const env = { feature, invoke, sent, calls, records, sessionId: state.activeSessionId };
   env.set = (input) => invoke("chat:orchestrator:set", { sessionId: env.sessionId, ...input });
   env.session = async () => (await invoke("chat:state", { sessionId: env.sessionId })).session;
   env.systems = () => sent
@@ -143,4 +143,24 @@ test("진행 중에 지휘 모델·노력·읽기 전용을 바꿔도 오케스�
   await env.set({ enabled: true, leadId: "codex" });
   await settle();
   assert.ok(env.systems().some((text) => /지휘 AI를 바꿔서 오케스트레이션을 끝냅니다/.test(text)));
+});
+
+test("이번 요청에서 건드리지 않은 저장된 지휘 모델·노력은 지금 목록에 없어도 거절하지도 지우지도 않는다", async (t) => {
+  const env = await setup(t);
+  const saved = await env.set({ enabled: true, leadId: "codex", leadModel: "gpt-6.1-sol", leadEffort: "xhigh" });
+  assert.equal(saved.ok, true, saved.error);
+  // Codex 모델 목록 조회가 실패해 목록이 기본값만 남은 상태.
+  const codex = env.records.find((record) => record.id === "codex");
+  const full = codex.modelOptions;
+  codex.modelOptions = [{ id: "default", label: "기본", efforts: [] }];
+  const readOnly = await env.set({ enabled: true, leadId: "codex", leadReadOnly: true });
+  assert.equal(readOnly.ok, true, readOnly.error);
+  assert.deepEqual(readOnly.meta.orchestrator, { enabled: true, leadId: "codex", leadModel: "gpt-6.1-sol", leadEffort: "xhigh", leadReadOnly: true });
+  // 이번 요청에서 고른 무효 값은 여전히 거절한다.
+  const chosen = await env.set({ enabled: true, leadId: "codex", leadModel: "gpt-6.1-sol" });
+  assert.equal(chosen.ok, false);
+  // 목록이 돌아오면 저장값이 그대로 쓰인다.
+  codex.modelOptions = full;
+  const back = await env.set({ enabled: true, leadId: "codex", leadReadOnly: false });
+  assert.equal(back.meta.orchestrator.leadModel, "gpt-6.1-sol");
 });

@@ -659,7 +659,20 @@ function createCapabilityService(options = {}) {
     return records;
   }
 
-  return { discover, refreshStaleCatalogs, hasStaleCatalogs, getRecord, getRecords, refreshProvider, defs: PROVIDER_DEFS };
+  // 지금 도는 탐지(재확인 포함)·배경 갱신이 끝나기를 기다린다. 사용량 조회처럼 CLI를 따로 띄우는 쪽이 탐지 프로브와
+  // 겹치지 않게 쓴다(Windows 일부 환경에서 .cmd를 동시에 띄우면 EPERM).
+  async function whenIdle() {
+    for (const pending of [discovering, refreshing]) {
+      if (!pending) continue;
+      try {
+        await pending;
+      } catch {
+        // 탐지 실패는 여기서 다루지 않는다.
+      }
+    }
+  }
+
+  return { discover, refreshStaleCatalogs, hasStaleCatalogs, getRecord, getRecords, refreshProvider, whenIdle, defs: PROVIDER_DEFS };
 }
 
 // 지금 이 참여자를 부를 수 있는가. CLI는 실행 파일이 확인된 상태(cli), API는 키와 모델이 확인된 상태(api)다.

@@ -20,3 +20,16 @@ test("로그인되어 있지 않으면 '로그인'만, 멈춘 공급자는 로�
   assert.equal(paused[2].enabled, false);
   assert.equal(paused[2].click, undefined);
 });
+
+test("Codex 계정 줄은 요금제를 planType으로 받아도 보인다", () => {
+  const menu = buildAccountSubmenu({
+    account: { key: "current", label: "codex@example.com (plus)", email: "codex@example.com", planType: "plus", active: true },
+    onLogin: () => {},
+  });
+  assert.equal(menu[0].label, "codex@example.com (plus)");
+});
+
+test("이메일 없는 Codex 프로필은 label에 이미 있는 요금제를 두 번 붙이지 않는다", () => {
+  const menu = buildAccountSubmenu({ account: { label: "abcd1234 (plus)", planType: "plus" }, onLogin: () => {} });
+  assert.equal(menu[0].label, "abcd1234 (plus)");
+});

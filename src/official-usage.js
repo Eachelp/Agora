@@ -9,12 +9,16 @@ const path = require("node:path");
 const { spawn } = require("node:child_process");
 const { rateWindowLabel } = require("./codex-usage-label");
 const { readCodexRateLimits } = require("./providers/codex");
+const { killTree } = require("./chat/chat-agent-runner");
 
 // 사용량 막대를 다시 묻는 최소 간격. 예전 직접 조회의 캐시와 같다(설정 창의 [새로고침]은 force로 건너뛴다).
 const USAGE_TTL_MS = 60000;
 // `/usage`는 모델을 부르지 않는 로컬 명령이다(약 1초). 세션을 디스크에 남기지 않는다.
 const CLAUDE_USAGE_ARGS = Object.freeze(["-p", "/usage", "--output-format", "json", "--no-session-persistence"]);
 const CLAUDE_USAGE_TIMEOUT_MS = 20000;
+// 시간 초과로 끝난 뒤 다시 띄우지 않는 시간. /usage를 모델로 보내는 CLI가 20초를 넘기면 버전 기억이 남지 않으므로,
+// 새로고침마다 다시 띄워 한도를 쓰지 않게 막는다. 느린 PC일 수 있어 "지원하지 않음"으로 기억하지는 않는다.
+const CLAUDE_TIMEOUT_BACKOFF_MS = 10 * 60 * 1000;
 const MAX_OUTPUT_BYTES = 1024 * 1024;
 
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
@@ -104,7 +108,10 @@ function readClaudeUsageResponse(stdout, now = new Date()) {
 }
 
 // stdin은 닫고(입력을 기다리지 않게) 인자는 배열 그대로 넘긴다. .cmd 셸을 거칠 때도 인자에 셸 특수문자가 없다.
-function runClaudeUsageCommand({ commandPath, needsShell, cwd, env, timeoutMs = CLAUDE_USAGE_TIMEOUT_MS, spawnFn = spawn }) {
+// 시간 초과면 프로세스 트리를 끝낸다(.cmd 셸만 끝내면 그 아래의 claude가 남는다).
+function runClaudeUsageCommand({
+  commandPath, needsShell, cwd, env, timeoutMs = CLAUDE_USAGE_TIMEOUT_MS, spawnFn = spawn, killTreeFn = killTree,
+}) {
   return new Promise((resolve) => {
     let child;
     let stdout = "";
@@ -116,8 +123,8 @@ function runClaudeUsageCommand({ commandPath, needsShell, cwd, env, timeoutMs = 
       resolve(value);
     };
     const timer = setTimeout(() => {
-      try { child?.kill(); } catch { /* 이미 끝났으면 끌 것이 없다. */ }
-      finish({ ok: false, reason: "응답 시간 초과" });
+      try { if (child) killTreeFn(child); } catch { /* 이미 끝났으면 끌 것이 없다. */ }
+      finish({ ok: false, timedOut: true, reason: "응답 시간 초과" });
     }, timeoutMs);
     if (typeof timer.unref === "function") timer.unref();
     try {
@@ -147,18 +154,21 @@ function codexRateLimitGauges(result, nowMs = Date.now()) {
     for (const key of ["primary", "secondary"]) {
       const window = snapshot?.[key];
       if (!window || typeof window !== "object") continue;
-      const resetsAt = Number(window.resetsAt);
-      const resetPassed = Number.isFinite(resetsAt) && resetsAt * 1000 <= nowMs;
+      // null·undefined·0 이하는 초기화 시각을 모르는 것이다(Number(null)은 0이라 지난 시각으로 읽히면 사용률을 버리게 된다).
+      const resetsAt = window.resetsAt == null ? NaN : Number(window.resetsAt);
+      const knownReset = Number.isFinite(resetsAt) && resetsAt > 0;
+      const resetPassed = knownReset && resetsAt * 1000 <= nowMs;
       gauges.push({
         label: rateWindowLabel({ window_minutes: Number(window.windowDurationMins), scope }),
         usedPercent: resetPassed ? 0 : Math.min(100, Math.max(0, Number(window.usedPercent) || 0)),
-        resetText: resetPassed ? "이미 초기화됨" : Number.isFinite(resetsAt) ? new Date(resetsAt * 1000).toISOString() : "",
+        resetText: resetPassed ? "이미 초기화됨" : knownReset ? new Date(resetsAt * 1000).toISOString() : "",
       });
     }
   };
   add(limits, null);
   for (const [id, snapshot] of Object.entries(result.rateLimitsByLimitId || {})) {
-    if (!snapshot || id === limits.limitId || snapshot.limitId === limits.limitId) continue;
+    // 기본 한도와 같은 항목만 뺀다. 기본 한도에 limitId가 없으면 비교하지 않는다(undefined === undefined로 다 빠지지 않게).
+    if (!snapshot || (limits.limitId != null && (id === limits.limitId || snapshot.limitId === limits.limitId))) continue;
     add(snapshot, String(snapshot.limitName || snapshot.limitId || id));
   }
   return gauges;
@@ -174,8 +184,12 @@ function createOfficialUsage({
   cwd = null,
   env = process.env,
   now = () => Date.now(),
+  claudeTimeoutMs = CLAUDE_USAGE_TIMEOUT_MS,
+  killTreeFn = killTree,
 } = {}) {
   const cache = new Map();
+  // Claude 조회가 시간 초과로 끝난 시각. CLAUDE_TIMEOUT_BACKOFF_MS 동안은 새로고침해도 다시 띄우지 않는다.
+  let claudeTimedOutAt = null;
 
   async function cached(key, force, load) {
     const old = cache.get(key);
@@ -204,8 +218,16 @@ function createOfficialUsage({
     if (unsupported && unsupported === (command.version || "unknown")) {
       throw new Error("이 Claude CLI 버전은 사용량 조회(/usage)를 지원하지 않습니다");
     }
+    if (claudeTimedOutAt !== null && now() - claudeTimedOutAt < CLAUDE_TIMEOUT_BACKOFF_MS) {
+      const minutes = Math.max(1, Math.ceil((CLAUDE_TIMEOUT_BACKOFF_MS - (now() - claudeTimedOutAt)) / 60000));
+      throw new Error(`직전 조회가 응답 시간 초과로 끝나 ${minutes}분 뒤에 다시 조회합니다`);
+    }
     return cached("claude", force, async () => {
-      const run = await runClaudeUsageCommand({ ...command, cwd: neutralDir(), env, spawnFn });
+      const run = await runClaudeUsageCommand({ ...command, cwd: neutralDir(), env, spawnFn, timeoutMs: claudeTimeoutMs, killTreeFn });
+      if (run.timedOut) {
+        claudeTimedOutAt = now();
+        throw new Error(`응답 시간 초과(${Math.round(CLAUDE_TIMEOUT_BACKOFF_MS / 60000)}분 뒤에 다시 조회합니다)`);
+      }
       if (!run.ok) throw new Error(run.reason);
       const reply = readClaudeUsageResponse(run.stdout, new Date(now()));
       if (!reply.ok) {
@@ -228,7 +250,14 @@ function createOfficialUsage({
     });
   }
 
-  return { claude, codex };
+  // 계정이 바뀌면(로그인 종료·로그아웃·전체 지우기) 이전 계정의 막대를 지운다. provider-usage.js의 clearUsageCache가 부른다.
+  function clear(provider = null) {
+    for (const key of [...cache.keys()]) {
+      if (!provider || key === provider) cache.delete(key);
+    }
+  }
+
+  return { claude, codex, clear };
 }
 
 module.exports = {

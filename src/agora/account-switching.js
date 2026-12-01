@@ -16,6 +16,7 @@ const { commandNeedsShell, findWindowsPathMatches, selectCommandPath } = require
 const { cliCandidates } = require("../providers/provider-capabilities");
 const { buildWindowsCodexLaunchScript } = require("../codex-desktop-launch");
 const { createCliLoginRunner } = require("./cli-login");
+const { codexMacStopResult, quitMacApp } = require("./mac-app");
 
 // Codex/Claude/AGY 로그인·로그아웃을 모아 놓은 모듈입니다. 공급자마다 이 PC에 로그인된 계정 하나만 다룹니다.
 // 예전의 계정 전환(로그인 정보 복사본을 저장해 두고 바꿔 끼우기)과 Codex 한도 자동 전환 프록시는 약관 위험 때문에
@@ -137,19 +138,6 @@ function createAccountSwitching(ui) {
   }
 
   // osascript로 앱 종료를 요청합니다. 앱이 떠 있지 않아도 실패로 보지 않습니다.
-  function quitMacApp(appName, timeoutMs = 15000) {
-    return new Promise((resolve) => {
-      execFile(
-        "osascript",
-        ["-e", `if application "${appName}" is running then quit app "${appName}"`],
-        { timeout: timeoutMs },
-        (error, stdout, stderr) => {
-          resolve({ ok: !error, stdout: String(stdout || "").trim(), stderr: String(stderr || "").trim() });
-        }
-      );
-    });
-  }
-
   // PowerShell 명령 문자열에 파일 경로를 안전하게 넣기 위한 작은 helper입니다.
   // 경로 안에 작은따옴표가 있어도 PowerShell single-quoted string 규칙에 맞게 이스케이프합니다.
   function quotePowerShellString(value) {
@@ -420,14 +408,9 @@ Write-Output "Stopped $($processes.Count) AGY process(es)."
       return { ok: true, skipped: true, stdout: "Restart disabled by config." };
     }
 
+    // 떠 있지 않았으면 skipped로 알려 꺼져 있던 앱을 새로 켜지 않는다. 실패는 성공으로 보고하지 않는다(mac-app.js).
     if (process.platform === "darwin") {
-      const result = await quitMacApp("Codex", CODEX_DESKTOP_RESTART_CONFIG.timeoutMs);
-      // osascript 실패(자동화 권한 거부/타임아웃)를 성공으로 보고하면, 실제로는 멈추지 않은 앱을
-      // 멈춘 것으로 오인해 사용자에게 "전환됨"이라고 잘못 알립니다. 실제 결과를 그대로 전달합니다.
-      if (!result.ok) {
-        throw new Error(result.stderr || "Codex Desktop 종료에 실패했습니다. (자동화 권한을 확인하세요)");
-      }
-      return { ok: true, skipped: false, stdout: result.stderr || "Codex Desktop quit requested." };
+      return codexMacStopResult(await quitMacApp("Codex", CODEX_DESKTOP_RESTART_CONFIG.timeoutMs));
     }
 
     if (process.platform !== "win32") {

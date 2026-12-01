@@ -238,3 +238,122 @@ test("src에는 사용량 서버를 직접 부르는 주소·흉내 내는 User-
   assert.doesNotMatch(readSource("src/provider-usage.js"), /claudeAiOauth|accessToken|createClaudeFileStore/);
   assert.doesNotMatch(readSource("src/codex-account-switcher.js"), /fetchCurrentUsage|Authorization/);
 });
+
+// --- 독립 검수 의견(2026-12-01)에서 나온 경우 ---
+
+test("계정이 바뀌면(clearUsageCache) 공식 조회의 60초 캐시도 비워 이전 계정 막대를 보이지 않는다", async () => {
+  const { clearUsageCache, createProviderSnapshots } = require("../src/provider-usage");
+  let calls = 0;
+  const usage = createOfficialUsage({
+    providerCommand: async (id) => ({ commandPath: `/fake/${id}`, needsShell: false, version: "1" }),
+    codexRequest: async () => { calls += 1; return { ok: true, result: CODEX_RESULT }; },
+  });
+  createProviderSnapshots({
+    claudeAccountSwitcher: { listProfiles: () => [] },
+    antigravityAccountSwitcher: { listProfiles: () => [], read: async () => ({}) },
+    getClaudeAuthStatus: async () => ({}),
+    officialUsage: usage,
+    providerVersion: () => null,
+    agyAccessPaused: true,
+  });
+  await usage.codex();
+  await usage.codex();
+  assert.equal(calls, 1, "60초 안에는 캐시");
+  clearUsageCache("codex");
+  await usage.codex();
+  assert.equal(calls, 2, "로그인·로그아웃 뒤에는 다시 읽는다");
+  clearUsageCache();
+  await usage.codex();
+  assert.equal(calls, 3, "전체 지우기도 비운다");
+});
+
+test("Codex 초기화 시각이 없거나(null·undefined·0 이하) 모르면 사용률을 그대로 보이고 '이미 초기화됨'으로 두지 않는다", () => {
+  for (const resetsAt of [null, undefined, 0, -5]) {
+    const [gauge] = codexRateLimitGauges({ rateLimits: { limitId: "codex", primary: { usedPercent: 37, windowDurationMins: 300, resetsAt } } });
+    assert.equal(gauge.usedPercent, 37, String(resetsAt));
+    assert.equal(gauge.resetText, "", String(resetsAt));
+  }
+});
+
+test("기본 한도에 limitId가 없어도 rateLimitsByLimitId의 추가 한도를 빼지 않는다", () => {
+  const gauges = codexRateLimitGauges({
+    rateLimits: { primary: { usedPercent: 5, windowDurationMins: 300 } },
+    rateLimitsByLimitId: { spark: { limitName: "GPT-Spark", primary: { usedPercent: 9, windowDurationMins: 10080 } } },
+  });
+  assert.deepEqual(gauges.map((gauge) => gauge.label), ["5시간", "GPT-Spark · 주간"]);
+});
+
+test("시간 초과면 프로세스 트리를 끝내고, 10분 동안은 새로고침해도 다시 띄우지 않으며 '지원하지 않음'으로 기억하지 않는다", async (t) => {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "agora-usage-test-"));
+  t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
+  let clock = 1000;
+  const spawned = [];
+  const killed = [];
+  const memory = memoryStore();
+  const usage = createOfficialUsage({
+    providerCommand: async () => ({ commandPath: "/fake/claude.cmd", needsShell: true, version: "2.1.329" }),
+    memory,
+    cwd,
+    now: () => clock,
+    claudeTimeoutMs: 20,
+    killTreeFn: (child) => killed.push(child),
+    spawnFn: () => {
+      const child = new EventEmitter();
+      child.stdout = new EventEmitter();
+      child.stderr = new EventEmitter();
+      child.kill = () => {};
+      spawned.push(child);
+      return child; // 응답하지 않는다.
+    },
+  });
+  await assert.rejects(usage.claude(), /시간 초과/);
+  assert.equal(spawned.length, 1);
+  assert.deepEqual(killed, spawned, "셸만이 아니라 프로세스 트리를 끝낸다");
+  clock += 5 * 60 * 1000;
+  await assert.rejects(usage.claude({ force: true }), /시간 초과.*분 뒤/);
+  assert.equal(spawned.length, 1, "10분 안에는 새로고침해도 다시 띄우지 않는다");
+  assert.equal(memory.get(), null, "느린 PC일 수 있어 지원하지 않음으로 기억하지 않는다");
+  clock += 6 * 60 * 1000;
+  await assert.rejects(usage.claude({ force: true }), /시간 초과/);
+  assert.equal(spawned.length, 2, "10분이 지나면 다시 부른다");
+});
+
+test("사용량 묶음은 Claude와 Codex CLI 조회를 동시에 띄우지 않는다(Windows .cmd 동시 실행 EPERM)", async () => {
+  const { createProviderSnapshots } = require("../src/provider-usage");
+  let running = 0;
+  let overlap = false;
+  const slow = (gauges) => async () => {
+    running += 1;
+    if (running > 1) overlap = true;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    running -= 1;
+    return gauges;
+  };
+  const snapshots = createProviderSnapshots({
+    claudeAccountSwitcher: { listProfiles: () => [{ id: "c" }] },
+    antigravityAccountSwitcher: { listProfiles: () => [], read: async () => ({}) },
+    getClaudeAuthStatus: async () => ({}),
+    officialUsage: { claude: slow([{ label: "주간", usedPercent: 1 }]), codex: slow([{ label: "주간", usedPercent: 2 }]) },
+    providerVersion: () => null,
+    agyAccessPaused: true,
+  });
+  const usage = await snapshots.getUsageData();
+  assert.deepEqual(usage.map((item) => item.gauges.length), [1, 1, 0]);
+  assert.equal(overlap, false);
+});
+
+test("탐지 서비스의 whenIdle은 도는 탐지(재확인 포함)가 끝난 뒤에 풀린다(사용량 CLI가 탐지 프로브와 겹치지 않게)", async () => {
+  const { createCapabilityService } = require("../src/providers/provider-capabilities");
+  let finished = false;
+  const svc = createCapabilityService({
+    platform: "linux", env: { PATH: "" }, home: "/none",
+    fs: { existsSync: () => false, statSync: () => { throw new Error("없음"); } },
+    runCommand: async () => { await new Promise((resolve) => setTimeout(resolve, 10)); return { ok: false, stdout: "", stderr: "" }; },
+    agyModelProbe: async () => null,
+  });
+  await svc.discover();
+  const recheck = svc.discover({ recheck: true }).then(() => { finished = true; });
+  await svc.whenIdle();
+  assert.equal(finished, true);
+  await recheck;
+});

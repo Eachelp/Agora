@@ -180,6 +180,9 @@ function createGeminiApiProvider({
   credentials = null, fetch: fetchImpl = globalThis.fetch, now = Date.now, getMode = () => false, setMode = () => {},
 } = {}) {
   let cached = null;
+  // 마지막으로 모델 목록을 받은 레코드. 조회가 잠깐 실패해도(서버 오류·오프라인) 이 목록으로 계속 부를 수 있게 둔다.
+  // 키를 저장하거나 지울 때만 버린다(invalidate는 다시 탐지할 때마다 불리므로 여기서 버리지 않는다).
+  let lastGood = null;
   // 키 출처("agora" | "atelier" | "none"). 설정 창을 그릴 때마다 저장소를 두 번 읽지 않게 들고 있다가 저장·지우기에 비운다.
   let knownSource = null;
   // 마지막으로 키를 찾은 항목. 다음에는 그 항목부터 읽어 아틀리에 키를 쓰는 사람도 차례마다 저장소를 한 번만 읽는다.
@@ -237,9 +240,13 @@ function createGeminiApiProvider({
       const models = await listModelsWithTimeout(apiKey, fetchImpl);
       const next = models.length ? readyRecord(def, models) : absentRecord(def, "이 키로 부를 수 있는 Gemini 모델이 없습니다.");
       cached = { at: now(), record: next };
+      if (next.status === "api") lastGood = next;
       return { ...next };
     } catch (error) {
-      // 키는 있지만 목록을 못 받았다. 다음 탐지 때 다시 묻는다.
+      // 키는 있지만 목록을 못 받았다. 다음 탐지 때 다시 묻는다. 그동안은 마지막으로 받은 목록이 있으면 그것을 쓴다.
+      if (lastGood) {
+        return { ...lastGood, catalogStale: true, reason: `Gemini 모델 목록을 새로 받지 못해 마지막으로 받은 목록을 씁니다: ${error.message}` };
+      }
       return absentRecord(def, `Gemini 모델 목록을 받지 못했습니다: ${error.message}`);
     }
   }
@@ -259,6 +266,7 @@ function createGeminiApiProvider({
     if (!models.length) throw new Error("이 키로 부를 수 있는 Gemini 모델이 없어 저장하지 않았습니다.");
     try {
       await credentials.write(AGORA_CREDENTIAL_TARGET, key, CREDENTIAL_USERNAME);
+      lastGood = null;
     } catch (error) {
       throw new Error(`키를 저장하지 못했습니다: ${scrubKey(error?.message || String(error), key)}`);
     } finally {
@@ -270,6 +278,7 @@ function createGeminiApiProvider({
   // 설정 창의 [지우기]와 "이 PC에서 모든 로그인 지우기": Agora 항목만 지운다. 아틀리에 항목은 건드리지 않는다.
   async function clearKey() {
     if (typeof credentials?.delete !== "function") throw new Error("이 PC에서는 저장한 키를 지울 수 없습니다.");
+    lastGood = null;
     try {
       await credentials.delete(AGORA_CREDENTIAL_TARGET);
     } catch (error) {
