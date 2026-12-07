@@ -39,6 +39,14 @@ const cleanup = (...dirs) => { for (const dir of dirs) fs.rmSync(dir, { recursiv
 // permission: 방 권한. 일하는 도중 묻는 질문은 파일 작업 권한(읽기·쓰기)이 있는 방에서만 붙으므로 기본은 workspace-read다.
 // 'chat'(대화 전용)이면 프로젝트 없이 기본 방을 쓴다.
 async function setup(t, { runner, harnessAdapter, records = [fakeRecord("claude", "Claude", ["claude"])], storeRoot, permission = "workspace-read" } = {}) {
+  // Claude 실행이 받는 환경 변수는 사용자 환경에 이미 있는 값을 덮지 않는다. 시험을 돌리는 환경에 그 값이 있어도
+  // 결과가 같게, 시험 동안에는 지워 둔다.
+  const savedWaitCeiling = process.env.CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS;
+  delete process.env.CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS;
+  t.after(() => {
+    if (savedWaitCeiling === undefined) delete process.env.CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS;
+    else process.env.CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS = savedWaitCeiling;
+  });
   const sent = [];
   const handlers = new Map();
   const windows = [];
@@ -405,14 +413,17 @@ test("앱이 만든 실행 인자로 띄운 진짜 MCP 서버를 거쳐 답이 �
   assert.match(text, /A: "그냥요"/);
   assert.match(text, /도구·파일 사용을 허락한 것이 아닙니다/);
   assert.equal(captured.length, 1, "실행은 한 번뿐이다");
-  assert.deepEqual(captured[0].extraEnv, { MCP_TOOL_TIMEOUT: "2100000" }, "Claude의 MCP 도구 시간 제한은 중계소의 30분 대기보다 5분 길다");
+  assert.deepEqual(captured[0].extraEnv, {
+    MCP_TOOL_TIMEOUT: "2100000",
+    CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: "0",
+  }, "Claude의 MCP 도구 시간 제한은 중계소의 30분 대기보다 5분 길고, 백그라운드 작업은 끝날 때까지 기다린다");
   assert.ok(Number(captured[0].extraEnv.MCP_TOOL_TIMEOUT) > DEFAULT_WAIT_MS);
   assert.match(captured[0].prompt, /agora_user_question 서버의 ask_user 도구/);
   assert.deepEqual(waiting, [true, false]);
   await waitFor(() => env.channel("chat:user-question").at(-1).question.status === "answered", 5000, "전달 확인");
 });
 
-test("질문 도구를 붙이지 않는 실행은 실행 인자도 환경도 예전 모양 그대로 하네스에 간다", async (t) => {
+test("질문 도구를 붙이지 않는 실행은 질문 도구 인자도 MCP 시간 제한도 없이 하네스에 간다", async (t) => {
   const captured = [];
   const harnessAdapter = { runTurn: ({ invocation }) => { captured.push(invocation); return { promise: Promise.resolve({ ok: true, text: "완료" }), cancel() {} }; } };
   const records = [fakeRecord("claude", "Claude", ["claude"], { needsShell: true }), fakeRecord("agy", "Antigravity", ["agy"])];
@@ -421,8 +432,10 @@ test("질문 도구를 붙이지 않는 실행은 실행 인자도 환경도 예
   await waitFor(() => captured.length === 1);
   await env.invoke("chat:send", { sessionId: env.sessionId, text: "@agy 안녕" });
   await waitFor(() => captured.length === 2);
+  // Claude는 백그라운드 작업 대기 상한만 풀고(질문 도구와 무관하다), AGY에는 아무것도 더하지 않는다.
+  assert.deepEqual(captured[0].extraEnv, { CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: "0" });
+  assert.equal("extraEnv" in captured[1], false);
   for (const invocation of captured) {
-    assert.equal("extraEnv" in invocation, false);
     assert.equal(invocation.argv.some((arg) => /^--mcp-config$|agora_user_question|^--allowedTools$/.test(arg)), false);
     assert.doesNotMatch(invocation.prompt, /ask_user|agora_user_question/);
   }
@@ -463,8 +476,9 @@ test("대화 전용 방의 실행에는 질문 도구도, 셸 래퍼 안내도, 
   await env.invoke("chat:send", { sessionId: env.sessionId, text: "@codex 안녕" });
   await waitFor(() => captured.length === 2);
 
+  assert.deepEqual(captured[0].extraEnv, { CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: "0" }, "Claude에는 MCP 도구 시간 제한을 더하지 않는다");
+  assert.equal("extraEnv" in captured[1], false, "Codex에는 환경 변수를 더하지 않는다");
   for (const invocation of captured) {
-    assert.equal("extraEnv" in invocation, false, "MCP 도구 시간 제한 환경 변수도 더하지 않는다");
     assert.equal(invocation.argv.some((arg) => /^--mcp-config$|^--allowedTools$|mcp_servers|agora_user_question/.test(arg)), false);
     assert.doesNotMatch(invocation.prompt, /ask_user|agora_user_question/);
     assert.match(invocation.prompt, /ASK_USER: <질문 한 줄>/, "끝에서 묻는 방식은 그대로다");

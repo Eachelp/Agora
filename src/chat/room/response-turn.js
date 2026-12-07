@@ -545,11 +545,18 @@ class ResponseTurnMethods {
     const reply = this.readTurnReply(turn, context, result);
     if (reply.passed) return { ok: true, discussionSignal: reply.discussionSignal };
     const { text, discussionSignal, remembered, orchestrationControl, controlRequest } = reply;
+    // 같은 실행의 앞 턴 답(Claude가 백그라운드 서브에이전트를 기다리며 턴을 여러 번 돈 경우)은 저장·표시할 글의 앞에만
+    // 붙인다. 멘션 호출·질문 카드·지휘 제어·작업자 보고는 지금처럼 마지막 답(text)만 읽는다 — 앞 답의 @이름이나
+    // 끝 줄 표시가 뒤늦게 동작하지 않게 한다. 그래서 앞 답 끝의 제어 줄은 글로 보일 수 있다.
+    const previousTexts = (Array.isArray(result.previousTexts) ? result.previousTexts : [])
+      .map((value) => stripEmoticonTags(String(value || "").trim()))
+      .filter(Boolean);
+    const savedText = previousTexts.length > 0 ? [...previousTexts, text].filter(Boolean).join("\n\n") : text;
     // 호출한 쪽(토론 결론 종합 등)이 이 발화를 가리킬 수 있도록 id를 돌려준다.
     const appended = this.appendMessage({
       authorType: "agent",
       author: agent.id,
-      text,
+      text: savedText,
       runId,
       // 실제 실행 시 적용된 역할별 모델을 저장합니다. 일반 채팅의 기본 모델과
       // 달라도 최종·오류 헤더가 실행값을 그대로 표시할 수 있습니다.

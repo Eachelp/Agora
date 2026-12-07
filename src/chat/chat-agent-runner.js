@@ -4,6 +4,8 @@ const { StringDecoder } = require("node:string_decoder");
 const { buildRunMetrics } = require("./chat-run-metrics");
 const { isInternalToolError, isAgyDenyRuleError } = require("../providers/agy");
 const { detectRateLimit, rateLimitMessage, RATE_LIMITED_STOP_REASON } = require("./rate-limit-signal");
+const { createRunTurns } = require("./run-turns");
+const { createTailBuffer } = require("./tail-buffer");
 
 // 에이전트 작업은 며칠간 이어질 수도 있으므로 기본 실행 시간 제한을 두지 않습니다.
 // timeoutMs는 테스트나 명시적인 호출자가 양수를 전달한 경우에만 적용됩니다.
@@ -51,56 +53,7 @@ const DEFAULT_FINAL_EXIT_GRACE_MS = 10 * 1000;
 // 위 간격보다 촘촘하게 확인해, 경고가 실제 무음 시각에서 너무 늦게 뜨지 않게 합니다.
 const SILENCE_CHECK_INTERVAL_MS = 30 * 1000;
 
-// tail buffer가 유지하는 머리 부분 비율. 초반 지시/헤더와 최신 출력이 모두
-// 진단에 필요하므로 양쪽을 남기고 중간만 버립니다.
-const CAPTURE_HEAD_RATIO = 0.25;
-const CAPTURE_ELLIPSIS = "\n[...중략: 출력이 길어 중간 일부를 보존하지 않았습니다...]\n";
-
-// 앞/뒤를 남기고 중간을 버리는 누적 버퍼입니다.
-// stdout 전체를 메모리에 들고 있지 않으면서도 최종 답변(보통 마지막에 옵니다)과
-// 초반 컨텍스트를 함께 보존합니다.
-function createTailBuffer(limitBytes) {
-  const limit = Number.isFinite(limitBytes) && limitBytes > 0 ? limitBytes : null;
-  const headLimit = limit ? Math.max(1, Math.floor(limit * CAPTURE_HEAD_RATIO)) : null;
-  const tailLimit = limit ? Math.max(1, limit - headLimit) : null;
-  let head = "";
-  let tail = "";
-  let totalChars = 0;
-  let dropped = false;
-
-  return {
-    push(text) {
-      if (!text) return;
-      totalChars += text.length;
-      if (!limit) {
-        head += text;
-        return;
-      }
-      if (head.length < headLimit) {
-        const room = headLimit - head.length;
-        head += text.slice(0, room);
-        text = text.slice(room);
-        if (!text) return;
-      }
-      tail += text;
-      if (tail.length > tailLimit) {
-        tail = tail.slice(tail.length - tailLimit);
-        dropped = true;
-      }
-    },
-    get truncated() {
-      return dropped;
-    },
-    get totalChars() {
-      return totalChars;
-    },
-    toString() {
-      if (!limit) return head;
-      if (!dropped) return head + tail;
-      return head + CAPTURE_ELLIPSIS + tail;
-    },
-  };
-}
+// 앞/뒤를 남기고 중간을 버리는 누적 버퍼(stdout 보존용) → tail-buffer.js
 
 function quoteForShell(commandPath) {
   return /\s/.test(commandPath) ? `"${commandPath}"` : commandPath;
@@ -494,19 +447,27 @@ function runAgentProcess({
         const now = Date.now();
         if (now < nextSilenceWarnAt) return;
         const idleMinutes = Math.max(1, Math.round((now - lastProgressAt) / 60000));
-        emit({ kind: "status", label: `${idleMinutes}분째 응답 없음` });
+        emit({ kind: "status", label: runTurns.silenceLabel(idleMinutes) });
         nextSilenceWarnAt = now + silenceWarningMs;
       }, Math.min(silenceWarningMs, SILENCE_CHECK_INTERVAL_MS));
       if (typeof silenceTimer.unref === "function") silenceTimer.unref();
     }
 
+    // subagent-activity: 서브에이전트가 도구를 쓰는 중(살아 있다는 표시일 뿐 메인 에이전트의 진행이 아니다).
     const PROGRESS_KINDS = new Set([
       "delta", "text", "message", "final", "tool-started", "tool-finished",
       "command-started", "command-finished", "command", "file", "image", "approval-required",
+      "subagent-activity",
     ]);
+    // 백그라운드 작업을 기다리며 턴을 여러 번 도는 실행(Claude)의 대기 문구와 앞 턴 답. → run-turns.js
+    const runTurns = createRunTurns(PROGRESS_KINDS);
     const emit = (event) => {
       if (!event || settled) return;
       if (PROGRESS_KINDS.has(event.kind)) noteProgress();
+      runTurns.observe(event);
+      // 앞 턴은 답했지만 뒤 턴(완료 알림)이 오류로 끝났다. 앞 답을 정상 답으로 두면 "끝나는 대로 보고하겠다"가
+      // 최종 답으로 남고 오류는 묻힌다. 실패로 끝내고, 화면에 흘렀던 글은 부분 출력으로 남긴다.
+      if (event.kind === "error" && event.supersedesFinal) parsedFinal = null;
       if (event.kind === "error" && typeof event.partialText === "string" && event.partialText.trim()) {
         errorPartialText = event.partialText;
       }
@@ -696,7 +657,11 @@ function runAgentProcess({
           text = "";
         }
       }
-      if (!String(text || "").trim() && parsedFinal) text = parsedFinal;
+      let textFromParsedFinal = false;
+      if (!String(text || "").trim() && parsedFinal) {
+        text = parsedFinal;
+        textFromParsedFinal = true;
+      }
       // 파서가 없는 프로바이더는 stdout 전체가 답변입니다. 다만 출력 상한으로
       // 강제 종료했다면 그 stdout은 중간에 잘린 상태이므로 최종 답변으로 승격하지
       // 않고 아래에서 부분 출력으로 다룹니다.
@@ -757,6 +722,8 @@ function runAgentProcess({
         finish({
           ok: true,
           text: trustedText,
+          // 같은 실행의 앞 턴 답들. 방은 저장·표시할 때만 앞에 붙이고, 멘션·제어 줄은 text만 읽는다.
+          ...(textFromParsedFinal && runTurns.previousTexts().length > 0 ? { previousTexts: runTurns.previousTexts() } : {}),
           output: outputLimitHit ? { ...outputInfo, outputLimited: true } : outputInfo,
         });
         return;

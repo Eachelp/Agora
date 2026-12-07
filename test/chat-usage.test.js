@@ -50,6 +50,27 @@ test("Claude: result 줄의 usage와 비용을 읽고, 본문에 같은 문자�
   });
 });
 
+// 백그라운드 작업을 기다린 실행은 턴마다 result를 낸다. usage는 그 턴의 값이고 total_cost_usd는 실행 누적값이다
+// (Claude Code 2.1.329 실측: 첫 result 출력 347, 완료 알림 턴 16).
+test("Claude: result가 여러 개면 토큰은 더하고 비용은 마지막 값이며, 같은 result를 두 번 읽어도 한 번만 센다", () => {
+  const collector = createUsageCollector("claude");
+  const first = json({ type: "result", subtype: "success", result: "맡겼습니다", result_index: 0, uuid: "u0", total_cost_usd: 0.0113,
+    usage: { input_tokens: 9, cache_creation_input_tokens: 52158, cache_read_input_tokens: 1000, output_tokens: 338 } });
+  const second = json({ type: "result", subtype: "success", result: "끝났습니다", result_index: 1, uuid: "u1", total_cost_usd: 0.0119,
+    usage: { input_tokens: 3, cache_creation_input_tokens: 414, cache_read_input_tokens: 2000, output_tokens: 13 } });
+  collector.observeLine(first);
+  collector.observeLine(first);
+  collector.observeLine(second);
+  assert.deepEqual(collector.snapshot(), {
+    inputTokens: 12,
+    cacheReadTokens: 3000,
+    cacheWriteTokens: 52572,
+    outputTokens: 351,
+    reasoningTokens: 0,
+    costUsd: 0.0119,
+  });
+});
+
 test("Codex: turn.completed마다 더하고, 입력에서 캐시 부분을 빼서 다른 공급자와 기준을 맞춘다", () => {
   const collector = createUsageCollector("codex");
   collector.observeLine(json({ type: "turn.started" }));

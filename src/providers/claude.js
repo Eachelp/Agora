@@ -360,8 +360,18 @@ const invocation = Object.freeze({
 const SAFE_MODEL_ID = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,63}$/;
 
 function parseClaudeLine(line) {
-  const event = parseJsonLine(line);
+  return parseClaudeEvent(parseJsonLine(line));
+}
+
+function parseClaudeEvent(event) {
   if (!event || typeof event !== "object") return null;
+
+  // 서브에이전트(Agent 도구)의 줄은 parent_tool_use_id를 단다. 메인 에이전트의 도구 사용으로 세면 병렬 서브에이전트의
+  // 읽기가 "반복 탐색"으로 잡히고 실행 계측이 부풀므로, 실행이 살아 있다는 표시로만 쓴다(무음 경고를 막는다).
+  // 서브에이전트는 글 조각(stream_event)을 내지 않아 본문에는 섞이지 않는다.
+  if (event.parent_tool_use_id && (event.type === "assistant" || event.type === "user")) {
+    return { kind: "subagent-activity" };
+  }
 
   if (event.type === "stream_event" && event.event) {
     const inner = event.event;
@@ -423,11 +433,103 @@ function parseClaudeLine(line) {
   return null;
 }
 
+// 메인 턴이 끝났는데 백그라운드 작업이 남았을 때의 상태 문구. CLI는 이 작업들이 끝나야 다음 턴(완료 알림)을 돌거나 끝난다.
+// Monitor는 local_bash로 보고되므로 명령으로 센다.
+function backgroundWaitStatus(tasks) {
+  const agents = tasks.filter((task) => task?.task_type === "local_agent").length;
+  const commands = tasks.length - agents;
+  const parts = [];
+  if (agents > 0) parts.push(`서브에이전트 ${agents}개`);
+  if (commands > 0) parts.push(`백그라운드 명령 ${commands}개`);
+  return {
+    kind: "status",
+    label: `${parts.join("와 ")}가 끝나기를 기다리는 중`,
+    backgroundWait: { agents, commands },
+  };
+}
+
+// 메인 메시지가 이 이유로 멈추면 턴이 이어진다(도구 결과를 받고 다시 쓴다). 그 밖의 이유(end_turn 등)는 턴의 끝이다.
+const CLAUDE_CONTINUING_STOP_REASONS = new Set(["tool_use", "pause_turn"]);
+
 function createClaudeLineParser() {
   const pending = new Map();
+  // 백그라운드 작업(서브에이전트·셸·Monitor)이 남은 채 메인 턴이 끝나면, -p는 그 작업들이 끝날 때까지 결과를 붙들고
+  // 기다렸다가 완료 알림마다 턴을 더 돈다. 턴마다 result가 하나씩 나온다(result_index 0, 1, …).
+  let backgroundTasks = [];
+  let mainTurnEnded = false;
+  // 대기 문구를 내보냈는가. 거둘 때 한 번만 빈 문구를 보낸다.
+  let waitShown = false;
+  const waitStatus = () => {
+    waitShown = true;
+    return backgroundWaitStatus(backgroundTasks);
+  };
+  const clearWait = () => {
+    if (!waitShown) return null;
+    waitShown = false;
+    return { kind: "status", label: "", backgroundWait: { agents: 0, commands: 0 } };
+  };
+  // 앞 턴들의 답. 마지막 답만 final.text로 싣고(멘션·제어 줄은 이것만 읽는다) 앞의 답은 previousTexts로 따로 싣는다.
+  // 예전에는 마지막 result가 앞의 것을 덮어, 서브에이전트를 기다린 실행의 첫 답(작업 안내)이 저장되지 않았다.
+  const results = [];
+  const seenResults = new Set();
+
+  const handleSessionEvent = (event) => {
+    if (event.type === "system" && event.subtype === "background_tasks_changed") {
+      backgroundTasks = Array.isArray(event.tasks) ? event.tasks : [];
+      if (!mainTurnEnded) return null;
+      if (backgroundTasks.length > 0) return waitStatus();
+      // 기다리던 작업이 다 끝났다. 대기 문구를 거둔다(곧 완료 알림 턴이 돌거나 실행이 끝난다).
+      return clearWait();
+    }
+    // 완료 알림 턴의 시작. 다른 작업이 아직 남아 있어도 지금은 메인 에이전트가 움직이므로 대기 문구를 거둔다 — 남겨 두면
+    // 이 턴이 멈췄을 때(한도 재시도 등) 무음 알림이 "기다리는 중"으로 나와 진짜 정체를 가린다. 2.1.329는 턴마다
+    // system/init을 먼저 내고(가장 이른 신호) 이어서 message_start를 낸다. 첫 턴의 init은 모델 정보로 읽힌다(이 분기는 메인 턴이 끝난 뒤만 탄다).
+    if (event.type === "system" && event.subtype === "init" && !event.parent_tool_use_id && mainTurnEnded) {
+      mainTurnEnded = false;
+      return clearWait();
+    }
+    if (event.type === "stream_event" && !event.parent_tool_use_id) {
+      const inner = event.event || {};
+      if (inner.type === "message_start" && mainTurnEnded) {
+        mainTurnEnded = false;
+        return clearWait();
+      }
+      const stopReason = inner.type === "message_delta" ? inner.delta?.stop_reason : null;
+      if (stopReason && !CLAUDE_CONTINUING_STOP_REASONS.has(stopReason)) {
+        mainTurnEnded = true;
+        return backgroundTasks.length > 0 ? waitStatus() : null;
+      }
+    }
+    return undefined;
+  };
+
+  const acceptFinal = (event, parsed) => {
+    // 빈 답은 앞의 답을 지우지 않는다(지우면 러너가 화면 조각을 이어 붙인 글로 대신한다).
+    if (!String(parsed.text || "").trim()) return null;
+    // 긴 줄은 러너가 복구 경로로 한 번 더 읽을 수 있어 같은 result가 두 번 온다.
+    const key = typeof event.uuid === "string" && event.uuid
+      ? `uuid:${event.uuid}`
+      : Number.isInteger(event.result_index) ? `index:${event.result_index}` : `text:${parsed.text}`;
+    if (seenResults.has(key)) return null;
+    seenResults.add(key);
+    results.push(parsed.text);
+    return results.length > 1 ? { ...parsed, previousTexts: results.slice(0, -1) } : parsed;
+  };
+
   return (line) => {
-    const parsed = parseClaudeLine(line);
+    const event = parseJsonLine(line);
+    if (!event || typeof event !== "object") return null;
+    const sessionEvent = handleSessionEvent(event);
+    if (sessionEvent !== undefined) return sessionEvent;
+
+    const parsed = parseClaudeEvent(event);
     if (!parsed) return null;
+
+    if (parsed.kind === "final") return acceptFinal(event, parsed);
+    // 앞 턴이 답한 뒤의 result 오류(완료 알림 턴의 API 오류 등)는 앞 답을 정상 결과로 남기지 않게 표시한다.
+    if (parsed.kind === "error" && event.type === "result" && results.length > 0) {
+      return { ...parsed, supersedesFinal: true };
+    }
 
     if ((parsed.kind === "command-started" || parsed.kind === "tool-started") && parsed.toolUseId) {
       pending.set(parsed.toolUseId, parsed);

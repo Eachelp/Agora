@@ -7,7 +7,31 @@ const {
   assertSafeArgv,
   INLINE_TEXT_LIMIT,
   minPermissionMode,
+  agentRunEnv,
 } = require("../src/chat/chat-argv");
+
+// Claude -p는 stdin이 닫힌 채 마지막 턴이 끝나면 남은 백그라운드 작업을 10분까지만 기다리고 멈춘다. Agora는 늘 stdin을
+// 닫으므로, 서브에이전트에 일을 맡긴 실행이 10분 뒤 끊겼다(2026-11-20 확인). Claude 실행에는 끝날 때까지 기다리게 한다.
+test("Claude 실행만 백그라운드 작업 대기 상한을 풀고, 사용자가 정한 값은 덮지 않는다", () => {
+  assert.deepEqual(agentRunEnv({ providerId: "claude", env: {} }), { CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: "0" });
+  assert.deepEqual(agentRunEnv({ providerId: "claude", questionToolAttached: true, env: {} }), {
+    MCP_TOOL_TIMEOUT: "2100000",
+    CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: "0",
+  });
+  // 사용자가 직접 정한 값(대소문자가 달라도 Windows에서는 같은 변수)은 상위 환경 그대로 간다.
+  assert.equal(agentRunEnv({ providerId: "claude", env: { CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: "1800000" } }), null);
+  assert.equal(agentRunEnv({ providerId: "claude", env: { claude_code_print_bg_wait_ceiling_ms: "60000" } }), null);
+  assert.deepEqual(agentRunEnv({ providerId: "claude", questionToolAttached: true, env: { CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: "0" } }), {
+    MCP_TOOL_TIMEOUT: "2100000",
+  });
+  // 빈 값은 CLI가 설정하지 않은 것으로 읽으므로(기본 10분) 없는 것으로 보고 채운다.
+  assert.deepEqual(agentRunEnv({ providerId: "claude", env: { CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: " " } }), {
+    CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: "0",
+  });
+  // 다른 CLI에는 더하지 않는다.
+  assert.equal(agentRunEnv({ providerId: "codex", questionToolAttached: true, env: {} }), null);
+  assert.equal(agentRunEnv({ providerId: "agy", env: {} }), null);
+});
 
 const CHAT_CWD = "C:\\Users\\u\\.agora\\runtime\\chat";
 const WORKSPACE = "D:\\work\\my project";

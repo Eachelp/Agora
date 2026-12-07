@@ -78,6 +78,34 @@ const QUESTION_KEY_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 const QUESTION_TOOL_PATTERN = /^mcp__[A-Za-z0-9_-]{1,64}__[A-Za-z0-9_-]{1,64}$/;
 const QUESTION_TOOL_TIMEOUT_SEC = 35 * 60;
 
+// Claude -p는 stdin이 닫혀 있으면 마지막 턴이 끝난 뒤 이 시간(기본 10분)이 지나도록 남은 백그라운드 작업
+// (run_in_background로 띄운 서브에이전트·셸·Monitor)을 멈추고 끝난다. stderr에 "Background tasks still running
+// … after the last turn (…); stopping them"을 남긴다(Claude Code 2.1.329에서 확인). Agora는 프롬프트를 쓰자마자
+// stdin을 닫으므로, 서브에이전트에 일을 맡기고 "끝나는 대로 보고하겠다"며 턴을 마친 실행은 10분 뒤 서브에이전트가
+// 일을 마치기 전에 끊기고 그 말이 마지막 답으로 남았다. 0은 작업이 끝날 때까지 기다린다는 뜻이다. Agora는 원래 실행
+// 시간에 제한을 두지 않고([중지]로 멈춘다), 기다리는 동안은 러너가 대기 중임을 화면에 알린다.
+const CLAUDE_BACKGROUND_WAIT_ENV = "CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS";
+
+// 이름은 대소문자를 가리지 않고 찾는다(Windows의 환경 변수 이름은 대소문자를 가리지 않는다). 빈 값은 CLI가
+// 설정하지 않은 것으로 읽으므로 없는 것으로 본다.
+function envValue(env, key) {
+  const wanted = key.toUpperCase();
+  const name = Object.keys(env || {}).find((entry) => entry.toUpperCase() === wanted);
+  const value = name === undefined ? "" : String(env[name] ?? "").trim();
+  return value || null;
+}
+
+// 이 실행에만 더할 환경 변수. 없으면 null(상위 환경 그대로). 사용자가 이미 정한 값은 덮지 않는다.
+function agentRunEnv({ providerId, questionToolAttached = false, env = process.env } = {}) {
+  if (providerId !== "claude") return null;
+  const extra = {};
+  // Claude CLI는 MCP 도구 호출마다 시간 제한을 둔다. 사용자가 답을 고민하는 동안 도구 호출이 끊기지 않게
+  // 질문 중계소의 대기 상한(30분)보다 5분 길게 둔다. 질문 도구를 붙이지 않은 실행에는 더하지 않는다.
+  if (questionToolAttached) extra.MCP_TOOL_TIMEOUT = String(QUESTION_TOOL_TIMEOUT_SEC * 1000);
+  if (envValue(env, CLAUDE_BACKGROUND_WAIT_ENV) === null) extra[CLAUDE_BACKGROUND_WAIT_ENV] = "0";
+  return Object.keys(extra).length > 0 ? extra : null;
+}
+
 function validQuestionTool(userQuestion) {
   const server = userQuestion?.server;
   return Boolean(
@@ -220,6 +248,8 @@ module.exports = {
   PERMISSION_MODES,
   PERMISSION_RANK,
   QUESTION_TOOL_TIMEOUT_SEC,
+  CLAUDE_BACKGROUND_WAIT_ENV,
+  agentRunEnv,
   INLINE_TEXT_LIMIT,
   buildAgentInvocation,
   assertSafeArgv,

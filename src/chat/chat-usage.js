@@ -22,9 +22,15 @@ function parseJson(line) {
 }
 
 // 공급자별 읽기. mode: "replace"는 마지막으로 읽은 값이 실행 전체의 값, "add"는 읽을 때마다 더한다.
+// key가 있으면 같은 줄을 두 번 읽어도(러너가 긴 줄을 복구 경로로 다시 읽는다) 한 번만 더한다. 비용은 늘 마지막 값이다.
 const READERS = Object.freeze({
   claude: {
-    mode: "replace",
+    // result 하나의 usage는 그 턴의 값이다. 백그라운드 작업을 기다리며 턴을 여러 번 돈 실행은 result가 여러 개이므로
+    // 더한다(실측 2.1.329: 첫 result 출력 347, 완료 알림 턴 16). total_cost_usd는 실행 누적값이라 마지막 값을 쓴다.
+    mode: "add",
+    key: (raw) => (typeof raw.uuid === "string" && raw.uuid
+      ? `uuid:${raw.uuid}`
+      : Number.isInteger(raw.result_index) ? `index:${raw.result_index}` : null),
     matches: (line) => line.includes('"usage"') && /"type"\s*:\s*"result"/.test(line),
     read(raw) {
       const usage = raw?.type === "result" ? raw.usage : null;
@@ -79,17 +85,25 @@ function createUsageCollector(providerId) {
   const reader = READERS[providerId];
   if (!reader) return null;
   let total = null;
+  const seen = new Set();
   return {
     observeLine(line) {
       const text = String(line || "");
       if (!reader.matches(text)) return;
-      const read = reader.read(parseJson(text));
+      const raw = parseJson(text);
+      const read = reader.read(raw);
       if (!read) return;
+      if (typeof reader.key === "function") {
+        const key = reader.key(raw) || `line:${text}`;
+        if (seen.has(key)) return;
+        seen.add(key);
+      }
       if (reader.mode === "replace" || !total) {
         total = { ...read };
         return;
       }
       for (const key of ["inputTokens", "cacheReadTokens", "cacheWriteTokens", "outputTokens", "reasoningTokens"]) total[key] += read[key];
+      if (read.costUsd !== null) total.costUsd = read.costUsd;
     },
     snapshot() {
       return total ? { ...total } : null;
