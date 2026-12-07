@@ -187,9 +187,9 @@ test("account-switching source: 모든 credential mutation 경로가 awaitable b
 
   // boundary는 반드시 await된다 — fire-and-forget 호출이 남아 있으면 안 된다.
   // (선언부 `async function installAccountBoundaryOrFail(provider)`는 제외한다.)
-  // 남은 credential mutation 경로: Claude·AGY·Codex 로그인, 로그아웃, 이 PC 전체 지우기(계정 전환은 없앴다).
+  // 남은 로그인 변경 경로: Claude·Codex 로그인, 로그아웃, 이 PC 전체 지우기(계정 전환과 AGY 로그인·로그아웃은 없앴다).
   const calls = source.match(/(?<!function )installAccountBoundaryOrFail\(/g) || [];
-  assert.equal(calls.length, 5, `모든 mutation 경로가 boundary를 거쳐야 한다(현재 ${calls.length})`);
+  assert.equal(calls.length, 4, `모든 mutation 경로가 boundary를 거쳐야 한다(현재 ${calls.length})`);
   const awaited = source.match(/await installAccountBoundaryOrFail\(/g) || [];
   assert.equal(awaited.length, calls.length, "boundary 호출은 예외 없이 await되어야 한다");
 

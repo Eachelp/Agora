@@ -16,7 +16,6 @@ const SLACK = 100;
 
 const LIMITS = Object.freeze({
   "src/chat.js": 1075,
-  "src/agora/account-switching.js": 806,
   "src/settings.js": 937,
   "src/chat/chat-agent-runner.js": 876,
 });

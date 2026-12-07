@@ -5,12 +5,11 @@ const { spawn, spawnSync, execFile } = require("node:child_process");
 const { CodexAccountSwitcher } = require("../codex-account-switcher");
 const { ClaudeAccountSwitcher } = require("../claude-account-switcher");
 const { normalizeClaudeAccountMetadata } = require("../claude-account-metadata");
-const { AntigravityAccountSwitcher } = require("../antigravity-account-switcher");
+const { AntigravityAccountSwitcher, AGY_SELF_MANAGED_HINT } = require("../antigravity-account-switcher");
 const { clearUsageCache } = require("../provider-usage");
-const { deleteCredential } = require("../credential-store");
-const { createClaudeLiveStore } = require("../claude-live-credentials");
+const { readCodexAccount } = require("../providers/codex");
 // 예전 Codex 자동 전환 프록시가 config.toml에 남긴 주소를 지우는 데만 쓴다(프록시는 없앴다).
-const { disableProxyInConfig } = require("../codex-proxy");
+const { disableProxyInConfig } = require("../codex-proxy-cleanup");
 const { buildAccountSubmenu } = require("../account-submenu");
 const { commandNeedsShell, findWindowsPathMatches, selectCommandPath } = require("../command-resolution");
 const { cliCandidates } = require("../providers/provider-capabilities");
@@ -119,26 +118,6 @@ function createAccountSwitching(ui) {
     return cliCandidates("codex", process.platform, process.env, os.homedir());
   }
 
-  function resolveAntigravityExecutable() {
-    if (process.platform === "darwin") {
-      const appPath = "/Applications/Antigravity.app";
-      return fs.existsSync(appPath) ? appPath : null;
-    }
-    if (process.platform === "linux") {
-      return resolveCommand("antigravity", [
-        path.join(os.homedir(), ".local", "bin", "antigravity"),
-        "/usr/local/bin/antigravity",
-        "/usr/bin/antigravity",
-        "/opt/Antigravity/antigravity",
-      ]);
-    }
-    return resolveCommand("Antigravity.exe", [
-      path.join(process.env.LOCALAPPDATA || "", "Programs", "antigravity", "Antigravity.exe"),
-      path.join(process.env.ProgramFiles || "", "Antigravity", "Antigravity.exe"),
-    ]);
-  }
-
-  // osascript로 앱 종료를 요청합니다. 앱이 떠 있지 않아도 실패로 보지 않습니다.
   // PowerShell 명령 문자열에 파일 경로를 안전하게 넣기 위한 작은 helper입니다.
   // 경로 안에 작은따옴표가 있어도 PowerShell single-quoted string 규칙에 맞게 이스케이프합니다.
   function quotePowerShellString(value) {
@@ -207,87 +186,94 @@ function createAccountSwitching(ui) {
     });
   }
 
-  async function restartAntigravityApp() {
-    if (process.platform === "darwin") {
-      const executable = resolveAntigravityExecutable();
-      if (!executable) throw new Error("AGY 실행 파일을 찾지 못했습니다.");
-      await quitMacApp("Antigravity");
-      await new Promise((resolve) => setTimeout(resolve, 700));
-      const child = spawn("open", ["-a", executable], { detached: true, stdio: "ignore" });
-      child.unref();
-      return true;
-    }
-
-    if (process.platform === "linux") {
-      const executable = resolveAntigravityExecutable();
-      if (!executable) throw new Error("AGY 실행 파일을 찾지 못했습니다.");
-      spawnSync("pkill", ["-x", path.basename(executable)], {
-        stdio: "ignore",
-        timeout: 5000,
-      });
-      await new Promise((resolve) => setTimeout(resolve, 700));
-      const child = spawn(executable, [], { detached: true, stdio: "ignore" });
-      child.unref();
-      return true;
-    }
-
-    const executable = resolveAntigravityExecutable();
-    if (!executable) throw new Error("AGY 실행 파일을 찾지 못했습니다.");
-    const executablePath = quotePowerShellString(path.resolve(executable));
-    const directoryPath = quotePowerShellString(`${path.dirname(path.resolve(executable))}${path.sep}`);
-    const command = `
-$ErrorActionPreference = 'Stop'
-$executable = ${executablePath}
-$directory = ${directoryPath}
-$processes = @(Get-CimInstance Win32_Process | Where-Object {
-  ($_.ExecutablePath -and ($_.ExecutablePath -eq $executable -or $_.ExecutablePath.StartsWith($directory)))
-})
-foreach ($process in $processes) {
-  try { Stop-Process -Id $process.ProcessId -Force -ErrorAction SilentlyContinue } catch {}
-}
-Start-Sleep -Milliseconds 700
-Write-Output "Stopped $($processes.Count) AGY process(es)."
-`.trim();
-    const result = await runHiddenPowerShell(command, 15000);
-    if (!result.ok) {
-      throw new Error(result.stderr || result.stdout || "AGY를 종료하지 못했습니다.");
-    }
-    const child = spawn(executable, [], { detached: true, stdio: "ignore", windowsHide: true });
-    child.unref();
-    return true;
-  }
-
-  function getClaudeAuthStatus() {
-    return new Promise((resolve, reject) => {
-      const command = resolveCommand("claude", claudeCommandCandidates());
-      if (!command) {
-        reject(new Error("Claude 명령을 찾지 못했습니다."));
-        return;
-      }
-      const needsShell = commandNeedsShell(command, process.platform);
+  // 공식 CLI 명령 하나를 숨김 창으로 돌린다. 로그인 상태·로그아웃처럼 짧게 끝나는 명령만 쓴다.
+  // 돌려주는 값: { ok, code, stdout, stderr }. 실행 파일을 못 찾으면 던진다.
+  function runOfficialCli(command, args, { timeoutMs = 15000 } = {}) {
+    const needsShell = commandNeedsShell(command, process.platform);
+    return new Promise((resolve) => {
       execFile(
         needsShell ? `"${command}"` : command,
-        ["auth", "status", "--json"],
+        args,
         {
           encoding: "utf8",
           windowsHide: true,
-          timeout: 8000,
+          timeout: timeoutMs,
           maxBuffer: 1024 * 1024,
           shell: needsShell,
+          env: loginEnv(),
         },
-        (error, stdout) => {
-          if (error) {
-            reject(new Error("Claude 로그인 상태를 확인하지 못했습니다."));
-            return;
-          }
-          try {
-            resolve(normalizeClaudeAccountMetadata(JSON.parse(stdout)));
-          } catch {
-            reject(new Error("Claude 로그인 상태 형식이 올바르지 않습니다."));
-          }
+        (error, stdout, stderr) => {
+          resolve({
+            ok: !error,
+            code: error ? (typeof error.code === "number" ? error.code : null) : 0,
+            stdout: String(stdout || ""),
+            stderr: String(stderr || ""),
+            error,
+          });
         }
       );
     });
+  }
+
+  function lastOutputLine(result) {
+    const lines = `${result.stderr}\n${result.stdout}`.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+    return lines[lines.length - 1] || result.error?.message || "";
+  }
+
+  // 로그인 여부·이메일·요금제를 공식 `claude auth status --json`으로 읽는다. 로그인 파일은 읽지 않는다.
+  // 로그아웃 상태에서도 JSON(loggedIn: false)을 내므로 종료 코드보다 출력을 먼저 본다.
+  async function getClaudeAuthStatus() {
+    const command = resolveCommand("claude", claudeCommandCandidates());
+    if (!command) throw new Error("Claude 명령을 찾지 못했습니다.");
+    const result = await runOfficialCli(command, ["auth", "status", "--json"], { timeoutMs: 8000 });
+    let parsed;
+    try {
+      parsed = JSON.parse(result.stdout);
+    } catch {
+      throw new Error(result.ok ? "Claude 로그인 상태 형식이 올바르지 않습니다." : "Claude 로그인 상태를 확인하지 못했습니다.");
+    }
+    if (!parsed || typeof parsed !== "object" || typeof parsed.loggedIn !== "boolean") {
+      throw new Error("Claude 로그인 상태 형식이 올바르지 않습니다.");
+    }
+    const meta = normalizeClaudeAccountMetadata(parsed);
+    return { loggedIn: parsed.loggedIn, email: meta.email || null, plan: meta.plan || null };
+  }
+
+  // 공식 `claude auth logout`. 로그인 파일·Keychain을 Agora가 직접 지우지 않는다.
+  async function runClaudeLogout() {
+    const command = resolveCommand("claude", claudeCommandCandidates());
+    if (!command) throw new Error("Claude 명령을 찾지 못했습니다.");
+    const result = await runOfficialCli(command, ["auth", "logout"]);
+    appendDebugLog(`claude logout exit: ok=${result.ok} code=${result.code}`);
+    if (!result.ok) throw new Error(`Claude 로그아웃에 실패했습니다.\n${lastOutputLine(result)}`.trim());
+  }
+
+  function resolveCodexCommand() {
+    return (process.platform === "win32" && codexAccountSwitcher.resolveCodexCommandForBatch?.())
+      || resolveCommand("codex", codexCommandCandidates());
+  }
+
+  // 지금 Codex 계정을 Codex CLI(app-server `account/read`)에 묻는다. auth.json은 읽지 않는다.
+  async function readCodexAccountOfficial() {
+    const command = resolveCodexCommand();
+    if (!command) return { ok: false, reason: "Codex 명령을 찾지 못했습니다." };
+    return readCodexAccount(command, commandNeedsShell(command, process.platform), 12000, { env: loginEnv() });
+  }
+
+  // 공식 `codex logout`. 로그인돼 있지 않아도 0으로 끝난다("Not logged in").
+  async function runCodexLogout() {
+    const command = resolveCodexCommand();
+    if (!command) throw new Error("Codex 명령을 찾지 못했습니다.");
+    const result = await runOfficialCli(command, ["logout"]);
+    appendDebugLog(`codex logout exit: ok=${result.ok} code=${result.code}`);
+    if (!result.ok) throw new Error(`Codex 로그아웃에 실패했습니다.\n${lastOutputLine(result)}`.trim());
+  }
+
+  // 계정 표시를 공식 명령으로 다시 읽고 트레이를 갱신한다. 실패해도 던지지 않는다(마지막 상태를 유지).
+  async function refreshAccounts() {
+    await claudeAccountSwitcher.refresh();
+    await codexAccountSwitcher.refresh();
+    refreshTrayMenu();
   }
 
   // 로그인 명령은 PATH에서 CLI를 찾는다. 터미널 스크립트가 PATH에 덧붙이던 경로
@@ -333,6 +319,7 @@ Write-Output "Stopped $($processes.Count) AGY process(es)."
           completeAccountBoundary(boundary, "codex");
           appendDebugLog(`codex login exit: ok=${result.ok} code=${result.code}`);
           clearUsageCache("codex");
+          await codexAccountSwitcher.refresh();
           refreshTrayMenu();
           if (result.ok) {
             showAccountNotice(`Codex 로그인이 끝났습니다. 지금 계정이 새 계정으로 바뀌었습니다.\n${await restartCodexDesktopText()}`);
@@ -561,18 +548,17 @@ Write-Output "Stopped $($ids.Count) Codex Desktop process(es)."
     }
   }
 
-  // 이 PC에서 로그아웃한다. 라이브 자격 증명(이 PC의 로컬 복사본)을 지우므로
-  // credential mutation이다 — 전환·로그인과 똑같이 계정 경계 뒤에서 한다.
-  // 진행 중이던 턴이 반쯤 지워진 자격 증명으로 이어지지 않게 막고,
+  // 이 PC에서 로그아웃한다(Claude·Codex의 공식 로그아웃 명령). 로그인이 바뀌므로 전환·로그인과 똑같이
+  // 계정 경계 뒤에서 한다. 진행 중이던 턴이 반쯤 지워진 로그인으로 이어지지 않게 막고,
   // 로그아웃이 끝나면 경계를 닫는다. 다른 기기의 로그인 세션은 건드리지 않는다.
+  // AGY는 Agora가 로그인을 건드리지 않으므로 로그아웃도 없다(사용자가 agy에서 직접 한다).
   async function logoutProvider(provider) {
+    if (provider === "agy") throw new Error(AGY_SELF_MANAGED_HINT);
     const switcher = provider === "codex"
       ? codexAccountSwitcher
-      : provider === "agy"
-        ? antigravityAccountSwitcher
-        : provider === "claude"
-          ? claudeAccountSwitcher
-          : null;
+      : provider === "claude"
+        ? claudeAccountSwitcher
+        : null;
     if (!switcher) throw new Error("지원하지 않는 계정 유형입니다.");
     const boundary = await installAccountBoundaryOrFail(provider);
     let result;
@@ -586,9 +572,9 @@ Write-Output "Stopped $($ids.Count) Codex Desktop process(es)."
     return result;
   }
 
-  // 반납용: 이 PC의 세 CLI 로그인과 저장 계정을 전부 지운다. provider마다 경계를
-  // 세우고(그 provider의 진행 중인 턴을 멈춘 뒤) 지운다. 한 provider가 실패해도
-  // 나머지는 계속 지우고, 실패는 모아서 알린다.
+  // 반납용: Claude·Codex는 공식 로그아웃과 예전 사본을, AGY는 예전 사본만 지운다(AGY 로그인은 agy에서 직접 끈다).
+  // 로그인을 바꾸는 공급자마다 경계를 세우고(그 공급자의 진행 중인 턴을 멈춘 뒤) 지운다.
+  // 한 공급자가 실패해도 나머지는 계속 지우고, 실패는 모아서 알린다.
   async function wipeAllAccounts() {
     const providers = ["claude", "codex", "agy"];
     const results = {};
@@ -605,13 +591,13 @@ Write-Output "Stopped $($ids.Count) Codex Desktop process(es)."
   }
 
   async function logoutProviderWipe(provider) {
+    // AGY는 로그인을 건드리지 않으므로 경계도 필요 없다. 예전 사본만 지운다.
+    if (provider === "agy") return antigravityAccountSwitcher.wipeAll();
     const switcher = provider === "codex"
       ? codexAccountSwitcher
-      : provider === "agy"
-        ? antigravityAccountSwitcher
-        : provider === "claude"
-          ? claudeAccountSwitcher
-          : null;
+      : provider === "claude"
+        ? claudeAccountSwitcher
+        : null;
     if (!switcher) throw new Error("지원하지 않는 계정 유형입니다.");
     const boundary = await installAccountBoundaryOrFail(provider);
     let result;
@@ -627,30 +613,9 @@ Write-Output "Stopped $($ids.Count) Codex Desktop process(es)."
   async function startProviderLogin(provider) {
     if (provider === "codex") return Boolean(await startCodexLogin());
 
-    if (provider === "agy") {
-      // 정책 스위치(agy-policy.js)가 켜져 있으면 로그인 정보를 건드리지 않는다. 꺼져 있으면(지금) 아래처럼 로그인을 바꾼다.
-      if (ui.agyAccessPaused) throw new Error("AGY는 Antigravity 약관 때문에 일시 중지돼 있어 로그인을 바꾸지 않습니다.");
-      // boundary 설치 + old inflight turn 실제 settle까지 대기 후에만
-      // prepareLogin(clear + restart = live credential mutation)으로 넘어간다.
-      // 실패하면 던져서 credential을 건드리지 않는다.
-      const boundary = await installAccountBoundaryOrFail("agy");
-      try {
-        await antigravityAccountSwitcher.prepareLogin();
-      } catch (error) {
-        if (!error?.restartFailedAfterChange) throw error;
-        // 로그인 정보는 이미 지워졌다. 목록을 새로 고치고, 무슨 일이 일어났는지 그대로 알린다.
-        clearUsageCache("agy");
-        refreshTrayMenu();
-        error.message = `AGY 로그인 정보는 지웠지만 AGY를 다시 실행하지 못했습니다. AGY를 직접 열어 로그인해 주세요.
-${error.message}`;
-        throw error;
-      } finally {
-        completeAccountBoundary(boundary, "agy");
-      }
-      clearUsageCache("agy");
-      refreshTrayMenu();
-      return true;
-    }
+    // AGY 로그인은 Agora가 건드리지 않는다. 예전에는 저장된 로그인을 지우고 AGY IDE를 다시 띄웠지만,
+    // 그것도 agy의 로그인 저장소를 직접 지우는 일이라 없앴다(2026-12-07).
+    if (provider === "agy") throw new Error(AGY_SELF_MANAGED_HINT);
 
     if (provider === "claude") {
       if (cliLogin.isRunning("claude")) throw new Error("이미 Claude 로그인이 진행 중입니다.");
@@ -678,6 +643,7 @@ ${error.message}`;
             // 브라우저에서 끝내지 않으면 러너의 시간 제한이 프로세스를 끊고 여기로 온다).
             completeAccountBoundary(boundary, "claude");
             clearUsageCache("claude");
+            await claudeAccountSwitcher.refresh();
             appendDebugLog(`claude login exit: ok=${result.ok} code=${result.code}`);
             if (result.ok) {
               showAccountNotice("Claude 로그인이 끝났습니다. 지금 계정이 새 계정으로 바뀌었습니다.");
@@ -712,7 +678,8 @@ ${error.message}`;
     }
     return buildAccountSubmenu({
       account: accounts[0] || null,
-      loginDisabledReason: provider === "agy" && ui.agyAccessPaused ? "일시 중지(약관)" : "",
+      // AGY는 로그인·로그아웃을 agy에서 직접 한다(메뉴 항목은 안내만).
+      loginDisabledReason: provider === "agy" ? "agy에서 직접" : "",
       onLogin: () => startProviderLogin(provider)
         .catch((error) => showProviderAccountError(providerLabel, error)),
     });
@@ -767,12 +734,31 @@ ${error.message}`;
 
   // macOS에서는 Claude Code live 자격 증명이 Keychain에 있으므로 플랫폼 저장소를 주입합니다.
   // 테스트가 OS와 무관하게 같은 동작을 검증하도록 live 저장소를 주입할 수 있다(운영은 플랫폼 기본값).
-  const claudeLiveStore = ui.claudeLiveStore || createClaudeLiveStore();
-  const claudeAccountSwitcher = new ClaudeAccountSwitcher({ liveStore: claudeLiveStore });
-  const antigravityAccountSwitcher = new AntigravityAccountSwitcher({
-    clear: async () => deleteCredential("gemini:antigravity"),
-    restart: restartAntigravityApp,
+  // 로그인 여부·계정·로그아웃은 공식 CLI 명령으로만 한다(로그인 파일·Keychain·자격 증명 저장소를 읽거나 지우지 않는다).
+  // 테스트는 가짜 명령(ui.officialAuth)을 주입해 실제 CLI를 띄우지 않는다.
+  // 안전장치: node --test 안에서는(NODE_TEST_CONTEXT) 주입하지 않은 실제 명령을 절대 부르지 않는다.
+  // 2026-12-07에 가짜를 주입하지 않은 테스트가 실제 `codex logout`을 불러 개발자 PC의 Codex 로그인을 지웠다
+  // (Codex CLI는 테스트가 바꿔 둔 HOME·USERPROFILE을 따르지 않고 실제 홈을 쓴다).
+  const realOnly = (name, run) => (...args) => {
+    if (process.env.NODE_TEST_CONTEXT) {
+      return Promise.reject(new Error(`테스트에서는 실제 ${name}을(를) 부르지 않습니다. ui.officialAuth로 가짜를 주입하세요.`));
+    }
+    return run(...args);
+  };
+  const officialAuth = {
+    claudeStatus: realOnly("claude auth status", () => getClaudeAuthStatus()),
+    claudeLogout: realOnly("claude auth logout", () => runClaudeLogout()),
+    codexAccount: realOnly("codex account/read", () => readCodexAccountOfficial()),
+    codexLogout: realOnly("codex logout", () => runCodexLogout()),
+    ...Object.fromEntries(Object.entries(ui.officialAuth || {}).filter(([, run]) => typeof run === "function")),
+  };
+  const claudeAccountSwitcher = new ClaudeAccountSwitcher({
+    readStatus: () => officialAuth.claudeStatus(),
+    runLogout: () => officialAuth.claudeLogout(),
   });
+  codexAccountSwitcher.readAccount = () => officialAuth.codexAccount();
+  codexAccountSwitcher.runLogout = () => officialAuth.codexLogout();
+  const antigravityAccountSwitcher = new AntigravityAccountSwitcher();
 
   return {
     // 계정 전환기/자격 증명 저장소 인스턴스. 설정 창과 채팅 사이드바의 계정·사용량 묶음
@@ -780,7 +766,7 @@ ${error.message}`;
     codexAccountSwitcher,
     claudeAccountSwitcher,
     antigravityAccountSwitcher,
-    claudeLiveStore,
+    refreshAccounts,
 
     prepareChatAgent,
     cleanupCodexProxyConfig,

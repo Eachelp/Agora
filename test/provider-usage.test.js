@@ -199,12 +199,11 @@ function snapshotDeps(overrides = {}) {
       },
     },
     claudeAccountSwitcher: {
-      listProfiles(hint) { calls.push(["claude.listProfiles", hint]); return [{ id: "claude-profile" }]; },
+      async refresh() { calls.push(["claude.refresh"]); return [{ id: "claude-profile" }]; },
     },
     antigravityAccountSwitcher: {
       listProfiles: () => [{ id: "agy-profile" }],
     },
-    getClaudeAuthStatus: async () => ({ email: "me@example.com", subscriptionType: "max" }),
     ...overrides,
   };
   return { deps, calls };
@@ -253,8 +252,13 @@ test("조회가 실패하면 공급자마다 화면에 보일 이유를 단다(�
       expected: { codex: "사용량을 읽지 못했습니다: 응답 시간 초과" },
     },
     {
+      name: "Claude 상태 조회가 막힘",
+      overrides: { claudeAccountSwitcher: { refresh: async () => [], statusError: new Error("시간 초과") } },
+      expected: { claude: "로그인 상태를 확인하지 못했습니다" },
+    },
+    {
       name: "Claude 로그인 정보가 없음",
-      overrides: { claudeAccountSwitcher: { listProfiles: () => [] } },
+      overrides: { claudeAccountSwitcher: { refresh: async () => [] } },
       expected: { claude: "로그인 필요" },
       // 로그인이 없으면 계정도 없다(저장해 둔 계정 목록은 없앴다).
       check: async (snapshots) => assert.deepEqual((await snapshots.loadProviderSnapshots(false)).claude.accounts, []),
@@ -327,11 +331,10 @@ test("Gemini API 모드가 켜져 있으면 AGY 사용량 조회(agy 실행)를 
   assert.equal(calls.filter(([name]) => name === "agy.usage").length, 1, "API 모드를 끄면 다시 agy로 읽는다");
 });
 
-test("계정 표시는 상태 조회의 이메일·플랜을 넘겨 만들고, 로그인 정보는 저장하지 않는다", async (t) => {
+test("Claude 계정 표시는 공식 상태 조회(refresh)로 새로 읽고, 로그인 정보는 저장하지 않는다", async (t) => {
   blockNetwork(t);
   const { deps, calls } = snapshotDeps();
   await createProviderSnapshots(deps).loadProviderSnapshots(false);
-  const hints = (name) => calls.filter(([entry]) => entry === name).map(([, hint]) => hint);
-  assert.deepEqual(hints("claude.listProfiles"), [{ email: "me@example.com", plan: "max" }]);
+  assert.equal(calls.filter(([name]) => name === "claude.refresh").length, 1);
   assert.equal(calls.some(([name]) => /snapshot|save/i.test(name)), false);
 });

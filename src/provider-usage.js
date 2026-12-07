@@ -173,7 +173,6 @@ function normalizeAgyQuota(data) {
 function createProviderSnapshots({
   claudeAccountSwitcher,
   antigravityAccountSwitcher,
-  getClaudeAuthStatus,
   // 공식 CLI로 읽는 사용량(official-usage.js의 createOfficialUsage). main.js가 넘긴다.
   officialUsage,
   // 이용 정책 때문에 AGY를 부르지 않는가(agy-policy.js). main.js가 넘긴다.
@@ -224,17 +223,14 @@ function createProviderSnapshots({
   }
 
   async function loadClaudeProvider(forceUsage) {
-    let status = {};
-    try {
-      status = await getClaudeAuthStatus();
-    } catch {
-      // 상태 조회가 막혀도 계정 표시는 로그인 정보로 따로 확인합니다.
-    }
-    const accounts = claudeAccountSwitcher.listProfiles({ email: status.email, plan: status.subscriptionType });
+    // 로그인 여부·계정은 공식 `claude auth status --json`으로 읽는다(로그인 파일은 읽지 않는다).
+    const accounts = await claudeAccountSwitcher.refresh();
     if (accounts.length === 0) {
+      // 상태 조회 자체가 막혔으면 "로그인 필요"라고 단정하지 않는다.
+      const error = claudeAccountSwitcher.statusError ? "로그인 상태를 확인하지 못했습니다" : "로그인 필요";
       return {
         accounts,
-        usage: { id: "claude", label: "Claude", error: "로그인 필요", gauges: [] },
+        usage: { id: "claude", label: "Claude", error, gauges: [] },
       };
     }
 

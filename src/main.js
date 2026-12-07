@@ -4,6 +4,7 @@ const path = require("node:path");
 const { createProviderSnapshots } = require("./provider-usage");
 const { createOfficialUsage } = require("./official-usage");
 const { agyAccessPaused } = require("./providers/agy-policy");
+const { AGY_SELF_MANAGED_HINT } = require("./antigravity-account-switcher");
 const { createGeminiApiProvider } = require("./providers/gemini-api");
 const { readCredential, writeCredential, deleteCredential } = require("./credential-store");
 const { createAccountSwitching } = require("./agora/account-switching");
@@ -153,7 +154,6 @@ accountSwitching = createAccountSwitching({
   readSettings,
   writeSettings,
   getChatFeature: () => chatFeature,
-  agyAccessPaused: agyAccessPaused(),
   // 앱 안 CLI 로그인의 진행 상황을 설정 창에 흘려보낸다. 끝나면 갱신된 계정
   // 목록을 함께 실어 화면이 다시 조회하지 않아도 되게 한다.
   notifyAccountLogin: async (event) => {
@@ -187,14 +187,22 @@ const {
   getProviderLoginSnapshots,
   buildProviderAccountSubmenu,
   startProviderLogin,
-  getClaudeAuthStatus,
+  refreshAccounts,
 } = accountSwitching;
 
 // 설정 창과 채팅 사이드바의 계정·사용량 묶음은 provider-usage.js가 만듭니다.
-const { loadProviderSnapshots, getUsageData } = createProviderSnapshots({
+// 계정·사용량을 읽는 공식 CLI 실행(상태 조회·/usage·app-server)은 한 번에 하나씩 돈다.
+// Windows 일부 환경에서 .cmd를 동시에 띄우면 EPERM이 난다(provider-capabilities.js의 순차 탐지와 같은 까닭).
+let cliQueue = Promise.resolve();
+function runCliSerially(job) {
+  const next = cliQueue.then(job, job);
+  cliQueue = next.catch(() => {});
+  return next;
+}
+
+const providerSnapshots = createProviderSnapshots({
   claudeAccountSwitcher,
   antigravityAccountSwitcher,
-  getClaudeAuthStatus,
   // 사용량은 공식 CLI가 자기 로그인으로 읽는다(claude -p /usage, codex app-server account/rateLimits/read, agy -p /usage).
   // /usage를 모르는 Claude·agy 버전은 settings.json에 기억해 같은 버전에서는 다시 부르지 않는다(모델로 가 한도를 쓰지 않게).
   officialUsage: createOfficialUsage({
@@ -208,6 +216,8 @@ const { loadProviderSnapshots, getUsageData } = createProviderSnapshots({
   // API 모드 동안은 사용량 조회도 agy를 띄우지 않는다.
   geminiApiMode: () => geminiApi.modeEnabled(),
 });
+const loadProviderSnapshots = (forceUsage) => runCliSerially(() => providerSnapshots.loadProviderSnapshots(forceUsage));
+const getUsageData = (options) => runCliSerially(() => providerSnapshots.getUsageData(options));
 
 // 윈도우 로그인 시 자동 실행 설정입니다.
 // - portable exe: 임시 폴더의 execPath가 아니라 원래 exe 경로를 등록해야 합니다.
@@ -523,6 +533,12 @@ app.whenReady().then(() => {
   cleanupCodexProxyConfig();
   // 예전 계정 전환이 남긴 로그인 사본(~/.agora/*-switch)을 지운다. 없으면 아무 일도 하지 않고, 실패해도 시작을 막지 않는다.
   removeLegacyAccountCopies();
+  // 트레이의 계정 표시를 공식 CLI 명령(claude auth status, codex app-server account/read)으로 채운다.
+  // CLI 탐지가 끝난 뒤(providerCommand가 기다린다) 다른 CLI 조회와 겹치지 않게 대기열로 돈다. 실패해도 시작을 막지 않는다.
+  void runCliSerially(async () => {
+    await chatFeature.providerCommand("codex");
+    await refreshAccounts();
+  }).catch(() => {});
 
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) {
@@ -578,9 +594,13 @@ function sendAnchorMindStatus(status) {
   chatFeature.getWindow()?.webContents.send("chat:anchormind-status", status);
 }
 
-// 지금 로그인된 Codex 계정(있으면 하나).
-function codexAccountRows() {
-  return codexAccountSwitcher.listProfiles().map((profile) => ({
+function accountsNote(error) {
+  return error ? "로그인 상태를 확인하지 못했습니다." : "";
+}
+
+// 지금 로그인된 Codex 계정(있으면 하나). Codex CLI(app-server account/read)에 다시 묻는다.
+async function codexAccountRows() {
+  return (await runCliSerially(() => codexAccountSwitcher.refresh())).map((profile) => ({
     key: profile.key,
     label: profile.label,
     active: profile.active,
@@ -594,7 +614,7 @@ async function getSettingsData({ forceUsage = false, refreshGeminiKey = false } 
   const settings = readSettings();
   const { enabled, folder, startCommand, stopCommand } = settings.anchorMind || {};
   const { codexUsage, agy, claude } = await loadProviderSnapshots(forceUsage);
-  const codexAccounts = codexAccountRows();
+  const codexAccounts = await codexAccountRows();
 
   return {
     appearance: {
@@ -608,9 +628,11 @@ async function getSettingsData({ forceUsage = false, refreshGeminiKey = false } 
     logins: getProviderLoginSnapshots(),
     // 순서는 provider-capabilities/레일과 같은 Claude → Codex → AGY로 고정합니다.
     providers: [
-      { id: "claude", label: "Claude", accounts: claude.accounts },
-      { id: "codex", label: "Codex", accounts: codexAccounts },
-      { id: "agy", label: "AGY", accounts: agy.accounts, loginDisabledReason: agyAccessPaused() ? "일시 중지(Antigravity 약관)" : "" },
+      // 공식 상태 조회가 막혀 계정을 모르면 "로그인되어 있지 않음"으로 단정하지 않는다(accountsNote).
+      { id: "claude", label: "Claude", accounts: claude.accounts, accountsNote: accountsNote(claudeAccountSwitcher.statusError) },
+      { id: "codex", label: "Codex", accounts: codexAccounts, accountsNote: accountsNote(codexAccountSwitcher.accountError) },
+      // AGY 로그인·로그아웃은 Agora가 하지 않는다(agy에서 직접). 화면은 버튼 대신 이 안내를 보인다.
+      { id: "agy", label: "AGY", accounts: agy.accounts, selfManagedHint: AGY_SELF_MANAGED_HINT, accountsNote: "표시할 계정 정보가 없습니다. 로그인 여부는 agy에서 확인하세요." },
     ],
     usage: [claude.usage, codexUsage, agy.usage],
     // 키 값이 아니라 출처만("agora" | "atelier" | "none").

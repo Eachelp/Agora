@@ -563,7 +563,9 @@ test("사용량은 채팅 사이드바에서 바로 보이고 설정은 사용�
   const providerUsage = read("src/provider-usage.js");
   assert.match(providerUsage, /async function loadProviderSnapshots\(forceUsage\)/);
   assert.match(providerUsage, /async function getUsageData\(\{ forceUsage = false \} = \{\}\)/);
-  assert.match(main, /const \{ loadProviderSnapshots, getUsageData \} = createProviderSnapshots\(\{/);
+  assert.match(main, /const providerSnapshots = createProviderSnapshots\(\{/);
+  // 계정·사용량 CLI 조회는 한 줄로 돈다(Windows .cmd 동시 실행 EPERM).
+  assert.match(main, /const getUsageData = \(options\) => runCliSerially\(\(\) => providerSnapshots\.getUsageData\(options\)\);/);
   assert.match(main, /ipcMain\.on\("chat:open-settings", \(_event, section\) => \{\s*\n\s*openSettingsWindow\(section\);/);
 
   assert.match(renderer, /function renderUsageStrip\(\)/);

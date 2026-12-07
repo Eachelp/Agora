@@ -1,6 +1,6 @@
 "use strict";
 // 앱을 켤 때 예전 계정 전환이 남긴 로그인 사본을 지운다(사용자 결정, 2026-12-01). 지금 쓰는 로그인 파일은 그대로다.
-// 실제 홈·자격 증명 저장소에는 닿지 않는다(임시 홈과 AGORA_HOME, 가짜 Claude·AGY 라이브 저장소).
+// 실제 홈·자격 증명 저장소에는 닿지 않는다(임시 홈과 AGORA_HOME). 계정 모듈에는 로그인을 지우는 길이 없다.
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -11,7 +11,6 @@ const { removeLegacyAccountCopies } = require("../src/agora/legacy-copies");
 const { CodexAccountSwitcher } = require("../src/codex-account-switcher");
 const { ClaudeAccountSwitcher } = require("../src/claude-account-switcher");
 const { AntigravityAccountSwitcher } = require("../src/antigravity-account-switcher");
-const { createClaudeFileStore } = require("../src/claude-live-credentials");
 const { readSource } = require("./source-helpers.cjs");
 
 function plant(file, text = "{\"fake\":true}") {
@@ -26,17 +25,17 @@ function setup(t) {
   const prev = process.env.AGORA_HOME;
   process.env.AGORA_HOME = agoraHome;
   t.after(() => { if (prev === undefined) delete process.env.AGORA_HOME; else process.env.AGORA_HOME = prev; });
-  const agyLive = { clears: 0 };
+  const logouts = [];
   const switchers = {
-    claude: new ClaudeAccountSwitcher({ home, liveStore: createClaudeFileStore(home) }),
-    codex: new CodexAccountSwitcher({ homeDir: home }),
-    antigravity: new AntigravityAccountSwitcher({ home, clear: async () => { agyLive.clears += 1; }, restart: async () => {} }),
+    claude: new ClaudeAccountSwitcher({ home, runLogout: async () => { logouts.push("claude"); } }),
+    codex: new CodexAccountSwitcher({ homeDir: home, runLogout: async () => { logouts.push("codex"); } }),
+    antigravity: new AntigravityAccountSwitcher({ home }),
   };
-  return { home, agoraHome, switchers, agyLive };
+  return { home, agoraHome, switchers, logouts };
 }
 
 test("앱을 켤 때 세 공급자의 예전 사본 폴더를 지우고, 지금 쓰는 로그인 파일은 그대로 둔다", (t) => {
-  const { home, agoraHome, switchers, agyLive } = setup(t);
+  const { home, agoraHome, switchers, logouts } = setup(t);
   plant(path.join(agoraHome, "claude-switch", "profiles", "x.json"));
   plant(path.join(agoraHome, "claude-switch", "active"), "x");
   plant(path.join(agoraHome, "codex-switch", "profiles", "old", "auth.json"));
@@ -55,7 +54,7 @@ test("앱을 켤 때 세 공급자의 예전 사본 폴더를 지우고, 지금 
   }
   assert.equal(fs.readFileSync(claudeLive, "utf8"), "{\"claudeAiOauth\":{\"accessToken\":\"fake\"}}");
   assert.equal(fs.readFileSync(codexLive, "utf8"), "{\"tokens\":{\"access_token\":\"fake\"}}");
-  assert.equal(agyLive.clears, 0, "AGY 라이브 자격 증명(gemini:antigravity)을 지우지 않는다");
+  assert.deepEqual(logouts, [], "사본 정리는 로그아웃하지 않는다");
   assert.ok(fs.existsSync(path.join(agoraHome, "sessions", "keep.txt")), "대화 기록은 그대로");
 });
 

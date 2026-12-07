@@ -1,6 +1,6 @@
 "use strict";
 
-// F128 AGY 로그인이 자격 증명을 지운 뒤 IDE 재시작에 실패해도 부분 성공을 숨기지 않고 목록을 갱신한다.
+// F128(AGY 로그인이 자격 증명을 지운 뒤 IDE 재시작에 실패하던 경로)은 AGY 로그인을 Agora가 건드리지 않게 되며 사라졌다(2026-12-07).
 // F129 Codex 로그인으로 auth.json이 바뀌면 Codex Desktop을 다시 띄우고, 실패하면 직접 열라고 알린다.
 // (계정 전환은 없앴다. 다른 계정은 공식 로그인으로 지금 계정 자리를 바꾼다.)
 
@@ -70,6 +70,12 @@ function makeSwitching(t) {
       },
     },
     cliLogin,
+    officialAuth: {
+      claudeStatus: async () => ({ loggedIn: false }),
+      claudeLogout: async () => {},
+      codexAccount: async () => ({ ok: true, result: { account: null } }),
+      codexLogout: async () => {},
+    },
     electron: { app: { getPath: () => userData }, shell: { openPath: async () => "" } },
     openChatWindow: () => {},
     refreshTrayMenu: () => { state.trayRefreshes += 1; },
@@ -83,18 +89,10 @@ function makeSwitching(t) {
   return { switching, state, cliLogin, home };
 }
 
-test("F128: AGY 계정 추가가 로그인을 지운 뒤 재시작에 실패하면 지웠다는 사실을 알리고 목록을 갱신한다", async (t) => {
+test("AGY 계정 추가는 agy 로그인을 건드리지 않고 agy에서 직접 하라고 안내한다(예전 F128 경로는 없다)", async (t) => {
   const { switching, state } = makeSwitching(t);
-  const agy = switching.antigravityAccountSwitcher;
-  agy.read = async () => { throw new Error("live 없음"); };
-  agy.clear = async () => {};
-  agy.restart = async () => { throw new Error("AGY 실행 파일을 찾지 못했습니다."); };
-
-  await assert.rejects(
-    () => switching.startProviderLogin("agy"),
-    /로그인 정보는 지웠지만[\s\S]*직접 열어[\s\S]*실행 파일을 찾지 못했습니다/
-  );
-  assert.equal(state.trayRefreshes, 1);
+  await assert.rejects(() => switching.startProviderLogin("agy"), /agy를 실행해 직접/);
+  assert.equal(state.trayRefreshes, 0);
 });
 
 test("F129: Codex 로그인이 성공하면 옛 계정을 들고 있는 Codex Desktop을 다시 띄우고 안내한다", async (t) => {
@@ -131,14 +129,8 @@ test("F129: Codex 로그인이 실패하거나 취소되면 앱을 건드리지 
   assert.equal(state.notices.filter((text) => /끝나지 않았습니다/.test(text)).length, 1, "취소는 실패 안내를 내지 않는다");
 });
 
-test("Claude live 저장소를 주입하면 Keychain 같은 비파일 저장소도 같은 경로로 로그아웃된다(macOS 시뮬레이션)", async (t) => {
+test("Claude 로그아웃은 공식 명령으로만 한다: 로그인 파일·Keychain을 직접 지우는 길이 없다(macOS도 같다)", async (t) => {
   const calls = [];
-  const fakeKeychain = {
-    kind: "keychain",
-    read: () => ({ claudeAiOauth: { refreshToken: "r", accessToken: "a" } }),
-    write: () => calls.push("write"),
-    clear: () => { calls.push("clear"); return true; },
-  };
   const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "agora-kc-")));
   const prev = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
   process.env.HOME = home;
@@ -149,7 +141,7 @@ test("Claude live 저장소를 주입하면 Keychain 같은 비파일 저장소�
     fs.rmSync(home, { recursive: true, force: true });
   });
   const switching = createAccountSwitching({
-    claudeLiveStore: fakeKeychain,
+    officialAuth: { claudeLogout: async () => { calls.push("claude auth logout"); } },
     electron: { app: { getPath: () => home }, shell: { openPath: async () => "" } },
     openChatWindow: () => {},
     refreshTrayMenu: () => {},
@@ -160,8 +152,8 @@ test("Claude live 저장소를 주입하면 Keychain 같은 비파일 저장소�
       showSystemNotice: () => {},
     }),
   });
-  assert.equal(switching.claudeLiveStore, fakeKeychain);
+  assert.equal(switching.claudeLiveStore, undefined, "로그인 저장소를 다루는 객체를 내보내지 않는다");
   const result = await switching.logoutProvider("claude");
   assert.equal(result.live, true);
-  assert.deepEqual(calls, ["clear"]);
+  assert.deepEqual(calls, ["claude auth logout"]);
 });

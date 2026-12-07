@@ -144,6 +144,12 @@ function readCodexRateLimits(commandPath, needsShell, timeoutMs = 12000, deps = 
   return codexAppServerRequest(commandPath, needsShell, { method: "account/rateLimits/read", params: {}, timeoutMs }, deps);
 }
 
+// 지금 계정(account/read). 이메일·요금제만 돌아오고 토큰은 오가지 않는다(refreshToken: false).
+// 결과: { ok: true, result: { account: { type, email, planType } | null } } | { ok: false, reason }.
+function readCodexAccount(commandPath, needsShell, timeoutMs = 12000, deps = {}) {
+  return codexAppServerRequest(commandPath, needsShell, { method: "account/read", params: { refreshToken: false }, timeoutMs }, deps);
+}
+
 // --- 명령 인자 ---
 
 function codexArgv({ permissionMode, workspace, model, effort, outputFile, imagePaths, autoApprove, extraDirs = [] }) {
@@ -276,6 +282,7 @@ module.exports = {
   cliCandidates,
   probeCodexModelCatalog,
   readCodexRateLimits,
+  readCodexAccount,
   codexArgv,
   invocation,
   parseCodexLine,

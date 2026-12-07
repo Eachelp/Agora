@@ -443,7 +443,9 @@ function createProviderGroup(provider) {
 
   // 공급자마다 이 PC에 로그인된 계정 하나만 다룬다. 다른 계정은 공식 로그인을 다시 해서 바꾸고,
   // 그러면 지금 로그인이 그 자리에서 바뀐다(계정 전환·저장 계정은 없앴다).
+  // AGY처럼 Agora가 로그인을 건드리지 않는 공급자(selfManagedHint)는 버튼 없이 안내만 보이고 계정은 읽기 전용이다.
   const signedIn = Boolean(provider.accounts?.length);
+  const selfManaged = Boolean(provider.selfManagedHint);
   const addButton = createElement("button", "button", signedIn ? "계정 변경" : "로그인");
   addButton.type = "button";
   addButton.title = provider.loginDisabledReason
@@ -451,15 +453,16 @@ function createProviderGroup(provider) {
   addButton.addEventListener("click", () =>
     runAccountAction({ provider: provider.id, action: "login" }, addButton)
   );
-  heading.append(title, addButton);
+  heading.append(...(selfManaged ? [title] : [title, addButton]));
   group.appendChild(heading);
+  if (selfManaged) group.appendChild(createElement("p", "login-hint", provider.selfManagedHint));
   const login = loginStates.get(provider.id);
-  if (login) group.appendChild(createLoginPanel(provider, login));
+  if (login && !selfManaged) group.appendChild(createLoginPanel(provider, login));
   addButton.disabled = Boolean(login?.running) || Boolean(provider.loginDisabledReason);
 
   const list = createElement("div", "stack-list");
   if (!signedIn) {
-    list.appendChild(createEmptyState(provider.loginDisabledReason || "로그인되어 있지 않음"));
+    list.appendChild(createEmptyState(provider.loginDisabledReason || provider.accountsNote || "로그인되어 있지 않음"));
     group.appendChild(list);
     return group;
   }
@@ -478,16 +481,21 @@ function createProviderGroup(provider) {
     copy.appendChild(titleRow);
     if (account.plan) copy.appendChild(createElement("small", "", account.plan));
     identity.appendChild(copy);
+    if (selfManaged) {
+      row.append(identity);
+      list.appendChild(row);
+      continue;
+    }
 
     const actions = createElement("div", "list-actions");
     const accountLabel = account.email || account.label || provider.label;
     const logoutButton = createElement("button", "button danger-button", "로그아웃");
     logoutButton.type = "button";
-    logoutButton.title = "이 PC에서 로그아웃합니다. 다른 기기의 로그인은 그대로 남습니다";
+    logoutButton.title = "이 PC에서 공식 로그아웃 명령을 실행합니다";
     logoutButton.addEventListener("click", () => {
       if (!window.confirm(
         `이 PC에서 "${accountLabel}" 계정을 로그아웃할까요?\n` +
-        "이 PC의 로그인 정보가 지워집니다. 다른 기기의 로그인은 그대로 남습니다."
+        `${provider.label} CLI의 공식 로그아웃 명령을 실행합니다.`
       )) return;
       runAccountAction({ provider: provider.id, action: "logout" }, logoutButton);
     });
@@ -642,9 +650,10 @@ function registerNavigation() {
     wipeButton.addEventListener("click", async () => {
       if (!window.confirm(
         "이 PC에 저장된 모든 로그인과 계정 정보를 지웁니다.\n" +
-        "Claude·Codex·Gemini(AGY) 세 CLI의 이 PC 로그인과 Agora에 저장한 Gemini API 키가 지워집니다.\n" +
+        "Claude·Codex는 공식 로그아웃을 하고, Agora에 저장한 Gemini API 키를 지웁니다.\n" +
+        "AGY(agy) 로그인은 Agora가 건드리지 않습니다. 터미널에서 agy를 실행해 /logout으로 직접 로그아웃하세요.\n" +
         "아틀리에가 저장한 Gemini 키는 그대로 남고, Gemini의 API 모드는 그 키를 계속 씁니다.\n" +
-        "다른 기기의 로그인은 그대로 남습니다. 되돌릴 수 없습니다.\n\n계속할까요?"
+        "되돌릴 수 없습니다.\n\n계속할까요?"
       )) return;
       setButtonBusy(wipeButton, true, "지우는 중…");
       try {
@@ -656,7 +665,7 @@ function registerNavigation() {
           renderUsage();
         }
         if (!response?.ok) throw new Error(responseError(response, "일부 계정을 지우지 못했습니다."));
-        showError("이 PC의 모든 로그인을 지웠습니다.");
+        showError("Claude·Codex 로그아웃과 정리를 마쳤습니다. AGY는 agy 안에서 /logout으로 로그아웃하세요.");
       } catch (error) {
         showError(error.message || String(error));
       } finally {

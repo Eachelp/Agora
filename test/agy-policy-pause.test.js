@@ -5,7 +5,7 @@
 // 스위치는 약관이 다시 바뀔 때를 위한 비상 정지로 남는다. 켜면(시험에서는 주입) 예전처럼:
 // - AGY를 채팅·지휘·토론에서 부를 수 없고, `agy models`도 돌리지 않는다. `--version`만 확인한다.
 // - 사용량 조회도 agy를 띄우지 않고, 로그인 정보를 읽거나 서버에 접속하지 않는다.
-// - AGY 로그인(계정 변경)은 로그인 정보를 건드리지 않고 거절한다.
+// AGY 로그인·로그아웃은 스위치와 상관없이 Agora가 하지 않는다(2026-12-07, agy에서 직접).
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -22,9 +22,10 @@ const read = (file) => fs.readFileSync(path.join(__dirname, "..", file), "utf8")
 
 test("정책 스위치는 지금 꺼져 있고(약관 변경, 2026-12-02 확인), 실제 앱의 조립 지점은 여전히 그 값을 넘긴다", () => {
   assert.equal(agyAccessPaused(), false);
-  // 탐지 서비스(chat-ipc), 사용량 묶음과 계정 전환(main.js)이 모두 정책을 받는다. 다시 켜면 세 곳이 함께 멈춘다.
+  // 탐지 서비스(chat-ipc)와 사용량 묶음(main.js)이 정책을 받는다. 다시 켜면 두 곳이 함께 멈춘다.
+  // 계정 모듈은 받지 않는다: AGY 로그인은 스위치와 상관없이 Agora가 건드리지 않는다(2026-12-07).
   assert.match(read("src/chat/chat-ipc.js"), /createCapabilityService\(\{\s*agyAccessPaused: agyAccessPaused\(\),/);
-  assert.equal((read("src/main.js").match(/agyAccessPaused: agyAccessPaused\(\),/g) || []).length, 2);
+  assert.equal((read("src/main.js").match(/agyAccessPaused: agyAccessPaused\(\),/g) || []).length, 1);
   // 다시 켰을 때 보일 까닭이다. 약관 때문이라는 것과 빠져나갈 길(API 모드)을 함께 적는다.
   assert.match(AGY_PAUSED_REASON, /약관/);
   assert.match(AGY_PAUSED_REASON, /API 모드/);
@@ -90,9 +91,8 @@ test("스위치를 켜면 사용량 묶음은 agy를 띄우지 않고 로그인 
   let agyUsageCalls = 0;
   const snapshots = createProviderSnapshots({
     officialUsage: { claude: async () => [], codex: async () => [], agy: async () => { agyUsageCalls += 1; return []; } },
-    claudeAccountSwitcher: { listProfiles: () => [] },
+    claudeAccountSwitcher: { refresh: async () => [] },
     antigravityAccountSwitcher: { listProfiles: () => [{ id: "agy-profile" }] },
-    getClaudeAuthStatus: async () => ({}),
     agyAccessPaused: true,
   });
   const usage = await snapshots.getUsageData();
@@ -105,9 +105,9 @@ test("스위치를 켜면 사용량 묶음은 agy를 띄우지 않고 로그인 
   assert.deepEqual(agySnapshot.accounts, [{ id: "agy-profile" }]);
 });
 
-test("스위치를 켜면 AGY 로그인은 로그인 정보를 건드리지 않고 거절한다. 계정 모듈에는 AGY 로그인 정보를 읽는 길이 없다", () => {
+test("AGY 로그인은 스위치와 상관없이 거절하고, 계정 모듈에는 AGY 로그인 정보를 읽거나 지우는 길이 없다", () => {
   const source = read("src/agora/account-switching.js");
-  assert.match(source, /if \(ui\.agyAccessPaused\) throw new Error\("AGY는 Antigravity 약관 때문에 일시 중지돼 있어/);
-  assert.doesNotMatch(source, /antigravityAccountSwitcher\.read\(\)/, "계정 모듈은 AGY 토큰을 읽지 않는다");
-  assert.doesNotMatch(source, /readCredential/, "계정 모듈은 자격 증명을 읽지 않는다(지우기만 한다)");
+  assert.match(source, /if \(provider === "agy"\) throw new Error\(AGY_SELF_MANAGED_HINT\);/);
+  assert.doesNotMatch(source, /antigravityAccountSwitcher\.(read|clear|prepareLogin|logout)\b/, "AGY 로그인을 읽거나 지우지 않는다");
+  assert.doesNotMatch(source, /readCredential|deleteCredential|writeCredential/, "계정 모듈은 자격 증명 저장소를 다루지 않는다");
 });

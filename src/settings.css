@@ -865,6 +865,12 @@ input[type="search"]::placeholder {
   border-top: 1px solid var(--line);
 }
 
+/* Agora가 로그인을 건드리지 않는 공급자(AGY)의 안내 줄. 제목 줄과 같은 안쪽 여백을 쓴다. */
+.provider-group > .login-hint {
+  padding: 0 13px 10px;
+  background: var(--surface-muted);
+}
+
 .provider-group .list-row {
   padding: 11px 13px;
 }

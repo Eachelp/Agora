@@ -193,9 +193,8 @@ test("60초 안에는 다시 띄우지 않고, 새로 고침·계정 변경(clea
   let clock = 1000;
   const { usage, spawn } = agyService(t, { clock: () => clock });
   createProviderSnapshots({
-    claudeAccountSwitcher: { listProfiles: () => [] },
+    claudeAccountSwitcher: { refresh: async () => [] },
     antigravityAccountSwitcher: { listProfiles: () => [] },
-    getClaudeAuthStatus: async () => ({}),
     officialUsage: usage,
   });
   t.after(() => clearUsageCache());
@@ -268,9 +267,8 @@ test("실패하면 '사용량을 읽지 못했습니다: <까닭>'으로 보이�
   global.fetch = async (url) => { requests.push(String(url)); throw new Error("막힘"); };
   const { usage } = agyService(t, { reply: agyReply({ command: { name: "status" } }) });
   const snapshots = createProviderSnapshots({
-    claudeAccountSwitcher: { listProfiles: () => [] },
+    claudeAccountSwitcher: { refresh: async () => [] },
     antigravityAccountSwitcher: { listProfiles: () => [{ id: "agy-profile" }] },
-    getClaudeAuthStatus: async () => ({}),
     officialUsage: { ...usage, codex: async () => [] },
   });
   const agy = (await snapshots.getUsageData()).find((entry) => entry.id === "agy");
@@ -281,9 +279,8 @@ test("실패하면 '사용량을 읽지 못했습니다: <까닭>'으로 보이�
 test("Gemini API 모드가 켜져 있으면 사용량 조회도 agy를 찾거나 띄우지 않는다", async (t) => {
   const { usage, spawn, commands } = agyService(t);
   const snapshots = createProviderSnapshots({
-    claudeAccountSwitcher: { listProfiles: () => [] },
+    claudeAccountSwitcher: { refresh: async () => [] },
     antigravityAccountSwitcher: { listProfiles: () => [] },
-    getClaudeAuthStatus: async () => ({}),
     officialUsage: { ...usage, codex: async () => [] },
     geminiApiMode: () => true,
   });
@@ -298,9 +295,8 @@ test("정책 스위치가 켜져 있으면(주입) API 모드와 상관없이 ag
   for (const apiMode of [false, true]) {
     const { usage, spawn, commands } = agyService(t);
     const snapshots = createProviderSnapshots({
-      claudeAccountSwitcher: { listProfiles: () => [] },
+      claudeAccountSwitcher: { refresh: async () => [] },
       antigravityAccountSwitcher: { listProfiles: () => [] },
-      getClaudeAuthStatus: async () => ({}),
       officialUsage: { ...usage, codex: async () => [] },
       agyAccessPaused: true,
       geminiApiMode: () => apiMode,
@@ -340,9 +336,8 @@ test("실제 조회기로 묶어도 Claude·AGY CLI가 동시에 뜨지 않는�
     },
   });
   const snapshots = createProviderSnapshots({
-    claudeAccountSwitcher: { listProfiles: () => [{ id: "c" }] },
+    claudeAccountSwitcher: { refresh: async () => [{ id: "c" }] },
     antigravityAccountSwitcher: { listProfiles: () => [] },
-    getClaudeAuthStatus: async () => ({}),
     officialUsage: usage,
   });
   const result = await snapshots.getUsageData({ forceUsage: true });

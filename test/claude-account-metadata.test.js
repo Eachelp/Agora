@@ -17,15 +17,6 @@ function tempHome(t) {
   return home;
 }
 
-function claudeSecret(refreshToken) {
-  return {
-    claudeAiOauth: {
-      accessToken: `access-${refreshToken}`,
-      refreshToken,
-      subscriptionType: "pro",
-    },
-  };
-}
 
 test("Claude 계정 메타데이터는 CLI 버전별 이메일 필드 위치를 정규화한다", () => {
   assert.deepEqual(
@@ -38,9 +29,8 @@ test("Claude 계정 메타데이터는 CLI 버전별 이메일 필드 위치를 
   );
 });
 
-test("Claude CLI 조회가 없어도 로컬 oauthAccount 이메일로 현재 프로필을 표시한다", (t) => {
+test("로컬 계정 파일(.claude.json)의 이메일은 읽을 수 있지만, 계정 표시는 공식 상태 조회만 쓴다", async (t) => {
   const home = tempHome(t);
-  atomicWrite(path.join(home, ".claude", ".credentials.json"), claudeSecret("alpha"));
   atomicWrite(path.join(home, ".claude.json"), {
     oauthAccount: {
       emailAddress: "Claude.User@Example.com",
@@ -49,10 +39,8 @@ test("Claude CLI 조회가 없어도 로컬 oauthAccount 이메일로 현재 프
   });
 
   const local = readClaudeAccountMetadata(home);
-  const [profile] = new ClaudeAccountSwitcher({ home }).listProfiles();
-
   assert.equal(local.email, "Claude.User@Example.com");
-  assert.equal(profile.email, "claude.user@example.com");
-  assert.equal(profile.label, "claude.user@example.com");
-  assert.equal(profile.plan, "pro");
+
+  const switcher = new ClaudeAccountSwitcher({ home, readStatus: async () => ({ loggedIn: false }) });
+  assert.deepEqual(await switcher.refresh(), [], "로그아웃 상태면 로컬 파일에 이메일이 있어도 목록은 빈다");
 });

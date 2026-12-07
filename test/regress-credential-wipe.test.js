@@ -11,12 +11,7 @@ const path = require("node:path");
 
 const { createAccountSwitching } = require("../src/agora/account-switching");
 
-// macOS는 Claude 라이브 자격을 파일이 아니라 키체인에 두므로, 폴더로 파일을 막아 삭제 실패를 흉내 낼 수 없다.
-const SKIP_MAC_KEYCHAIN = process.platform === "darwin"
-  ? "macOS는 Claude 라이브 자격을 키체인에 저장해 파일 막기로 삭제 실패를 흉내 낼 수 없다"
-  : false;
-
-function makeSwitching(t) {
+function makeSwitching(t, officialAuth = {}) {
   const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "agora-wipe-")));
   const userData = path.join(home, "userData");
   fs.mkdirSync(userData, { recursive: true });
@@ -28,6 +23,7 @@ function makeSwitching(t) {
     process.env.USERPROFILE = prev.USERPROFILE;
     fs.rmSync(home, { recursive: true, force: true });
   });
+  const calls = [];
   const switching = createAccountSwitching({
     codexDesktop: { stop: async () => {}, launch: async () => ({ skipped: true }) },
     electron: {
@@ -40,22 +36,20 @@ function makeSwitching(t) {
     writeSettings: () => {},
     cliLogin: {},
     notifyAccountLogin: () => {},
+    // 실제 CLI 대신 가짜 공식 명령. 실제 로그아웃은 테스트에서 절대 부르지 않는다.
+    officialAuth: {
+      claudeStatus: async () => ({ loggedIn: true, email: "a@example.com" }),
+      claudeLogout: async () => { calls.push("claude logout"); },
+      codexAccount: async () => ({ ok: true, result: { account: null } }),
+      codexLogout: async () => { calls.push("codex logout"); },
+      ...officialAuth,
+    },
     getChatFeature: () => ({
       notifyProviderAccountChanged: async (provider) => ({ providerId: provider, token: `t-${provider}`, complete: () => true }),
       showSystemNotice: () => {},
     }),
   });
-  // 이 PC의 실제 OS 자격 저장소를 건드리지 않게 AGY clear를 막아 둔다.
-  switching.antigravityAccountSwitcher.clear = async () => {};
-  return { switching, home };
-}
-
-// 파일이 아니라 비어 있지 않은 폴더로 만들어 rmSync(force)가 던지게 한다(잠금·권한 실패 흉내).
-function blockClaudeLive(home) {
-  const dir = path.join(home, ".claude", ".credentials.json");
-  fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, "keep"), "x");
-  return dir;
+  return { switching, home, calls };
 }
 
 // 예전 계정 전환이 남긴 사본 하나를 흉내 낸다(이제 앱은 사본을 만들지 않는다).
@@ -65,42 +59,45 @@ function seedLegacyCopy(store) {
   return store;
 }
 
-function seedClaudeProfile(switching) {
-  return seedLegacyCopy(switching.claudeAccountSwitcher.store);
-}
-
-test("Claude 로그아웃: 라이브 자격 증명을 지우지 못하면 실패를 던지고 예전 사본도 남긴다", { skip: SKIP_MAC_KEYCHAIN }, async (t) => {
-  const { switching, home } = makeSwitching(t);
-  blockClaudeLive(home);
-  const store = seedClaudeProfile(switching);
-  await assert.rejects(switching.logoutProvider("claude"), /Claude 로그인 파일을 지우지 못했습니다/);
+test("Claude 로그아웃: 공식 로그아웃이 실패하면 실패를 던지고 예전 사본도 남긴다", async (t) => {
+  const { switching } = makeSwitching(t, { claudeLogout: async () => { throw new Error("Claude 로그아웃에 실패했습니다."); } });
+  const store = seedLegacyCopy(switching.claudeAccountSwitcher.store);
+  await assert.rejects(switching.logoutProvider("claude"), /Claude 로그아웃에 실패했습니다/);
   assert.equal(store.count(), 1, "아직 로그인 상태이므로 사본은 그대로다");
 });
 
-test("AGY 로그아웃: 자격 저장소 삭제가 실패하면 실패를 던진다", async (t) => {
+test("AGY 로그아웃은 없다: Agora는 agy 로그인을 건드리지 않고 agy에서 직접 하라고 안내한다", async (t) => {
   const { switching } = makeSwitching(t);
-  switching.antigravityAccountSwitcher.clear = async () => { throw new Error("PowerShell 시간 초과"); };
-  await assert.rejects(switching.logoutProvider("agy"), /AGY 로그인 정보를 지우지 못했습니다: PowerShell 시간 초과/);
+  await assert.rejects(switching.logoutProvider("agy"), /agy를 실행해 직접/);
+  await assert.rejects(switching.startProviderLogin("agy"), /agy를 실행해 직접/);
 });
 
-test("전체 지우기: Claude·AGY 라이브 삭제 실패를 failures로 알리고 프로필은 계속 지운다", { skip: SKIP_MAC_KEYCHAIN }, async (t) => {
-  const { switching, home } = makeSwitching(t);
-  blockClaudeLive(home);
-  const claudeStore = seedClaudeProfile(switching);
+test("전체 지우기: Claude 공식 로그아웃 실패를 failures로 알리고, 예전 사본은 계속 지운다. AGY는 사본만 지운다", async (t) => {
+  const { switching, calls } = makeSwitching(t, { claudeLogout: async () => { throw new Error("Claude 로그아웃에 실패했습니다."); } });
+  const claudeStore = seedLegacyCopy(switching.claudeAccountSwitcher.store);
   const agyStore = seedLegacyCopy(switching.antigravityAccountSwitcher.store);
-  switching.antigravityAccountSwitcher.clear = async () => { throw new Error("CredDelete 오류"); };
 
   const { failures, results } = await switching.wipeAllAccounts();
-  assert.equal(failures.length, 2, JSON.stringify(failures));
-  assert.match(failures.find((f) => f.startsWith("claude:")), /Claude 로그인 파일을 지우지 못했습니다/);
-  assert.match(failures.find((f) => f.startsWith("agy:")), /CredDelete 오류/);
-  assert.ok(results.codex, "실패한 provider가 있어도 Codex는 지운다");
+  assert.equal(failures.length, 1, JSON.stringify(failures));
+  assert.match(failures[0], /^claude: Claude 로그아웃에 실패했습니다/);
+  assert.deepEqual(calls, ["codex logout"], "실패한 공급자가 있어도 Codex는 공식 로그아웃을 한다");
+  assert.ok(results.codex);
+  assert.deepEqual(results.agy, { live: false, removedProfiles: 1 }, "AGY 로그인은 그대로, 사본만 지운다");
   assert.equal(claudeStore.count(), 0, "예전 사본은 계속 지운다");
   assert.equal(agyStore.count(), 0);
 });
 
-test("전체 지우기: 모두 성공하면 failures가 비어 있다", async (t) => {
-  const { switching } = makeSwitching(t);
+test("전체 지우기: 모두 성공하면 failures가 비어 있고, Claude·Codex 공식 로그아웃만 부른다", async (t) => {
+  const { switching, calls } = makeSwitching(t);
   const { failures } = await switching.wipeAllAccounts();
   assert.deepEqual(failures, []);
+  assert.deepEqual(calls, ["claude logout", "codex logout"]);
+});
+
+test("테스트에서 가짜를 주입하지 않으면 실제 로그아웃 명령은 실행되지 않고 거절된다(안전장치)", async (t) => {
+  const { switching } = makeSwitching(t, {
+    claudeLogout: undefined, codexLogout: undefined, claudeStatus: undefined, codexAccount: undefined,
+  });
+  await assert.rejects(switching.logoutProvider("codex"), /테스트에서는 실제 codex logout/);
+  await assert.rejects(switching.logoutProvider("claude"), /테스트에서는 실제 claude auth logout/);
 });

@@ -249,9 +249,8 @@ test("계정이 바뀌면(clearUsageCache) 공식 조회의 60초 캐시도 비�
     codexRequest: async () => { calls += 1; return { ok: true, result: CODEX_RESULT }; },
   });
   createProviderSnapshots({
-    claudeAccountSwitcher: { listProfiles: () => [] },
+    claudeAccountSwitcher: { refresh: async () => [] },
     antigravityAccountSwitcher: { listProfiles: () => [] },
-    getClaudeAuthStatus: async () => ({}),
     officialUsage: usage,
     agyAccessPaused: true,
   });
@@ -331,9 +330,8 @@ test("사용량 묶음은 Claude·Codex·AGY CLI 조회를 동시에 띄우지 �
     return gauges;
   };
   const snapshots = createProviderSnapshots({
-    claudeAccountSwitcher: { listProfiles: () => [{ id: "c" }] },
+    claudeAccountSwitcher: { refresh: async () => [{ id: "c" }] },
     antigravityAccountSwitcher: { listProfiles: () => [] },
-    getClaudeAuthStatus: async () => ({}),
     officialUsage: {
       claude: slow("claude", [{ label: "주간", usedPercent: 1 }]),
       codex: slow("codex", [{ label: "주간", usedPercent: 2 }]),
