@@ -51,11 +51,10 @@ function createProjectMemory(ctx) {
     return ctx.options.builtinMemoryOn?.() ? "builtin" : "off";
   }
 
-  // 내장 기억의 { store, scope } 또는 null(설계 3.6). 미분류를 걸러 내는 곳은 이 함수 하나다(코어는 미분류를 모른다).
-  function builtinScopeOf(projectId, which = "project") {
+  // 프로젝트 범위의 내장 기억 { store, scope } 또는 null(설계 3.6). 미분류를 걸러 내는 곳은 이 함수 하나다(코어는 미분류를 모른다).
+  function builtinScopeOf(projectId) {
     const store = ctx.ensureBuiltinMemory();
     if (!store) return null;
-    if (which === "user") return { store, scope: "user" };
     const scope = projectId !== UNCATEGORIZED_PROJECT_ID && ctx.ensureProjectStore()?.hasProject(projectId) ? scopeOf(projectId) : null;
     return scope ? { store, scope } : null;
   }
@@ -238,13 +237,18 @@ function createProjectMemory(ctx) {
     if ((mode === "anchormind" && !memory) || !content) return null;
     const { chatId = null, recorderAgentId = null, runId = null, messageId = null } = options;
     const parsed = parseRecorderOutput(content);
-    const builtinId = () => (mode === "builtin" ? saveBuiltinSummary(projectId, parsed.summary, { sessionId: chatId, messageId, author: "recorder" }) : null);
-    const entry = memory ? memory.append(projectId, {
-      source: "agent",
-      status: "draft",
-      title,
-      content: parsed.summary,
-    }) : parsed.summary ? { id: builtinId(), content: parsed.summary } : null;
+    let entry = null;
+    if (memory) {
+      entry = memory.append(projectId, {
+        source: "agent",
+        status: "draft",
+        title,
+        content: parsed.summary,
+      });
+    } else if (parsed.summary) {
+      const source = { sessionId: chatId, messageId, author: "recorder" };
+      entry = { id: mode === "builtin" ? saveBuiltinSummary(projectId, parsed.summary, source) : null, content: parsed.summary };
+    }
     if (memory && entry) {
       refreshMemoryForProject(projectId);
     }
