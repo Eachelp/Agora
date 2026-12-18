@@ -179,6 +179,12 @@ test("사용자 등급을 대체하려던 줄은 옆에 새로 남고 conflict�
   // 사용자 등급 기억은 그대로 살아 있다
   assert.equal(store.find("project-p1", "1b9d6bcd")[0].text, "배포는 금요일 오후에만 한다");
   assert.deepEqual(store.calls, [["replace", "project-p1", "1b9d6bcd-0001"], ["add", "project-p1"]]);
+  // 사용자 등급과 같은 글이면 쓰임만 늘고 conflict가 없다
+  const same = accept(store, "decision", "배포는 금요일 오후에만 한다 | 근거: 배포는 목요일 오전에 하자 | 대체: 1b9d6bcd", { userMessages: said("배포는 목요일 오전에 하자") });
+  assert.deepEqual(same, { ok: true, action: "deduped", record: store.find("project-p1", "1b9d6bcd")[0] });
+  // 새 기억은 줄의 범위가 아니라 대상의 범위에 남는다
+  const personal = accept(store, "preference", "배포는 목요일 오전 열 시에 한다 | 근거: 배포는 목요일 오전에 하자 | 범위: 개인 | 대체: 1b9d6bcd", { userMessages });
+  assert.deepEqual([personal.action, personal.record.scope, personal.conflict], ["added", "project-p1", "1b9d6bcd-0001"]);
 });
 
 test("store가 거절한 줄(지운 글·읽기 전용)은 ok: false로 돌아오고, 다른 범위나 다른 등급으로 다시 쓰지 않는다", () => {
@@ -200,6 +206,9 @@ test("store가 거절한 줄(지운 글·읽기 전용)은 ok: false로 돌아�
   store.seed("project-p1", { id: "1b9d6bcd-0002", type: "decision", trust: "agent", text: "배포는 금요일 오후에만 한다" });
   assert.deepEqual(accept(store, "decision", "배포는 목요일 오전에만 한다 | 근거: 배포는 목요일 오전에 하자 | 대체: 1b9d6bcd", { userMessages }), { ok: false, code: "read_only" });
   assert.deepEqual(store.calls, [["replace", "project-p1", "1b9d6bcd-0002"]]);
+  store = fakeStore({ readOnly: ["user"] });
+  assert.deepEqual(accept(store, "preference", "배포는 목요일 오전에만 한다 | 근거: 배포는 목요일 오전에 하자 | 범위: 개인", { userMessages }), { ok: false, code: "read_only" });
+  assert.deepEqual(store.calls, [["add", "user"]]);
 });
 
 test("5자 미만은 거절", () => {

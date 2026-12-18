@@ -75,7 +75,8 @@ function acceptLine(store, projectScope, { type, content }, userMessages, source
   }
   const added = store.add(scope, input);
   if (added.action === "refused") return { ok: false, code: added.code };
-  return { ok: true, action: added.action, record: added.record, ...(conflict ? { conflict } : {}) };
+  // 대상과 같은 글이라 대상에 쓰임만 더했으면 다른 내용이 아니다.
+  return { ok: true, action: added.action, record: added.record, ...(conflict && added.record.id !== conflict ? { conflict } : {}) };
 }
 
 // 에이전트가 답 끝에 남긴 줄(parseRememberLines의 items)을 받아들인다. projectId는 배선이 미분류를 null로 바꿔 넘긴다.
