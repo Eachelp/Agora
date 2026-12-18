@@ -28,8 +28,9 @@ const fold = (value) => String(value || "").normalize("NFKC").toLowerCase().repl
 const visibleLength = (value) => [...value.replace(/\s/g, "")].length;
 
 // 내용의 오른쪽 끝부터 근거·범위·대체 칸을 이름마다 한 번씩 떼고, 맞지 않으면 멈춘다(4.1). 남은 앞부분이 글이다.
+// 공백 덩어리를 먼저 접는다: 긴 공백에서 FIELD가 제곱 시간으로 되짚는다. store도 접어 저장하므로 저장값은 같다.
 function splitRememberFields(content) {
-  let text = String(content || "");
+  let text = String(content || "").replace(/\s+/g, " ");
   const fields = {};
   for (;;) {
     const match = FIELD.exec(text);

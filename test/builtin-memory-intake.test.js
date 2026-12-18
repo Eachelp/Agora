@@ -68,10 +68,12 @@ test("확장 칸을 오른쪽부터 떼고 순서는 자유이며, 받지 않는
   assert.deepEqual(splitRememberFields("글 | 근거: 앞 | 근거: 뒤"), { text: "글 | 근거: 앞", quote: "뒤", personal: false, replaces: null });
   assert.deepEqual(splitRememberFields("글 | 범위: 개인 | 다른 말"), { text: "글 | 범위: 개인 | 다른 말", quote: "", personal: false, replaces: null });
   assert.deepEqual(splitRememberFields("글 | 근거: 배포는 | 금요일에"), { text: "글 | 근거: 배포는 | 금요일에", quote: "", personal: false, replaces: null });
+  // 공백 덩어리는 먼저 한 칸으로 접는다. 접지 않으면 칸 정규식이 공백 길이의 제곱만큼 되짚는다(6만 칸에 약 1초).
+  assert.equal(splitRememberFields(`보고서는${" ".repeat(20000)}표로 정리한다`).text, "보고서는 표로 정리한다");
 });
 
 test("근거 인용이 최근 사용자 메시지에 있고 공백 빼고 6자 이상이면 grounded, 아니면 agent", () => {
-  const userMessages = said("앞으로 배포는   금요일 오후에만 하자. ＰＤＦ는 A4로", "네 그렇게 해 주세요", "존댓말로 해 줘");
+  const userMessages = said("앞으로 배포는   금요일 오후에만 하자. ＰＤＦ는 A4로", "네 그렇게 해 주세요", "존댓말로 해 줘", "그렇게 하자");
   const trustOf = (quote) => {
     const result = accept(fakeStore(), "decision", `배포 규칙을 정했다 | 근거: ${quote}`, { userMessages });
     return result.record.trust;
@@ -87,10 +89,12 @@ test("근거 인용이 최근 사용자 메시지에 있고 공백 빼고 6자 �
   // 공백을 빼고 4~5자인 흔한 끝말은 사용자 메시지에 있어도 근거가 아니다
   assert.equal(trustOf("해 주세요"), "agent");
   assert.equal(trustOf("그렇게 해"), "agent");
+  assert.equal(trustOf("그렇게 하자"), "agent");
   const result = accept(fakeStore(), "fact", "인용 없이 낸 사실이다", { userMessages });
   assert.equal(result.record.trust, "agent");
   assert.deepEqual(result.record.source, SOURCE);
-  // 인용은 출처에 남아 store가 가려 저장한다. 등급은 grounded·agent뿐이고 고정·시각은 넘기지 않는다.
+  // 인용은 맞지 않아도 출처에 남아(5.1의 6) store가 가려 저장한다. 등급은 grounded·agent뿐이고 고정·시각은 넘기지 않는다.
+  assert.deepEqual(accept(fakeStore(), "decision", "배포 규칙을 정했다 | 근거: 배포는 목요일 오후에만 하자", { userMessages }).record.source, { ...SOURCE, quote: "배포는 목요일 오후에만 하자" });
   const store = fakeStore();
   const grounded = accept(store, "decision", "배포는 금요일 오후에만 한다 | 근거: 배포는 금요일 오후에만 하자", { userMessages });
   assert.deepEqual(grounded, { ok: true, action: "added", record: grounded.record });
@@ -106,13 +110,15 @@ test("개인 범위는 인용과 주제 낱말이 겹치는 grounded 선호만�
     return result.ok ? result.record.scope : result.code;
   };
   assert.equal(scopeOf("preference", "보고서는 표로 정리한다 | 근거: 표로 정리해 줘 | 범위: 개인"), "user");
-  // 선호가 아니면, 근거가 없으면, 인용과 주제 낱말이 겹치지 않으면 프로젝트 범위로 내려간다
+  // 선호가 아니면, 근거가 없거나 맞지 않으면(인용과 낱말이 겹쳐도), 인용과 주제 낱말이 겹치지 않으면 프로젝트 범위로 내려간다
   assert.equal(scopeOf("decision", "보고서는 표로 정리한다 | 근거: 표로 정리해 줘 | 범위: 개인"), "project-p1");
   assert.equal(scopeOf("preference", "보고서는 표로 정리한다 | 범위: 개인"), "project-p1");
+  assert.equal(scopeOf("preference", "보고서는 표로 정리한다 | 근거: 보고서는 표로 정리하자 | 범위: 개인"), "project-p1");
   assert.equal(scopeOf("preference", "보고서는 표로 정리한다 | 근거: 결론부터 말해 줘 | 범위: 개인"), "project-p1");
   // 미분류 방(projectId null)에는 프로젝트 범위가 없다
   assert.equal(scopeOf("preference", "보고서는 표로 정리한다 | 근거: 표로 정리해 줘 | 범위: 개인", null), "user");
   assert.equal(scopeOf("preference", "보고서는 표로 정리한다 | 근거: 결론부터 말해 줘 | 범위: 개인", null), "not_personal");
+  assert.equal(scopeOf("preference", "보고서는 표로 정리한다 | 근거: 보고서는 표로 정리하자 | 범위: 개인", null), "not_personal");
   assert.equal(scopeOf("preference", "보고서는 표로 정리한다 | 근거: 표로 정리해 줘", null), "no_project");
 });
 
@@ -144,7 +150,8 @@ test("대체는 grounded이고 낱말이 겹치는 줄이 하나만 찾혔을 �
   let store = seeded();
   let result = accept(store, "decision", "배포는 목요일 오전에만 한다 | 근거: 배포는 목요일 오전에 하자 | 대체: #1b9d6bcd", { userMessages });
   assert.deepEqual([result.action, result.record.scope, result.record.supersedes, result.record.trust], ["replaced", "project-p1", "1b9d6bcd-0001", "grounded"]);
-  // agent 줄, 낱말이 겹치지 않는 grounded 줄, 없는 id, 두 범위에서 둘 이상 찾힌 id는 대체 없이 새로 남긴다
+  // agent 줄(근거가 맞지 않으면 낱말이 겹쳐도), 낱말이 겹치지 않는 grounded 줄, 없는 id, 두 범위에서 둘 이상 찾힌 id는
+  // replace를 부르지 않고 새로 남긴다
   for (const content of [
     "배포는 목요일 오전에만 한다 | 대체: 1b9d6bcd",
     "배포는 목요일 오전에만 한다 | 근거: 배포는 수요일에 하자 | 대체: 1b9d6bcd",
@@ -154,7 +161,7 @@ test("대체는 grounded이고 낱말이 겹치는 줄이 하나만 찾혔을 �
   ]) {
     store = seeded();
     result = accept(store, "decision", content, { userMessages });
-    assert.deepEqual([result.action, result.record.supersedes], ["added", null], content);
+    assert.deepEqual([result.action, result.record.supersedes, result.conflict, replaceCalls(store).length], ["added", null, undefined, 0], content);
     assert.equal(store.find("project-p1", "1b9d6bcd").length, 1, content);
   }
   // 개인 범위의 대상은 개인 범위 조건(선호)까지 갖춘 줄만 대체한다. 범위 칸이 없어도 대상의 범위에서 대체한다.
@@ -222,10 +229,11 @@ test("5자 미만은 거절", () => {
       { type: "fact", content: "네 확인함" },
       { type: "fact", content: "확 인 | 근거: 확인했습니다 그렇게" },
       { type: "fact", content: "확인했습니다" },
+      { type: "fact", content: "배포 금요일" },
     ],
   });
-  assert.deepEqual(results.map((result) => result.ok ? result.action : result.code), ["too_short", "too_short", "added"]);
-  assert.deepEqual(store.calls, [["add", "project-p1"]]);
+  assert.deepEqual(results.map((result) => result.ok ? result.action : result.code), ["too_short", "too_short", "added", "added"]);
+  assert.deepEqual(store.calls, [["add", "project-p1"], ["add", "project-p1"]]);
 });
 
 test("안내문은 900자 안", () => {
