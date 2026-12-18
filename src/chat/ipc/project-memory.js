@@ -51,10 +51,12 @@ function createProjectMemory(ctx) {
     return ctx.options.builtinMemoryOn?.() ? "builtin" : "off";
   }
 
-  // 프로젝트 범위의 내장 기억 { store, scope } 또는 null(설계 3.6). 미분류를 걸러 내는 곳은 이 함수 하나다(코어는 미분류를 모른다).
-  function builtinScopeOf(projectId) {
+  // 내장 기억 { store, scope } 또는 null(설계 3.6). 기억 탭(2-D)·들여오기(2-E)도 ctx로 부른다.
+  // 미분류를 걸러 내는 곳은 이 함수 하나다(코어는 미분류를 모른다).
+  function builtinScopeOf(projectId, which = "project") {
     const store = ctx.ensureBuiltinMemory();
     if (!store) return null;
+    if (which === "user") return { store, scope: "user" };
     const scope = projectId !== UNCATEGORIZED_PROJECT_ID && ctx.ensureProjectStore()?.hasProject(projectId) ? scopeOf(projectId) : null;
     return scope ? { store, scope } : null;
   }
@@ -85,8 +87,13 @@ function createProjectMemory(ctx) {
       const store = ctx.ensureBuiltinMemory();
       const picked = selectForTurn(store, { projectId: coreProjectId, query: text });
       // 쓰임은 고른 직후 범위마다 한 번 적는다(6.7). 고정만으로 실린 것은 세지 않는다(counted).
-      for (const scope of new Set(picked.map((p) => p.scope))) {
-        store.recordUse(scope, picked.filter((p) => p.counted && p.scope === scope).map((p) => p.record.id));
+      // 쓰임은 잃어도 되는 기록이라(2.3) 적지 못해도 고른 기억은 싣는다.
+      try {
+        for (const scope of new Set(picked.map((p) => p.scope))) {
+          store.recordUse(scope, picked.filter((p) => p.counted && p.scope === scope).map((p) => p.record.id));
+        }
+      } catch (error) {
+        console.warn("[agora] 내장 기억 쓰임 기록 실패:", error?.message || error);
       }
       return Promise.resolve({ block: renderMemoryBlock(picked), reason: "", kind: "builtin" });
     } catch (error) {
@@ -310,6 +317,7 @@ function createProjectMemory(ctx) {
     anchorMindProject,
     requireAnchorMindProject,
     memoryModeOf,
+    builtinScopeOf,
     recallMemoryFor,
     rememberMemoryFor,
     rememberInBackground,

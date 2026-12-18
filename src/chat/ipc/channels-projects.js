@@ -143,9 +143,13 @@ function registerProjectChannels(ctx) {
       // 순서를 바꾸면 삭제가 실패했을 때 기록만 사라질 수 있습니다.
       try {
         ctx.ensureMemoryStore()?.deleteProject(project.id);
-        ctx.ensureBuiltinMemory()?.removeScope(scopeOf(project.id));
       } catch {
         // 기억 파일을 못 지워도 프로젝트 삭제는 계속한다.
+      }
+      try {
+        ctx.ensureBuiltinMemory()?.removeScope(scopeOf(project.id));
+      } catch {
+        // 내장 기억도 같다. Memory Bank를 못 지웠어도 따로 지운다(삭제 확인 문구가 약속한다).
       }
       const nextProjectId = deletingActive ? UNCATEGORIZED_PROJECT_ID : ctx.getActiveProjectId();
       ctx.setActiveProjectId(nextProjectId);

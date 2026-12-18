@@ -1,7 +1,8 @@
 "use strict";
 
 // 내장 기억 배선(설계 3.6, 5.4, 8, 9, 11.4). 진입점(createChatFeature + 가짜 ipcMain)에서 12.3 통과 기준 1·2·3·4·5·7과
-// 사용자 등급 충돌 알림, 옛 방, 쓰는 차례, 기록 담당 요약, 프로젝트 설정 칸을 본다. 기준 6(들여오기)은 2-E 몫이다.
+// 사용자 등급 충돌 알림, 옛 방, 쓰는 차례, 기록 담당 요약, 프로젝트 설정 칸, builtinScopeOf(2-D·2-E가 기댄다)를 본다.
+// 기준 6(들여오기)은 2-E 몫이다.
 // 기억 탭 IPC(2-D)가 아직 없어 기준 3은 앱이 연 store를 직접 고친다. 그 store를 붙잡으려고 chat-ipc.js를 부르기 전에
 // createMemoryStore를 감싼다(chat-ipc.js가 처음 불릴 때 구조분해한다. node --test는 파일마다 따로 돈다).
 const test = require("node:test");
@@ -21,6 +22,9 @@ memoryStoreModule.createMemoryStore = (options) => {
 
 const { createChatFeature } = require("../src/chat/chat-ipc");
 const { UNCATEGORIZED_PROJECT_ID } = require("../src/agora/project-store");
+const { MemoryStore } = require("../src/agora/memory-store");
+const { createProjectMemory } = require("../src/chat/ipc/project-memory");
+const { buildAgentPrompt } = require("../src/chat/chat-prompt");
 const { REMEMBER_GUIDE } = require("../src/agora/memory/intake");
 const { waitFor } = require("./question-helpers.cjs");
 const { settle, makeRoom } = require("./reply-now-helpers.cjs");
@@ -285,11 +289,13 @@ test("기억 방식 끔과 내장 전역 꺼짐에서 프롬프트에 기억 블
   const modes = () => Object.fromEntries(app.sessionsChanged().at(-1).projects.map((p) => [p.id, p.memoryMode]));
   assert.equal(modes()[builtin.projectId], "off");
   assert.equal(modes()[off.projectId], "off");
+  assert.ok(app.sessionsChanged().at(-1).projects.every((project) => project.builtinMemoryOn === false), "프로젝트 설정의 '내장(설정에서 꺼짐)'이 읽는다");
   const globalOff = await app.ask(builtin.sessionId, "@claude 배포 일정은?");
   assert.ok(none(globalOff));
   app.settings.builtinMemory = true;
   app.feature.refreshMemorySettings();
   assert.equal(modes()[builtin.projectId], "builtin");
+  assert.ok(app.sessionsChanged().at(-1).projects.every((project) => project.builtinMemoryOn === true));
   assert.deepEqual(memoryBlock(await app.ask(builtin.sessionId, "@claude 배포 일정은?")).slice(1, 2), ["[이 프로젝트]"]);
   assert.equal(logged(app, `project-${off.projectId}`).length, 0);
 });
@@ -351,6 +357,10 @@ test("기억을 저장하지 못하면 그 방에 한 번 알리고 다시 저�
   await app.ask(sessionId, "@claude 배포는 금요일 오후에만 하자");
   assert.equal(app.notices().length, 2);
 
+  // 쓰임은 잃어도 되는 기록이라(2.3) 적지 못해도 고른 기억은 그대로 실린다.
+  app.memory().recordUse = () => { throw new Error("쓰임 기록 실패"); };
+  assert.match(memoryBlock(await app.ask(sessionId, "@claude 배포 일정은?"))[2], ITEM("결정", "사용자 발언", "배포는 금요일 오후에만 한다"));
+  assert.ok(!app.systemTexts().some((text) => text.startsWith("기억을 읽지 못했습니다")));
   app.memory().list = () => { throw new Error("읽기 실패"); };
   const prompt = await app.ask(sessionId, "@claude 배포 일정은?");
   assert.equal(memoryBlock(prompt), null);
@@ -409,9 +419,37 @@ test("기억 방식 칸: 끔과 AnchorMind는 함께 켜지지 않고(둘 다 �
   await app.ask(sessionId, "@claude 배포 일정은?");
   assert.ok(fs.existsSync(path.join(app.dir, `project-${projectId}.jsonl`)));
   assert.ok(fs.existsSync(path.join(app.dir, `project-${projectId}.usage.json`)));
+  t.mock.method(MemoryStore.prototype, "deleteProject", () => { throw new Error("Memory Bank 삭제 실패"); });
   assert.equal((await app.invoke("chat:projects:delete", { projectId })).ok, true);
   assert.equal(fs.existsSync(path.join(app.dir, `project-${projectId}.jsonl`)), false);
   assert.equal(fs.existsSync(path.join(app.dir, `project-${projectId}.usage.json`)), false);
+});
+
+test("내장 기억 블록도 16,000자 공유 한도 밖이다: 규칙과 개요가 예산을 다 써도 블록과 안내문이 그대로 들어간다", () => {
+  const agent = { id: "claude", name: "Claude" };
+  const prompt = buildAgentPrompt({
+    agent, agents: [agent], messages: [{ author: "user", authorType: "user", text: "hi" }],
+    rulesContext: "규".repeat(9000), projectContext: "개".repeat(9000),
+    anchorMemoryContext: "[이 프로젝트]\n- 기억", anchorMemoryRemember: true, memoryKind: "builtin",
+  });
+  assert.ok(prompt.includes(`\n=== 기억 ===\n${NOTICE}\n[이 프로젝트]\n- 기억\n=== 기억 끝 ===\n${GUIDE}`));
+});
+
+test("builtinScopeOf: 프로젝트 범위는 있는 프로젝트에만 있고 미분류에는 없으며, 개인 범위는 늘 있다. 저장소를 열지 못하면 null이다", () => {
+  const store = { name: "내장 기억" };
+  const memoryFor = (opened) => createProjectMemory({
+    ensureBuiltinMemory: () => opened,
+    ensureProjectStore: () => ({ hasProject: (id) => id === "p1" || id === UNCATEGORIZED_PROJECT_ID }),
+  });
+  const { builtinScopeOf } = memoryFor(store);
+  assert.deepEqual(builtinScopeOf("p1"), { store, scope: "project-p1" });
+  assert.deepEqual(builtinScopeOf("p1", "project"), { store, scope: "project-p1" });
+  assert.equal(builtinScopeOf(UNCATEGORIZED_PROJECT_ID), null);
+  assert.equal(builtinScopeOf("p-gone"), null);
+  assert.deepEqual(builtinScopeOf(UNCATEGORIZED_PROJECT_ID, "user"), { store, scope: "user" });
+  assert.deepEqual(builtinScopeOf("p-gone", "user"), { store, scope: "user" });
+  assert.equal(memoryFor(null).builtinScopeOf("p1"), null);
+  assert.equal(memoryFor(null).builtinScopeOf("p1", "user"), null);
 });
 
 // 누가 쓰는지는 v1.6.1과 같다(명세 정해진 것 5): 내장 방식도 지휘 AI·일반 차례만 안내를 받고 REMEMBER 줄을 넘기며,
