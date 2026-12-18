@@ -6,7 +6,8 @@
 // A. 화면 캡처: 실제 chat.html·settings.html을 실제 preload로 띄우고, 메인 쪽은 가짜 IPC(scripts/smoke-fixtures.js)로 답한다.
 //    폭 1000·560으로 찍는다.
 // B. 실제 켜기: src/main.js를 그대로 격리한 userData·AGORA_HOME으로 켜서 채팅 창이 실리면 찍고 끝낸다. userData의
-//    settings.json에는 geminiApiMode: true를 넣는다(없으면 탐지가 agy를 띄운다). --agora-home·--user-data로 폴더를
+//    settings.json에는 geminiApiMode: true를 넣는다(없으면 탐지가 agy를 띄운다). 자격 증명 저장소는 빈 가짜로 바꿔
+//    실제 키를 읽거나 Google을 부르지 않는다. --agora-home·--user-data로 폴더를
 //    줄 수 있고(실제 자료의 사본), 주지 않으면 AGORA_SMOKE_RUN_DIR나 임시 폴더 아래에 새로 만든다.
 // 창은 화면에 띄우지 않는다. 렌더러 콘솔 오류·로드 실패·처리되지 않은 예외·빈 캡처·60초 초과는 실패(종료 코드 1)다.
 // Electron은 Windows에서 APPDATA 변수를 따르지 않으므로 userData는 --user-data-dir와 app.setPath 둘 다로 정한다.
@@ -258,6 +259,13 @@ function hookReal() {
     console.error("[smoke] userData·geminiApiMode·AGORA_HOME 확인에 실패해 앱을 켜지 않습니다.");
     process.exit(1);
   }
+  // 실제 자격 증명 저장소(Windows 자격 증명 관리자·Keychain)를 읽지 않는다. 키가 없는 PC로 두어 Gemini API 모드가
+  // Google(listModels)을 부르지 않게 한다. main.js는 실릴 때 이 모듈의 함수를 꺼내 두므로 그보다 먼저 바꾼다.
+  const credentials = require(path.join(ROOT, "src", "credential-store"));
+  credentials.readCredential = async () => "";
+  credentials.writeCredential = credentials.deleteCredential = async () => {
+    throw new Error("스모크는 자격 증명 저장소를 쓰지 않습니다.");
+  };
   // 창은 만들되 화면에 띄우거나 포커스를 가져가지 않는다.
   BrowserWindow.prototype.show = function show() {};
   BrowserWindow.prototype.focus = function focus() {};
