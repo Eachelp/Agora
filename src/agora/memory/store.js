@@ -1,0 +1,268 @@
+"use strict";
+
+// 내장 기억 저장소(설계 1·2·3.1). 범위마다 JSONL 로그 하나와 쓰임 파일 하나를 두고, 처음 읽을 때 만든 캐시로 답한다.
+// 쓰는 프로세스는 앱 하나뿐이라(단일 인스턴스) 파일을 다시 읽지 않는다.
+const crypto = require("node:crypto");
+const fs = require("node:fs");
+const path = require("node:path");
+const { appendJsonlLine, readJsonlTolerant, writeJsonAtomic } = require("../../chat/chat-store");
+const { redactSensitiveText } = require("../../chat/redact");
+const { validProjectId } = require("../memory-store");
+const { TYPE_WEIGHT } = require("./weight");
+
+// 300은 명세의 레코드 글 길이(CodePet store.js:31 MAX_TEXT), 200은 CodePet 출처 칸 길이(:33)다.
+const TEXT_LIMIT = 300;
+const QUOTE_LIMIT = 200;
+const TRUST_RANK = { agent: 1, grounded: 2, user: 3 };
+
+const squeeze = (text) => text.replace(/[\s\p{Cc}]+/gu, " ").trim();
+// 같은 글 판정과 지운 글 판정에 쓰는 정규화(3.1 add의 2).
+const textKey = (text) => text.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+
+function cleanText(value, limit = TEXT_LIMIT) {
+  const text = squeeze(redactSensitiveText(value));
+  return text.length > limit ? `${text.slice(0, limit - 1)}…` : text;
+}
+
+// 기록 담당 요약은 제목·글머리표 Markdown이라 문장 끝 부호가 드물다. 공백을 접기 전에 줄로 나눠야
+// 글머리표 중간에서 잘리지 않는다.
+function chunkText(value, limit = TEXT_LIMIT) {
+  const chunks = [];
+  let current = "";
+  const push = (piece) => {
+    if (current && current.length + 1 + piece.length <= limit) {
+      current += ` ${piece}`;
+      return;
+    }
+    if (current) chunks.push(current);
+    current = piece;
+  };
+  for (const line of redactSensitiveText(value).split(/[\r\n]+/)) {
+    let rest = squeeze(line);
+    while (rest.length > limit) {
+      const head = rest.slice(0, limit + 1);
+      let cut = -1;
+      for (const end of head.matchAll(/[.!?。](?= )/g)) cut = end.index + 1;
+      if (cut <= 0) cut = head.lastIndexOf(" ");
+      if (cut <= 0) cut = limit;
+      push(rest.slice(0, cut).trim());
+      rest = rest.slice(cut).trim();
+    }
+    if (rest) push(rest);
+  }
+  if (current) chunks.push(current);
+  return chunks;
+}
+
+// 미분류도 정규식을 통과하므로 "project-uncategorized"가 된다. 미분류를 거르는 것은 부르는 쪽이다(3.6).
+function scopeOf(projectId) {
+  if (projectId === null) return "user";
+  const id = validProjectId(projectId);
+  return id ? `project-${id}` : null;
+}
+
+// 읽을 때 건너뛰는 레코드 모양(2.2). 쓰기 전에도 같은 검사를 거쳐, 다시 읽지 못할 줄을 쓰지 않는다.
+const validRecord = (r) => typeof r?.id === "string" && r.id !== "" && typeof r.text === "string" && r.text !== "" &&
+  Object.hasOwn(TYPE_WEIGHT, r.type) && Object.hasOwn(TRUST_RANK, r.trust) && (r.status === "active" || r.status === "deleted") &&
+  Number.isFinite(r.createdAt) && Number.isFinite(r.updatedAt) && typeof r.pinned === "boolean" &&
+  (r.supersedes === null || typeof r.supersedes === "string");
+const validEvent = (e) => Number.isInteger(e?.v) && e.v >= 1 && (e.op !== "put" || validRecord(e.record));
+
+function readUses(file) {
+  const uses = new Map();
+  try {
+    for (const [id, pair] of Object.entries(JSON.parse(fs.readFileSync(file, "utf8")).uses)) {
+      if (Array.isArray(pair) && pair.length === 2 && pair.every(Number.isFinite)) uses.set(id, pair);
+    }
+  } catch {
+    // 읽지 못하면 빈 것으로 시작한다(2.3). 잃는 것은 선명도의 쓰임 보정뿐이다.
+  }
+  return uses;
+}
+
+function cleanSource(source) {
+  const out = { ...source };
+  if (typeof out.quote === "string") out.quote = cleanText(out.quote, QUOTE_LIMIT);
+  return out;
+}
+
+const refused = (code) => ({ action: "refused", code });
+
+function createMemoryStore({ dir, now = Date.now }) {
+  const scopes = new Map();
+  const logFile = (scope) => path.join(dir, `${scope}.jsonl`);
+  const usageFile = (scope) => path.join(dir, `${scope}.usage.json`);
+
+  // 캐시와 store 메서드가 돌려주는 레코드는 계산한 status(active·superseded·deleted)를 가진 얼린 객체다.
+  // 고르기가 이 객체를 키로 특징을 캐시하므로, 바뀐 레코드는 늘 새 객체로 넣는다.
+  function remember(state, record, status) {
+    const view = Object.freeze({ ...record, status });
+    state.records.set(view.id, view);
+    if (status === "active") state.activeTexts.set(textKey(view.text), view.id);
+    else if (state.activeTexts.get(textKey(view.text)) === view.id) state.activeTexts.delete(textKey(view.text));
+    if (status === "deleted") state.deletedTexts.add(textKey(view.text));
+    return view;
+  }
+
+  function load(scope) {
+    let state = scopes.get(scope);
+    if (state) return state;
+    state = { records: new Map(), readOnly: false, imported: new Set(), uses: readUses(usageFile(scope)), activeTexts: new Map(), deletedTexts: new Set() };
+    const latest = new Map();
+    for (const event of readJsonlTolerant(logFile(scope)).filter(validEvent)) {
+      // 더 새로운 앱이 쓴 로그를 옛 앱이 망가뜨리지 않게, 새 판의 줄이 하나라도 있으면 그 범위는 읽기 전용이다.
+      if (event.v > 1) state.readOnly = true;
+      if (event.op === "put") latest.set(event.record.id, event.record);
+      else if (event.op === "import" && Array.isArray(event.entryIds)) {
+        for (const id of event.entryIds) if (typeof id === "string") state.imported.add(id);
+      }
+    }
+    // superseded는 저장하지 않는다. 다른 레코드의 supersedes가 가리키는 active 레코드다(1절).
+    const superseded = new Set([...latest.values()].map((r) => r.supersedes));
+    for (const r of latest.values()) remember(state, r, r.status === "active" && superseded.has(r.id) ? "superseded" : r.status);
+    scopes.set(scope, state);
+    return state;
+  }
+
+  // 폴더는 첫 쓰기 때 만든다(2.4).
+  function appendEvent(scope, event) {
+    fs.mkdirSync(dir, { recursive: true });
+    appendJsonlLine(logFile(scope), JSON.stringify(event));
+  }
+
+  function writeUses(scope, state) {
+    fs.mkdirSync(dir, { recursive: true });
+    writeJsonAtomic(usageFile(scope), { v: 1, uses: Object.fromEntries(state.uses) });
+  }
+
+  function putRecord(scope, state, record) {
+    if (!validRecord(record)) throw new TypeError(`기억 레코드 모양이 틀렸습니다: ${record.type}/${record.trust}`);
+    appendEvent(scope, { v: 1, ts: record.updatedAt, op: "put", record });
+    return remember(state, record, record.status);
+  }
+
+  function newRecord(input, text, extra) {
+    const at = now();
+    return {
+      id: crypto.randomUUID(), type: input.type, text, trust: input.trust, status: "active", pinned: input.pinned === true,
+      createdAt: Number.isFinite(input.createdAt) ? input.createdAt : at, updatedAt: at, supersedes: null,
+      source: cleanSource(input.source), ...extra,
+    };
+  }
+
+  // 같은 id의 고정·지우기. 판정으로 바꿀 수 없으면(없거나 active가 아니거나 읽기 전용) null이다.
+  function touch(scope, id, change) {
+    const state = load(scope);
+    const target = state.records.get(id);
+    if (state.readOnly || target?.status !== "active") return null;
+    return putRecord(scope, state, { ...target, ...change, updatedAt: now() });
+  }
+
+  const store = {
+    list: (scope) => [...load(scope).records.values()].sort((a, b) => a.createdAt - b.createdAt),
+    get: (scope, id) => load(scope).records.get(id) || null,
+    find: (scope, prefix) => (prefix ? store.list(scope).filter((r) => r.status === "active" && r.id.startsWith(prefix)) : []),
+    history(scope, id) {
+      const { records } = load(scope);
+      const chain = [];
+      for (let r = records.get(id); r && !chain.includes(r); r = records.get(r.supersedes)) chain.push(r);
+      return chain;
+    },
+    usage(scope, id) {
+      const [count, lastUsedAt] = load(scope).uses.get(id) || [0, 0];
+      return { count, lastUsedAt };
+    },
+    isReadOnly: (scope) => load(scope).readOnly,
+    importedEntryIds: (scope) => new Set(load(scope).imported),
+
+    add(scope, input) {
+      const state = load(scope);
+      if (state.readOnly) return refused("read_only");
+      const text = cleanText(input.text);
+      if (!text) return refused("empty");
+      const same = state.records.get(state.activeTexts.get(textKey(text)));
+      if (same) {
+        if (TRUST_RANK[input.trust] > TRUST_RANK[same.trust]) return { action: "raised", record: store.replace(scope, same.id, input).record };
+        store.recordUse(scope, [same.id]);
+        return { action: "deduped", record: same };
+      }
+      // 사용자가 지운 글을 에이전트가 대화 기록을 보고 다시 남기지 못하게 한다(CodePet store.js:160-166의 forgotten).
+      if (input.trust !== "user" && state.deletedTexts.has(textKey(text))) return refused("deleted");
+      return { action: "added", record: putRecord(scope, state, newRecord(input, text)) };
+    },
+
+    replace(scope, id, input) {
+      const state = load(scope);
+      if (state.readOnly) return refused("read_only");
+      const target = state.records.get(id);
+      if (!target) return refused("not_found");
+      if (target.status !== "active") return refused("not_active");
+      // 낮은 등급은 높은 등급을 덮지 못한다(명세). 이 한 곳에서 지킨다.
+      if (TRUST_RANK[input.trust] < TRUST_RANK[target.trust]) return refused("lower_trust");
+      const text = cleanText(input.text ?? target.text);
+      if (!text) return refused("empty");
+      // 한 줄이라 쓰는 도중에 꺼져도 "둘 다 active"가 남지 않는다. 옛 레코드는 다시 쓰지 않는다.
+      const record = putRecord(scope, state, newRecord({ ...input, type: input.type ?? target.type }, text, { pinned: target.pinned, supersedes: target.id }));
+      const previous = remember(state, target, "superseded");
+      // 오탈자만 고쳐도 쓰임 횟수와 늘어난 반감기가 사라지지 않게 쓰임을 새 id로 옮긴다.
+      const use = state.uses.get(target.id);
+      if (use) {
+        state.uses.delete(target.id);
+        state.uses.set(record.id, use);
+        writeUses(scope, state);
+      }
+      return { action: "replaced", record, previous };
+    },
+
+    setPinned: (scope, id, pinned) => touch(scope, id, { pinned: pinned === true }),
+    markDeleted: (scope, id) => touch(scope, id, { status: "deleted" }),
+
+    // 지운 레코드와 그 조상(옛 판)을 로그와 쓰임 파일에서 빼고, 뺀 레코드 수를 돌려준다(2.5).
+    purge(scope) {
+      const state = load(scope);
+      if (state.readOnly) return 0;
+      const doomed = new Set();
+      for (const r of state.records.values()) {
+        if (r.status !== "deleted") continue;
+        for (let x = r; x && !doomed.has(x.id); x = state.records.get(x.supersedes)) doomed.add(x.id);
+      }
+      if (!doomed.size) return 0;
+      // 찢긴 줄과 2.2에서 건너뛴 줄도 이때 떨어진다. import 줄은 남아 지운 들여온 기억이 다시 들어오지 않는다.
+      const kept = readJsonlTolerant(logFile(scope)).filter((e) => validEvent(e) && !(e.op === "put" && doomed.has(e.record.id)));
+      const tmp = path.join(dir, `.${scope}.jsonl.${process.pid}.tmp`);
+      fs.writeFileSync(tmp, kept.map((e) => `${JSON.stringify(e)}\n`).join(""), "utf8");
+      fs.renameSync(tmp, logFile(scope));
+      let usesChanged = false;
+      for (const id of doomed) usesChanged = state.uses.delete(id) || usesChanged;
+      if (usesChanged) writeUses(scope, state);
+      scopes.delete(scope);
+      return doomed.size;
+    },
+
+    recordUse(scope, ids) {
+      const state = load(scope);
+      if (state.readOnly) return;
+      const at = now();
+      const used = ids.filter((id) => state.records.has(id));
+      for (const id of used) state.uses.set(id, [(state.uses.get(id)?.[0] || 0) + 1, at]);
+      if (used.length) writeUses(scope, state);
+    },
+
+    markImported(scope, file, entryIds) {
+      const state = load(scope);
+      if (state.readOnly) return;
+      appendEvent(scope, { v: 1, ts: now(), op: "import", file, entryIds: [...entryIds] });
+      for (const id of entryIds) state.imported.add(id);
+    },
+
+    removeScope(scope) {
+      if (load(scope).readOnly) return;
+      fs.rmSync(logFile(scope), { force: true });
+      fs.rmSync(usageFile(scope), { force: true });
+      scopes.delete(scope);
+    },
+  };
+  return store;
+}
+
+module.exports = { createMemoryStore, cleanText, chunkText, scopeOf };

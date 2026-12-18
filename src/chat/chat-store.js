@@ -647,4 +647,5 @@ module.exports = {
   defaultRoot,
   writeJsonAtomic,
   readJsonlTolerant,
+  appendJsonlLine,
 };
