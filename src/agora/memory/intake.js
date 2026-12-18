@@ -58,13 +58,15 @@ function acceptLine(store, projectScope, { type, content }, userMessages, source
   // 개인 범위 조건을 못 갖춘 개인 줄은 프로젝트 범위로 내린다. 미분류 방에는 프로젝트 범위가 없다.
   let scope = personal && personalOk ? "user" : projectScope;
   if (!scope) return { ok: false, code: personal ? "not_personal" : "no_project" };
-  const input = { type, text, trust: grounded ? "grounded" : "agent", source: quote ? { ...source, quote } : source };
+  // 맞지 않은 인용은 지어낸 말일 수 있어 남기지 않는다. 기억 탭이 근거처럼 보이면 안 된다(5.1의 6).
+  const input = { type, text, trust: grounded ? "grounded" : "agent", source: grounded && quote ? { ...source, quote } : source };
   let conflict = null;
   if (replaces && topical) {
     const found = [projectScope, "user"].filter(Boolean)
       .flatMap((where) => store.find(where, replaces).map((record) => ({ where, record })));
     // 대상의 범위에서 대체한다. 개인 범위의 대상은 개인 범위 조건까지 갖춘 줄만 대체한다. 둘 이상 찾히면 대체하지 않는다.
-    const target = found.length === 1 && (found[0].where !== "user" || personalOk) ? found[0] : null;
+    // 대상은 프롬프트에 보이는 id만 맞히면 되므로, 새 글과 낱말이 겹치지 않는 기억은 대체로 지울 수 없게 한다(5.1의 4).
+    const target = found.length === 1 && sharesTopicTerm(text, found[0].record.text) && (found[0].where !== "user" || personalOk) ? found[0] : null;
     if (target) {
       const replaced = store.replace(target.where, target.record.id, input);
       if (replaced.action !== "refused") return { ok: true, action: replaced.action, record: replaced.record };

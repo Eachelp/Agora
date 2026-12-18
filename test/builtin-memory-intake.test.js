@@ -93,8 +93,11 @@ test("근거 인용이 최근 사용자 메시지에 있고 공백 빼고 6자 �
   const result = accept(fakeStore(), "fact", "인용 없이 낸 사실이다", { userMessages });
   assert.equal(result.record.trust, "agent");
   assert.deepEqual(result.record.source, SOURCE);
-  // 인용은 맞지 않아도 출처에 남아(5.1의 6) store가 가려 저장한다. 등급은 grounded·agent뿐이고 고정·시각은 넘기지 않는다.
-  assert.deepEqual(accept(fakeStore(), "decision", "배포 규칙을 정했다 | 근거: 배포는 목요일 오후에만 하자", { userMessages }).record.source, { ...SOURCE, quote: "배포는 목요일 오후에만 하자" });
+  // 맞지 않은 인용은 지어낸 말일 수 있어 출처에 남기지 않는다(5.1의 6). 기억 탭이 근거처럼 보이면 안 된다.
+  for (const quote of ["배포는 목요일 오후에만 하자", "그렇게 하자"]) {
+    assert.deepEqual(accept(fakeStore(), "decision", `배포 규칙을 정했다 | 근거: ${quote}`, { userMessages }).record.source, SOURCE, quote);
+  }
+  // 등급은 grounded·agent뿐이고 고정·시각은 넘기지 않는다.
   const store = fakeStore();
   const grounded = accept(store, "decision", "배포는 금요일 오후에만 한다 | 근거: 배포는 금요일 오후에만 하자", { userMessages });
   assert.deepEqual(grounded, { ok: true, action: "added", record: grounded.record });
@@ -141,8 +144,8 @@ test("대체는 grounded이고 낱말이 겹치는 줄이 하나만 찾혔을 �
     const store = fakeStore();
     store.seed("project-p1", { id: "1b9d6bcd-0001", type: "decision", trust: "grounded", text: "배포는 금요일 오후에만 한다" });
     store.seed("user", { id: "7f3a09c1-0001", trust: "grounded", text: "보고서는 표로 정리한다" });
-    store.seed("project-p1", { id: "abcdef12-0001", trust: "agent", text: "프로젝트 쪽 기억이다" });
-    store.seed("user", { id: "abcdef12-0002", trust: "agent", text: "개인 쪽 기억이다" });
+    store.seed("project-p1", { id: "abcdef12-0001", trust: "agent", text: "배포는 프로젝트 쪽 기억이다" });
+    store.seed("user", { id: "abcdef12-0002", trust: "agent", text: "보고서는 개인 쪽 기억이다" });
     return store;
   };
   const replaceCalls = (store) => store.calls.filter((call) => call[0] === "replace");
@@ -150,12 +153,14 @@ test("대체는 grounded이고 낱말이 겹치는 줄이 하나만 찾혔을 �
   let store = seeded();
   let result = accept(store, "decision", "배포는 목요일 오전에만 한다 | 근거: 배포는 목요일 오전에 하자 | 대체: #1b9d6bcd", { userMessages });
   assert.deepEqual([result.action, result.record.scope, result.record.supersedes, result.record.trust], ["replaced", "project-p1", "1b9d6bcd-0001", "grounded"]);
-  // agent 줄(근거가 맞지 않으면 낱말이 겹쳐도), 낱말이 겹치지 않는 grounded 줄, 없는 id, 두 범위에서 둘 이상 찾힌 id는
-  // replace를 부르지 않고 새로 남긴다
+  // agent 줄(근거가 맞지 않으면 낱말이 겹쳐도), 인용과 낱말이 겹치지 않는 grounded 줄, 대상의 글과 낱말이 겹치지 않는 grounded 줄,
+  // 없는 id, 두 범위에서 둘 이상 찾힌 id는 replace를 부르지 않고 새로 남긴다. 대상은 프롬프트에 보이는 id만 맞히면 되므로
+  // 새 글과 상관없는 기억을 대체로 지울 수 없게 한다.
   for (const content of [
     "배포는 목요일 오전에만 한다 | 대체: 1b9d6bcd",
     "배포는 목요일 오전에만 한다 | 근거: 배포는 수요일에 하자 | 대체: 1b9d6bcd",
     "배포는 목요일 오전에만 한다 | 근거: 그 방식으로 바꿔 주세요 | 대체: 1b9d6bcd",
+    "보고서는 목록으로 정리한다 | 근거: 보고서는 목록으로 정리해 줘 | 대체: 1b9d6bcd",
     "배포는 목요일 오전에만 한다 | 근거: 배포는 목요일 오전에 하자 | 대체: 0000aaaa",
     "배포는 목요일 오전에만 한다 | 근거: 배포는 목요일 오전에 하자 | 대체: abcdef12",
   ]) {
