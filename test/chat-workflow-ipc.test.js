@@ -25,6 +25,8 @@ function makeFeature(root) {
       shell: {},
     },
     storeRoot: root,
+    // 이 PC에 설치된 CLI를 찾거나 띄우지 않는다(설치된 것이 없는 상태).
+    capabilities: { defs: [], getRecord: () => null, discover: async () => [] },
   });
   feature.registerIpcHandlers();
   return {

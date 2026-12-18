@@ -73,6 +73,8 @@ function makeFeature(root, dialogResult = { canceled: true, filePaths: [] }, ext
       shell: {},
     },
     storeRoot: root,
+    // 이 PC에 설치된 CLI를 찾거나 띄우지 않는다(설치된 것이 없는 상태). 공급자가 필요한 시험은 extraOptions로 바꾼다.
+    capabilities: { defs: [], getRecord: () => null, discover: async () => [] },
     ...extraOptions,
   });
   feature.registerIpcHandlers();

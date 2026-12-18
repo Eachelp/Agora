@@ -4,7 +4,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 
-const { createCapabilityService } = require("../src/providers/provider-capabilities");
+const { createCapabilityService, defaultRunCommand } = require("../src/providers/provider-capabilities");
 const { createAccountSwitching } = require("../src/agora/account-switching");
 
 const onWindows = process.platform === "win32";
@@ -47,8 +47,9 @@ test("F153: where.exe 출력이 CP949로 깨져도 PATH를 직접 훑어 한글 
   assert.equal(codex.commandPath, real);
 });
 
-// 진짜 where.exe와 cmd.exe를 거치는 시험: 한글+공백 폴더의 .cmd를 기본 runCommand로 탐지한다.
-test("F153+F120: 한글과 공백이 든 폴더의 codex.cmd가 실제 탐지(where/cmd.exe)를 통과한다", { skip: !onWindows }, async (t) => {
+// 진짜 cmd.exe를 거치는 시험: 한글+공백 폴더의 .cmd를 PATH에서 찾아 기본 실행기(defaultRunCommand)로 탐지한다.
+// 이 PC에 설치된 CLI(%LOCALAPPDATA%의 agy 후보, where.exe로 찾은 것)는 띄우지 않게 만든 폴더 밖의 실행은 막는다.
+test("F153+F120: 한글과 공백이 든 폴더의 codex.cmd를 PATH에서 찾아 실제 cmd.exe로 탐지한다", { skip: !onWindows }, async (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "agora-detect-"));
   const dir = path.join(root, "한글 폴더", "npm");
   fs.mkdirSync(dir, { recursive: true });
@@ -63,6 +64,11 @@ test("F153+F120: 한글과 공백이 든 폴더의 codex.cmd가 실제 탐지(wh
     platform: "win32",
     env: process.env,
     home: root,
+    runCommand: (file, args, options) => {
+      const rel = path.relative(root, file);
+      const inRoot = rel && !rel.startsWith("..") && !path.isAbsolute(rel);
+      return inRoot ? defaultRunCommand(file, args, options) : Promise.resolve({ ok: false, stdout: "", stderr: "" });
+    },
     cache: { get: () => null, set: () => {} },
   });
   const codex = (await service.discover()).find((record) => record.id === "codex");
