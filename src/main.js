@@ -145,6 +145,8 @@ const chatFeature = createChatFeature({
     return Number.isFinite(megabytes) && megabytes > 0 ? Math.floor(megabytes * 1024 * 1024) : null;
   },
   geminiApi,
+  // 내장 기억 전역 스위치(settings.json의 builtinMemory, 없으면 켜짐). 부를 때마다 읽어 설정 저장이 바로 반영된다.
+  builtinMemoryOn: () => readSettings().builtinMemory !== false,
   anchorMind,
 });
 
@@ -359,6 +361,7 @@ function registerIpcHandlers() {
     if (typeof next.showAwaiting === "boolean") {
       patch.showAwaiting = next.showAwaiting;
     }
+    if (typeof next.builtinMemory === "boolean") patch.builtinMemory = next.builtinMemory;
     if (typeof next.autoStart === "boolean" && next.autoStart !== isAutoLaunchEnabled()) {
       toggleAutoLaunch();
     }
@@ -381,6 +384,8 @@ function registerIpcHandlers() {
     refreshTrayMenu();
     // 켜기·끄기가 바뀌었을 수 있으니 채팅 창의 기억 표시를 맞춘다(입구는 설정 저장을 모른다).
     if (patch.anchorMind) sendAnchorMindStatus(anchorMind.status());
+    // 기억 방식이 바뀌었을 수 있으니 열린 방의 문맥(누적 요약)과 프로젝트 목록의 기억 방식을 맞춘다.
+    if (patch.anchorMind || Object.hasOwn(patch, "builtinMemory")) chatFeature.refreshMemorySettings();
     return { ok: true, data: await getSettingsData() };
   });
   ipcMain.handle("settings:account", async (_event, input) => {
@@ -645,6 +650,7 @@ async function getSettingsData({ forceUsage = false, refreshGeminiKey = false } 
     usage: [claude.usage, codexUsage, agy.usage],
     // 키 값이 아니라 출처만("agora" | "atelier" | "none").
     geminiKey: await geminiApi.keyStatus({ refresh: refreshGeminiKey }),
+    builtinMemory: settings.builtinMemory !== false,
     anchorMind: { enabled, folder, startCommand, stopCommand, status: anchorMind.status() },
   };
 }

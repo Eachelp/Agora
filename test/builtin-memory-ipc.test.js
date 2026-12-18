@@ -458,3 +458,18 @@ test("내장 방식에서도 작업자와 토론 참가자는 기억 블록을 �
   assert.deepEqual(discussionSaved, []);
   assert.deepEqual(agentTexts(room), [answer, answer, answer]);
 });
+
+test("설정 창의 '내장 기억 사용'은 settings.json의 builtinMemory로 저장되고(없으면 켜짐), 바뀌면 열린 방과 목록의 기억 방식을 맞춘다", () => {
+  const read = (file) => fs.readFileSync(path.join(__dirname, "..", file), "utf8");
+  const main = read("src/main.js");
+  const settings = read("src/settings.js");
+  assert.match(read("src/settings.html"), /<input id="builtin-memory-enabled" type="checkbox" \/>/);
+  assert.match(settings, /\$\("#builtin-memory-enabled"\)\.checked = state\.builtinMemory !== false;/);
+  assert.match(settings, /builtinMemory: \$\("#builtin-memory-enabled"\)\.checked,/);
+  // main은 부를 때마다 설정을 읽어 넘기고, 불 값만 저장하며, 두 스위치 중 하나가 바뀌면 채팅 쪽을 맞춘다.
+  assert.match(main, /builtinMemoryOn: \(\) => readSettings\(\)\.builtinMemory !== false,/);
+  assert.match(main, /if \(typeof next\.builtinMemory === "boolean"\) patch\.builtinMemory = next\.builtinMemory;/);
+  assert.match(main, /if \(patch\.anchorMind \|\| Object\.hasOwn\(patch, "builtinMemory"\)\) chatFeature\.refreshMemorySettings\(\);/);
+  assert.ok(main.indexOf("writeSettings(patch);") < main.indexOf("chatFeature.refreshMemorySettings()"), "저장한 뒤에 맞춘다");
+  assert.match(main, /builtinMemory: settings\.builtinMemory !== false,/);
+});
