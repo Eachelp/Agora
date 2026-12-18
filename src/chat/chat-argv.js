@@ -95,13 +95,17 @@ function envValue(env, key) {
   return value || null;
 }
 
-// 이 실행에만 더할 환경 변수. 없으면 null(상위 환경 그대로). 사용자가 이미 정한 값은 덮지 않는다.
-function agentRunEnv({ providerId, questionToolAttached = false, env = process.env } = {}) {
+// 이 실행에만 더할 환경 변수. 없으면 null(상위 환경 그대로).
+function agentRunEnv({ providerId, questionToolAttached = false, env = process.env, platform = process.platform } = {}) {
+  // Windows의 agy는 자동 업데이트 확인이 숨겨 띄운 실행에서도 자기 콘솔 창을 연다(CodePet 4d63ced). Agora가 띄우는
+  // 실행에서는 늘 원하지 않으므로 사용자가 켜 둔 값도 덮는다.
+  if (providerId === "agy") return platform === "win32" ? { AGY_CLI_DISABLE_AUTO_UPDATE: "true" } : null;
   if (providerId !== "claude") return null;
   const extra = {};
   // Claude CLI는 MCP 도구 호출마다 시간 제한을 둔다. 사용자가 답을 고민하는 동안 도구 호출이 끊기지 않게
   // 질문 중계소의 대기 상한(30분)보다 5분 길게 둔다. 질문 도구를 붙이지 않은 실행에는 더하지 않는다.
   if (questionToolAttached) extra.MCP_TOOL_TIMEOUT = String(QUESTION_TOOL_TIMEOUT_SEC * 1000);
+  // 대기 상한은 사용자가 이미 정한 값을 덮지 않는다.
   if (envValue(env, CLAUDE_BACKGROUND_WAIT_ENV) === null) extra[CLAUDE_BACKGROUND_WAIT_ENV] = "0";
   return Object.keys(extra).length > 0 ? extra : null;
 }

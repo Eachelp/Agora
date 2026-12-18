@@ -12,6 +12,7 @@ const { rateWindowLabel } = require("./codex-usage-label");
 const { readCodexRateLimits } = require("./providers/codex");
 const { killTree } = require("./chat/chat-agent-runner");
 const { normalizeAgyQuota } = require("./provider-usage");
+const { agentRunEnv } = require("./chat/chat-argv");
 
 // 사용량 막대를 다시 묻는 최소 간격. 예전 직접 조회의 캐시와 같다(설정 창의 [새로고침]은 force로 건너뛴다).
 const USAGE_TTL_MS = 60000;
@@ -199,8 +200,31 @@ function runClaudeUsageCommand(options) {
   return runUsageCommand({ ...options, args: CLAUDE_USAGE_ARGS, cliName: "Claude CLI" });
 }
 
-function runAgyUsageCommand(options) {
-  return runUsageCommand({ timeoutMs: AGY_USAGE_TIMEOUT_MS, ...options, args: AGY_USAGE_ARGS, cliName: "agy" });
+// agy 1.5.x는 로그인이 풀려 있으면 print 모드에서도 브라우저를 여는 도우미를 띄울 수 있다(CodePet c0de98b). 이 실행에서는
+// PATH·BROWSER를 비워 그 도우미를 찾지 못하게 한다. 자격 증명은 그대로 읽게 둔다: Windows는 API로 읽고, macOS·Linux는
+// 자격 증명 도구 하나만 둔 임시 폴더를 PATH로 준다. 받은 env는 Claude·Codex 조회와 같은 객체라 고치지 않고 복사한다.
+async function runAgyUsageCommand({ env = process.env, platform = process.platform, ...options }) {
+  const agyEnv = { ...env, ...agentRunEnv({ providerId: "agy", env, platform }) };
+  for (const key of Object.keys(agyEnv)) {
+    if (/^(path|browser)$/i.test(key)) delete agyEnv[key];
+  }
+  agyEnv.PATH = "";
+  let helperDir = null;
+  try {
+    if (platform === "win32") {
+      agyEnv.NoDefaultCurrentDirectoryInExePath = "1";
+    } else {
+      const credentialTool = platform === "darwin" ? "/usr/bin/security" : "/usr/bin/secret-tool";
+      if (fs.existsSync(credentialTool)) {
+        helperDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "agora-agy-"));
+        await fs.promises.symlink(credentialTool, path.join(helperDir, path.basename(credentialTool)));
+        agyEnv.PATH = helperDir;
+      }
+    }
+    return await runUsageCommand({ timeoutMs: AGY_USAGE_TIMEOUT_MS, ...options, env: agyEnv, args: AGY_USAGE_ARGS, cliName: "agy" });
+  } finally {
+    if (helperDir) await fs.promises.rm(helperDir, { recursive: true, force: true });
+  }
 }
 
 // App Server의 rateLimits를 막대로 바꾼다. 기본 한도(rateLimits)의 두 구간과, 따로 오는 한도(rateLimitsByLimitId)의 구간.
@@ -242,6 +266,7 @@ function createOfficialUsage({
   codexRequest = readCodexRateLimits,
   cwd = null,
   env = process.env,
+  platform = process.platform,
   now = () => Date.now(),
   claudeTimeoutMs = CLAUDE_USAGE_TIMEOUT_MS,
   agyTimeoutMs = AGY_USAGE_TIMEOUT_MS,
@@ -286,7 +311,7 @@ function createOfficialUsage({
       throw new Error(`직전 조회가 응답 시간 초과로 끝나 ${minutes}분 뒤에 다시 조회합니다`);
     }
     return cached(id, force, async () => {
-      const result = await run({ ...command, cwd: neutralDir(), env, spawnFn, timeoutMs, killTreeFn });
+      const result = await run({ ...command, cwd: neutralDir(), env, platform, spawnFn, timeoutMs, killTreeFn });
       if (result.timedOut) {
         timedOutAt.set(id, now());
         throw new Error(`응답 시간 초과(${Math.round(CLAUDE_TIMEOUT_BACKOFF_MS / 60000)}분 뒤에 다시 조회합니다)`);

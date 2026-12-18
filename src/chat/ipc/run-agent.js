@@ -168,7 +168,7 @@ function createRunAgent(ctx) {
         ...(hardOutputLimitBytes ? { hardOutputLimitBytes } : {}),
         onRawChunk: rawLog.write,
       };
-      // Claude 실행에만 더하는 환경 변수(질문 도구의 MCP 시간 제한, 백그라운드 작업 대기 상한 해제). → chat-argv.js agentRunEnv
+      // 이 실행에만 더하는 환경 변수(Claude의 MCP 시간 제한·백그라운드 작업 대기 상한 해제, Windows AGY의 자동 업데이트 끄기). → chat-argv.js agentRunEnv
       const extraEnv = agentRunEnv({ providerId: agent.id, questionToolAttached: invocation.questionToolAttached });
       if (extraEnv) harnessInvocation.extraEnv = extraEnv;
       // 대화 턴은 매번 새 CLI 프로세스로 돈다(세션을 이어 붙이지 않는다).

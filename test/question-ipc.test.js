@@ -432,9 +432,9 @@ test("질문 도구를 붙이지 않는 실행은 질문 도구 인자도 MCP �
   await waitFor(() => captured.length === 1);
   await env.invoke("chat:send", { sessionId: env.sessionId, text: "@agy 안녕" });
   await waitFor(() => captured.length === 2);
-  // Claude는 백그라운드 작업 대기 상한만 풀고(질문 도구와 무관하다), AGY에는 아무것도 더하지 않는다.
+  // Claude는 백그라운드 작업 대기 상한만 풀고(질문 도구와 무관하다), AGY에는 Windows에서 자동 업데이트 끄기만 더한다.
   assert.deepEqual(captured[0].extraEnv, { CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: "0" });
-  assert.equal("extraEnv" in captured[1], false);
+  assert.deepEqual(captured[1].extraEnv, process.platform === "win32" ? { AGY_CLI_DISABLE_AUTO_UPDATE: "true" } : undefined);
   for (const invocation of captured) {
     assert.equal(invocation.argv.some((arg) => /^--mcp-config$|agora_user_question|^--allowedTools$/.test(arg)), false);
     assert.doesNotMatch(invocation.prompt, /ask_user|agora_user_question/);

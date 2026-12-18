@@ -189,6 +189,31 @@ test("agy는 인자 배열 [-p, /usage, --output-format, json]으로, 입력을 
   assert.ok(fs.existsSync(call.options.cwd));
 });
 
+// agy 1.5.x는 로그인이 풀려 있으면 print 모드에서도 브라우저를 여는 도우미를 띄울 수 있다(CodePet c0de98b).
+test("Windows에서 agy /usage는 PATH·BROWSER를 비우고 현재 폴더 검색과 자동 업데이트 확인을 끈 환경으로 띄우며, 받은 환경은 바꾸지 않는다", async (t) => {
+  const env = Object.freeze({
+    Path: "C:\\Windows\\System32", browser: "firefox", SystemRoot: "C:\\Windows", AGY_CLI_DISABLE_AUTO_UPDATE: "false",
+  });
+  const { usage, spawn } = agyService(t, { env, platform: "win32" });
+  await usage.agy();
+  assert.deepEqual(spawn.calls[0].options.env, {
+    SystemRoot: "C:\\Windows", PATH: "", NoDefaultCurrentDirectoryInExePath: "1", AGY_CLI_DISABLE_AUTO_UPDATE: "true",
+  });
+  await usage.claude().catch(() => {});
+  assert.equal(spawn.calls[1].options.env, env, "Claude 조회는 받은 환경 그대로 띄운다");
+});
+
+test("macOS·Linux에서 agy /usage는 BROWSER를 빼고 PATH에 자격 증명 도구 말고는 두지 않으며, 그 임시 폴더는 조회 뒤 지운다", async (t) => {
+  const env = Object.freeze({ PATH: "/usr/bin:/bin", BROWSER: "firefox", HOME: "/home/u" });
+  for (const platform of ["darwin", "linux"]) {
+    const { usage, spawn } = agyService(t, { env, platform });
+    await usage.agy();
+    const { PATH, ...rest } = spawn.calls[0].options.env;
+    assert.deepEqual(rest, { HOME: "/home/u" }, platform);
+    assert.ok(PATH === "" || (PATH.startsWith(os.tmpdir()) && !fs.existsSync(PATH)), `${platform}: ${PATH}`);
+  }
+});
+
 test("60초 안에는 다시 띄우지 않고, 새로 고침·계정 변경(clearUsageCache('agy'))이면 다시 읽는다", async (t) => {
   let clock = 1000;
   const { usage, spawn } = agyService(t, { clock: () => clock });

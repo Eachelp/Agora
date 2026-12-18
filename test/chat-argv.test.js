@@ -30,7 +30,17 @@ test("Claude 실행만 백그라운드 작업 대기 상한을 풀고, 사용자
   });
   // 다른 CLI에는 더하지 않는다.
   assert.equal(agentRunEnv({ providerId: "codex", questionToolAttached: true, env: {} }), null);
-  assert.equal(agentRunEnv({ providerId: "agy", env: {} }), null);
+  assert.equal(agentRunEnv({ providerId: "agy", env: {}, platform: "linux" }), null);
+});
+
+// Windows의 agy는 자동 업데이트 확인이 숨겨 띄운 실행에서도 자기 콘솔 창을 연다(CodePet 4d63ced).
+test("Windows의 AGY 실행만 자동 업데이트 확인을 끄고, 사용자가 켜 둔 값도 덮는다", () => {
+  const update = { AGY_CLI_DISABLE_AUTO_UPDATE: "true" };
+  assert.deepEqual(agentRunEnv({ providerId: "agy", env: {}, platform: "win32" }), update);
+  assert.deepEqual(agentRunEnv({ providerId: "agy", env: { AGY_CLI_DISABLE_AUTO_UPDATE: "false" }, platform: "win32" }), update);
+  assert.equal(agentRunEnv({ providerId: "agy", env: {}, platform: "darwin" }), null);
+  assert.equal(agentRunEnv({ providerId: "codex", env: {}, platform: "win32" }), null);
+  assert.equal(agentRunEnv({ providerId: "claude", env: {}, platform: "win32" }).AGY_CLI_DISABLE_AUTO_UPDATE, undefined);
 });
 
 const CHAT_CWD = "C:\\Users\\u\\.agora\\runtime\\chat";
