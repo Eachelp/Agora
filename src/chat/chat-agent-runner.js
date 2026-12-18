@@ -1,4 +1,4 @@
-const { spawn, spawnSync } = require("node:child_process");
+const { spawn } = require("node:child_process");
 const fs = require("node:fs");
 const { StringDecoder } = require("node:string_decoder");
 const { buildRunMetrics } = require("./chat-run-metrics");
@@ -6,6 +6,7 @@ const { isInternalToolError, isAgyDenyRuleError } = require("../providers/agy");
 const { detectRateLimit, rateLimitMessage, RATE_LIMITED_STOP_REASON } = require("./rate-limit-signal");
 const { createRunTurns } = require("./run-turns");
 const { createTailBuffer } = require("./tail-buffer");
+const { killTree, useSynchronousTreeKill } = require("./process-tree");
 
 // 에이전트 작업은 며칠간 이어질 수도 있으므로 기본 실행 시간 제한을 두지 않습니다.
 // timeoutMs는 테스트나 명시적인 호출자가 양수를 전달한 경우에만 적용됩니다.
@@ -156,78 +157,6 @@ function compactToLength(text, limit) {
   return header + notice + body.slice(0, headLength) + body.slice(-tailLength);
 }
 
-// taskkill이 끝나기 전에 같은 자식을 다시 죽이려는 호출(출력 폭주 중 반복 등)은 무시합니다.
-const treeKillStarted = new WeakSet();
-
-// taskkill이 이 시간 안에 끝나지 않으면 더 기다리지 않고 직계 프로세스를 직접 끕니다. taskkill이 끝나지 않는
-// 환경(Codex 샌드박스 등)에서는 기다리기만 하면 CLI가 남고 실행도 끝나지 않았습니다. 이때 손자 프로세스는 남을 수 있습니다.
-const TREE_KILL_TIMEOUT_MS = 5000;
-
-// 앱 종료 경로 전용. 비동기 taskkill은 앱이 먼저 사라지면 함께 죽어(자식 프로세스 묶음) CLI가 남으므로,
-// 종료가 시작된 뒤에는 taskkill이 끝날 때까지 기다린다. 앱이 곧 끝나므로 되돌리지 않는다.
-let killTreeSynchronously = false;
-function useSynchronousTreeKill() {
-  killTreeSynchronously = true;
-}
-
-// timeoutMs·spawnTaskkill은 시험에서 끝나지 않는 taskkill을 흉내 낼 때만 넘깁니다.
-function killTree(child, platform = process.platform, { timeoutMs = TREE_KILL_TIMEOUT_MS, spawnTaskkill = spawn } = {}) {
-  if (!child || child.killed || child.exitCode != null) return;
-  if (platform === "win32") {
-    // 이미 비동기 taskkill이 걸린 자식도 종료 경로에서는 끝까지 기다려 다시 죽인다.
-    if (treeKillStarted.has(child) && !killTreeSynchronously) return;
-    treeKillStarted.add(child);
-    const killSelf = () => {
-      try {
-        child.kill();
-      } catch {
-        // 이미 끝난 프로세스면 끌 것이 없다.
-      }
-    };
-    if (!child.pid) {
-      killSelf();
-      return;
-    }
-    // shell(cmd.exe) 경유 실행 시 자식까지 함께 종료해야 합니다.
-    // taskkill이 트리를 훑기 전에 부모를 먼저 죽이면 자손이 고아로 남으므로,
-    // taskkill이 끝난 뒤(또는 실행 자체가 막혔을 때)에만 직계 프로세스를 닫습니다.
-    try {
-      if (killTreeSynchronously) {
-        spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true, timeout: timeoutMs });
-        killSelf();
-        return;
-      }
-      const killer = spawnTaskkill("taskkill", ["/pid", String(child.pid), "/T", "/F"], {
-        windowsHide: true,
-        stdio: "ignore",
-      });
-      let finished = false;
-      const finish = () => {
-        if (finished) return;
-        finished = true;
-        clearTimeout(guard);
-        killSelf();
-      };
-      // 시간 안에 끝나지 않은 taskkill은 그대로 두되(늦게라도 끝나면 남은 자손을 정리한다) 앱이나 시험이
-      // 끝나는 것을 붙잡지 않게 놓아 준다. 출력을 받지 않으므로(stdio ignore) 열린 파이프도 없다.
-      const guard = setTimeout(() => {
-        try {
-          killer.unref();
-        } catch {
-          // 놓아 주지 못해도 직계 프로세스는 바로 아래에서 끈다.
-        }
-        finish();
-      }, timeoutMs);
-      killer.on("error", finish);
-      killer.on("close", finish);
-    } catch {
-      killSelf();
-    }
-  } else {
-    child.kill("SIGTERM");
-  }
-}
-
 // 프로바이더 프로세스 1회 실행.
 // - argv는 chat-argv가 만든 검증된 배열이며, 프롬프트는 provider transport에 따라 stdin/argv로 전달합니다.
 // - parseLine이 있으면 stdout을 줄 단위로 정규화 이벤트로 바꿔 onEvent로 알립니다.
@@ -253,6 +182,8 @@ function runAgentProcess({
   requireFinal = null,
   // 이 실행에만 더할 환경 변수(없으면 상위 환경 그대로). 질문 도구를 붙인 Claude 실행의 MCP_TOOL_TIMEOUT에 쓴다.
   extraEnv = null,
+  // 시험에서 가짜 자식 프로세스를 넣을 때만 넘깁니다.
+  spawnFn = spawn,
 }) {
   // 호출자가 명시한 경우에만 구조화된 final을 요구한다. 일반 채팅은 CLI 버전
   // 호환을 위해 중간 출력을 최종 결과로 승격하는 fallback을 쓴다.
@@ -371,10 +302,12 @@ function runAgentProcess({
     const command = needsShell ? quoteForShell(commandPath) : commandPath;
     const args = needsShell ? executionArgv.map(quoteArgForShell) : executionArgv;
     try {
-      child = spawn(command, args, {
+      child = spawnFn(command, args, {
         cwd,
         shell: Boolean(needsShell),
         windowsHide: true,
+        // macOS·Linux: 자기 프로세스 그룹으로 띄워 중지할 때 손자까지 함께 끝낸다(process-tree.js).
+        detached: platform !== "win32",
         stdio: ["pipe", "pipe", "pipe"],
         ...(extraEnv ? { env: { ...process.env, ...extraEnv } } : {}),
       });
@@ -828,6 +761,7 @@ function runAgentProcess({
 
 module.exports = {
   runAgentProcess,
+  // 로그인·사용량·AnchorMind·앱 종료 경로가 여기서 가져다 쓴다(구현은 process-tree.js).
   killTree,
   useSynchronousTreeKill,
   quoteForShell,
