@@ -602,7 +602,7 @@ AnchorMind 블록 상한 2,500자(`anchormind-client.js:22`, AGY 명령줄 24,57
 | 그 밖 | 끔 |
 
 - **AnchorMind 프로젝트가 전역이 꺼졌다고 내장으로 넘어가지 않는 이유.** 명세 정해진 것 2가 "두 방식에 함께 쓰거나 서로 옮기지 않는다"고 한다. 설정 화면이 "AnchorMind(애드온 꺼짐)"으로 보여 주므로, 사용자가 직접 내장으로 바꿀 수 있다.
-- **`anchormind`는 v1.6.1 `anchorMindProject()`(`project-memory.js:27-31`)가 참인 경우와 같다.** 두 칸이 함께 켜지는 일은 쓰기에서 막는다. 프로젝트 고치기(`channels-projects.js:54-60`)가 `memoryOff: true`를 받으면 `anchorMindEnabled`를 끄고, `anchorMindEnabled: true`를 받으면 `memoryOff`를 끈다.
+- **`anchormind`는 v1.6.1 `anchorMindProject()`(`project-memory.js:27-31`)가 참인 경우와 같다.** 두 칸이 함께 켜지는 일은 쓰기에서 막는다. 프로젝트 고치기(`channels-projects.js:54-60`)가 `memoryOff: true`를 받으면 `anchorMindEnabled`를 끄고, `anchorMindEnabled: true`를 받으면 `memoryOff`를 끈다. 둘 다 `true`로 오면 끔이 남는다.
 - **내장 전역 스위치.** `main.js`는 `builtinMemoryOn: () => readSettings().builtinMemory !== false`를 넘긴다. 부를 때마다 설정을 읽는 꼴은 `geminiApi`의 `getMode`(`main.js:125`)와 같다. 옵션이 없으면 꺼짐이라, 기존 시험의 `createChatFeature`는 지금과 같다.
 
 ### 9.3 방 이음매 (`rooms.js:104-109`)
@@ -617,8 +617,8 @@ AnchorMind 블록 상한 2,500자(`anchormind-client.js:22`, AGY 명령줄 24,57
 
 ### 9.4 화면에 알리기
 
-- `sessionsPayload`(`sessions.js:123-135`)의 프로젝트마다 실효 `memoryMode`를 계산해 넣는다.
-- 설정 저장(`main.js:365-383`)은 `builtinMemory` 불 값을 받는다. `builtinMemory`나 `anchorMind`가 바뀌면 `chatFeature.refreshMemorySettings()`를 부른다. 이 함수는 열린 방의 `roomMeta`를 다시 만들고(누적 요약이 방식을 따르므로) 세션 목록을 다시 보낸다.
+- `sessionsPayload`(`sessions.js:123-135`)의 프로젝트마다 실효 `memoryMode`를 계산해 넣는다. 프로젝트 설정의 "내장(설정에서 꺼짐)"(11.4)이 읽도록 내장 전역 스위치 `builtinMemoryOn`도 프로젝트마다 싣는다(목록마다 한 번 읽는다).
+- 설정 저장(`main.js:365-383`)은 `builtinMemory` 불 값을 받는다. `builtinMemory`나 `anchorMind`가 바뀌면 `chatFeature.refreshMemorySettings()`를 부른다. 설정 창은 두 칸을 늘 보내므로, 보낸 칸이 아니라 저장 전과 뒤의 실효 값(내장 전역, AnchorMind 전역)을 비교한다. 이 함수는 열린 방의 `roomMeta`를 다시 만들고(누적 요약이 방식을 따르므로) 세션 목록을 다시 보낸다.
 - `getSettingsData`(`main.js:648` 근처)는 `builtinMemory`를 돌려준다.
 
 ## 10. 들여오기 (2-E)
@@ -695,7 +695,7 @@ AnchorMind 블록 상한 2,500자(`anchormind-client.js:22`, AGY 명령줄 24,57
 
 ### 11.4 설정 (2-C)
 
-- **설정 창.** `settings.html`의 "기억 애드온" 절(`:236-253`) 위에 체크 상자 "내장 기억 사용"(`#builtin-memory-enabled`)을 둔다. `settings.js`는 읽고 저장하는 데 약 6줄을 쓴다(상한까지 15줄 남음, `test/file-size.test.js:19`).
+- **설정 창.** `settings.html`의 "기억 애드온" 절(`:236-253`) 위에 새 "기억" 절을 두고, 그 안에 체크 상자 "내장 기억 사용"(`#builtin-memory-enabled`)과 프로젝트마다 방식은 프로젝트 설정에서 고른다는 설명을 둔다. `settings.js`는 읽고 저장하는 데 약 6줄을 쓴다(상한까지 15줄 남음, `test/file-size.test.js:19`).
 - **프로젝트 설정.** `project-settings.js:171-234`의 AnchorMind 체크 상자를 "기억 방식" 선택 상자로 바꾼다. 선택지는 내장 / AnchorMind / 끔이다.
   - AnchorMind 선택지는 AnchorMind 전역이 켜져 있거나 이 프로젝트가 이미 AnchorMind일 때만 있다. 전역이 꺼져 있으면 "AnchorMind(애드온 꺼짐)"으로 보인다.
   - 내장 선택지는 전역이 꺼져 있으면 "내장(설정에서 꺼짐)"으로 보인다.
@@ -756,13 +756,13 @@ AnchorMind 블록 상한 2,500자(`anchormind-client.js:22`, AGY 명령줄 24,57
 
 | 기준(명세) | 시험 |
 |---|---|
-| 1 `REMEMBER:` 줄이 화면에서 빠지고 저장, 등급 다름 | `builtin-memory-ipc`: "내장 프로젝트에서 답 끝 REMEMBER 줄은 말풍선에서 빠지고, 근거 있는 줄은 사용자 발언·없는 줄은 AI 추정으로 저장된다" · "내용과 무관한 흔한 인용('네 그렇게 해 주세요')을 단 개인 줄은 개인 범위에 들어가지 않는다", `builtin-memory-intake` 근거 시험 |
+| 1 `REMEMBER:` 줄이 화면에서 빠지고 저장, 등급 다름 | `builtin-memory-ipc`: "내장 프로젝트에서 답 끝 REMEMBER 줄은 말풍선에서 빠지고, 근거 있는 줄은 사용자 발언·없는 줄은 AI 추정으로 저장되며, 토큰은 가려서 저장된다" · "내용과 무관한 흔한 인용('네 그렇게 해 주세요')을 단 개인 줄은 개인 범위에 들어가지 않는다" · "앞선 에이전트 답에만 있는 말을 따온 개인 줄은 AI 추정으로 프로젝트 범위에 남는다" · "사용자 메시지는 최근 8개만 근거가 된다: …", `builtin-memory-intake` 근거 시험 |
 | 2 관련 질문엔 실리고 무관 질문엔 안 실림 | `builtin-memory-ipc`: "관련 질문의 프롬프트에는 그 기억이 실리고 무관 질문에는 기억 블록이 없다", `builtin-memory-select` 부록 A·B 시험. 부록 B의 새 무관 질문에는 실리는 것이 있다(6.3, 12.4의 4) |
 | 3 고치기·고정·지우기가 다음 턴에 반영 | `builtin-memory-ipc`: "chat:memories:update·delete 뒤 다음 사용자 메시지의 프롬프트가 바뀐 글·고정·빠짐을 보인다" |
-| 4 AnchorMind 프로젝트의 프롬프트·저장 경로가 v1.6.1과 같다 | `test/anchormind-{prompt,room,ipc,client,process}.test.js`와 `test/fixtures/question-golden.json`을 **고치지 않고** 통과, `builtin-memory-ipc`: "AnchorMind 프로젝트는 누적 요약·AnchorMind 블록·v1.6.1 안내문이 그대로이고, 기억 탭 목록을 불러도 memory/builtin에 파일이 생기지 않는다" |
+| 4 AnchorMind 프로젝트의 프롬프트·저장 경로가 v1.6.1과 같다 | `test/anchormind-{prompt,room,ipc,client,process}.test.js`와 `test/fixtures/question-golden.json`을 **고치지 않고** 통과, `builtin-memory-ipc`: "AnchorMind 프로젝트는 누적 요약·AnchorMind 블록·v1.6.1 안내문이 그대로이고, 기억 탭 목록을 불러도 memory/builtin에 파일이 생기지 않는다" · "기록 담당 요약: AnchorMind면 v1.6.1처럼 Memory Bank에 덧붙이고 내장 기억에는 쓰지 않는다. …" |
 | 5 끔·전체 스위치 꺼짐이면 블록·안내문 없음 | `builtin-memory-ipc`: "기억 방식 끔과 내장 전역 꺼짐에서 프롬프트에 기억 블록·REMEMBER 안내문·누적 요약이 없다" |
 | 6 Memory Bank 들여오기, 원본 그대로, 두 번 안 함 | `builtin-memory-import` 전부, `builtin-memory-ipc`: "내장 프로젝트의 첫 recall이 .md를 들여오고 다시 열어도 늘지 않는다" |
-| 7 비밀값 가려 저장 | `builtin-memory-store` 가리기 시험, `builtin-memory-ipc`: "REMEMBER 줄의 토큰은 가려서 저장된다" |
+| 7 비밀값 가려 저장 | `builtin-memory-store` 가리기 시험, `builtin-memory-ipc`: 기준 1의 첫 시험("…토큰은 가려서 저장된다") |
 | 8 5,000건에서 50ms | `builtin-memory-select`: 두 범위에 5,000건씩, 글 60~300자, 2,000자 질의(낱말 32개가 차는 것). 글은 주제 낱말 수십 개에 조사를 붙여 만들어 낱말이 실제로 겹치게 한다(후보가 수천 건 나오게, 6.6). 레코드마다 유형·등급·나이·쓰임을 섞어 선명도 계산까지 재게 한다. 무작위 음절이면 후보가 0건이라 순위·예산 채우기를 재지 못한다. 한 번 미리 고른 뒤 5회의 **최솟값**이 50ms 이하. 여러 작업자가 함께 시험을 돌리면 벽시계가 흔들리므로 중앙값이 아니라 최솟값을 본다. 준비는 JSONL 파일을 직접 써서 한다 |
 
 `builtin-memory-ipc.test.js`는 다음처럼 띄운다.

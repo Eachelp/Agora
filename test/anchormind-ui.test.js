@@ -140,11 +140,12 @@ test("방 머리줄: 앱 전체 스위치와 이 프로젝트의 스위치가 �
   assert.match(section("function renderHeader()", "const orchestrator = sessionMeta?.orchestrator"), /renderAnchorMindStatus\(\);/);
 });
 
-test("프로젝트 설정: '기억 방식'은 내장·AnchorMind·끔이고, AnchorMind는 앱 전체 스위치를 켰거나 이미 쓰는 프로젝트에만 두며 미분류에는 두지 않고, 바꿨을 때 달라진 칸만 보낸다", async () => {
+test("프로젝트 설정: '기억 방식'은 내장·AnchorMind·끔이고, AnchorMind는 앱 전체 스위치를 켰거나 이미 쓰는 프로젝트에만 두며 미분류에는 두지 않고, 바꿨을 때 달라진 칸만 보낸다. 삭제 확인은 내장 기억도 지운다고 알린다", async () => {
   const patches = [];
+  const asked = [];
   const open = (project, status = { enabled: true }) => {
     const ui = load([section("function openProjectSettings(", "function openNewProjectPopover(")], {
-      anchorMindStatus: status, agents: [], applyFullState() {}, confirmInApp: async () => true,
+      anchorMindStatus: status, agents: [], applyFullState() {}, confirmInApp: async (message) => { asked.push(message); return false; },
       window: { chatApi: { projectsUpdate: async (_id, patch) => { patches.push(plain(patch)); return {}; } } },
     });
     ui.openProjectSettings({}, { name: "P", context: "", defaultPermissionMode: "chat", defaultAgents: {}, ...project });
@@ -180,6 +181,11 @@ test("프로젝트 설정: '기억 방식'은 내장·AnchorMind·끔이고, Anc
   assert.deepEqual(options(kept)[1], ["anchormind", "AnchorMind(애드온 꺼짐)"]);
   assert.equal(select(kept).value, "anchormind");
   assert.deepEqual(await save(kept), {}, "전역이 꺼진 동안 저장해도 AnchorMind 프로젝트의 값은 그대로다");
+
+  // 프로젝트를 지우면 내장 기억 범위도 지우므로(2.6) 삭제 확인에 적는다(11.3).
+  button(open({ id: "p" }).popover, "프로젝트 삭제").click();
+  await settle();
+  assert.deepEqual(asked, ["\"P\" 프로젝트를 삭제할까요?\n포함된 대화는 분류되지 않음으로 이동합니다. 이 프로젝트의 내장 기억도 함께 지워집니다."]);
 });
 
 // 프로젝트 기록 팝오버를 실제 chat.js 구간으로 연다. 목록·지우기·고치기 호출은 calls에 쌓는다.

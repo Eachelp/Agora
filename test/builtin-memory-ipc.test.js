@@ -200,6 +200,31 @@ test("내용과 무관한 흔한 인용('네 그렇게 해 주세요')을 단 �
   assert.deepEqual(logged(app, `project-${projectId}`).map((r) => [r.trust, r.text]), [["grounded", "보고서 제목은 굵게 쓴다"]]);
 });
 
+// 근거는 이 답 앞의 사용자 메시지 최근 8개다(3.6, 5.1의 2). 에이전트가 제 앞 답을 따와 근거·개인 범위·대체를 얻지 못하게 한다.
+test("앞선 에이전트 답에만 있는 말을 따온 개인 줄은 AI 추정으로 프로젝트 범위에 남는다", async (t) => {
+  const app = makeApp(t, { answers: [
+    "앞으로 답변은 존댓말로 쓰겠습니다.",
+    "네.\nREMEMBER: 선호 | 답변은 존댓말로 쓴다 | 범위: 개인 | 근거: 앞으로 답변은 존댓말로 쓰겠습니다",
+  ] });
+  const { projectId, sessionId } = await newProject(app, "말투");
+  await app.ask(sessionId, "@claude 말투를 정해 줘");
+  await app.ask(sessionId, "@claude 좋아");
+  assert.deepEqual(logged(app, `project-${projectId}`).map((r) => [r.trust, r.text, r.source.quote]), [["agent", "답변은 존댓말로 쓴다", undefined]]);
+  assert.deepEqual(logged(app, "user"), []);
+});
+
+test("사용자 메시지는 최근 8개만 근거가 된다: 9번째 앞 메시지만 맞는 인용은 AI 추정, 8번째 앞은 사용자 발언이다", async (t) => {
+  const app = makeApp(t, { answers: [...Array(8).fill("네."),
+    "네.\nREMEMBER: 선호 | 회의록은 표 형식으로 쓴다 | 근거: 회의록은 항상 표 형식으로 써 줘\nREMEMBER: 선호 | 보고서 제목은 굵게 쓴다 | 근거: 보고서 제목은 항상 굵게 써 줘"] });
+  const { projectId, sessionId } = await newProject(app, "안건");
+  const asked = ["@claude 회의록은 항상 표 형식으로 써 줘", "@claude 보고서 제목은 항상 굵게 써 줘", ...Array.from({ length: 7 }, (_, i) => `@claude 다음 안건 ${i + 1}번`)];
+  for (const text of asked) await app.ask(sessionId, text);
+  assert.deepEqual(logged(app, `project-${projectId}`).map((r) => [r.trust, r.text]), [
+    ["agent", "회의록은 표 형식으로 쓴다"],
+    ["grounded", "보고서 제목은 굵게 쓴다"],
+  ]);
+});
+
 test("관련 질문의 프롬프트에는 그 기억이 실리고 무관 질문에는 기억 블록이 없다", async (t) => {
   const app = makeApp(t, { answers: ["정했습니다.\nREMEMBER: 결정 | 배포는 금요일 오후에만 한다 | 근거: 배포는 금요일 오후에만 하자"] });
   const { sessionId } = await newProject(app, "배포");
@@ -218,7 +243,7 @@ test("관련 질문의 프롬프트에는 그 기억이 실리고 무관 질문�
   assert.ok(unrelated.includes(GUIDE));
 });
 
-test("store를 고치고 고정하고 지운 것이 다음 사용자 메시지의 프롬프트에 바로 보인다", async (t) => {
+test("store를 고치고 고정하고 지운 것이 다음 사용자 메시지의 프롬프트에 바로 보이고, 고정만으로 실린 것은 쓰임으로 세지 않는다", async (t) => {
   const app = makeApp(t);
   const { projectId, sessionId } = await newProject(app, "배포");
   await app.ask(sessionId, "@claude 안녕");
@@ -230,11 +255,13 @@ test("store를 고치고 고정하고 지운 것이 다음 사용자 메시지�
   const tests = add("배포 전에는 시험을 모두 돌린다");
   const texts = (prompt) => (memoryBlock(prompt) || []).slice(2).map((line) => line.replace(/^- \[[^\]]*\] /, ""));
   assert.deepEqual(texts(await app.ask(sessionId, "@claude 배포 일정은?")).sort(), ["배포 전에는 시험을 모두 돌린다", "배포는 금요일 오후에만 한다"]);
+  assert.equal(store.usage(scope, schedule.id).count, 1, "질문과 맞아 실린 것은 쓰임으로 센다(6.5·6.7)");
   store.replace(scope, schedule.id, { text: "배포는 목요일 오후에만 한다", trust: "user", source: { author: "user" } });
   store.setPinned(scope, table.id, true);
   store.markDeleted(scope, tests.id);
   const next = texts(await app.ask(sessionId, "@claude 배포 일정을 다시 알려 줘"));
   assert.deepEqual(next, ["보고서는 표로 정리한다", "배포는 목요일 오후에만 한다"], "고정한 것이 먼저, 고친 글만, 지운 것은 없다");
+  assert.equal(store.usage(scope, table.id).count, 0, "고정만으로 실린 것은 쓰임으로 세지 않는다");
 });
 
 test("AnchorMind 프로젝트는 누적 요약·AnchorMind 블록·v1.6.1 안내문이 그대로이고, memory/builtin에 파일이 생기지 않는다. 전역이 꺼지면 내장으로 넘어가지 않고 끔이다", async (t) => {
@@ -367,22 +394,33 @@ test("기억을 저장하지 못하면 그 방에 한 번 알리고 다시 저�
   assert.ok(app.systemTexts().includes("기억을 읽지 못했습니다. 기억 없이 진행합니다."));
 });
 
-test("기록 담당 요약: 내장이면 조각마다 AI 추정 요약으로 남기고 끔이면 남기지 않는다. 둘 다 Memory Bank에 덧붙이지 않고 결정 후보는 만든다", async (t) => {
-  const app = makeApp(t, { fallback: `의견 ${CONCLUDE}` });
-  for (const [name, patch] of [["내장", {}], ["끔", { memoryOff: true }]]) {
+test("기록 담당 요약: AnchorMind면 v1.6.1처럼 Memory Bank에 덧붙이고 내장 기억에는 쓰지 않는다. 내장이면 조각마다 AI 추정 요약으로 남기고 끔이면 남기지 않으며, 둘 다 Memory Bank에 덧붙이지 않는다. 셋 다 결정 후보는 만든다", async (t) => {
+  const anchorMind = {
+    status: () => ({ enabled: true, state: "connected" }), ensureStarted: async () => {},
+    recall: async () => ({ block: "", reason: null }), remember: async () => {},
+  };
+  const app = makeApp(t, { anchorMind, fallback: `의견 ${CONCLUDE}` });
+  // AnchorMind를 먼저 돌린다: 그때까지 memory/builtin 폴더가 생기지 않아야 한다.
+  for (const [name, patch] of [["AnchorMind", { anchorMindEnabled: true }], ["내장", {}], ["끔", { memoryOff: true }]]) {
     const { projectId, sessionId } = await newProject(app, name, { recordAgent: "claude", ...patch });
     await app.ask(sessionId, "@claude 배포 규칙을 정하자");
     const started = await app.invoke("chat:discussion:start", { sessionId, agentIds: ["claude", "codex"], turnBudget: 4 });
     assert.equal(started.ok, true, started.error);
     await waitFor(() => app.sessionsChanged().some((payload) => payload.activeProjectId === projectId
       && payload.workflow?.decisions?.some((decision) => decision.title === "배포 규칙")), 4000);
-    assert.equal((await app.invoke("chat:memory:read", { projectId })).content, "");
+    const bank = (await app.invoke("chat:memory:read", { projectId })).content;
+    if (patch.anchorMindEnabled) {
+      assert.ok(bank.includes("## 토론 요약 초안\n") && bank.includes(JSON.parse(RECORD).summary), bank);
+      assert.equal(fs.existsSync(app.dir), false);
+      continue;
+    }
+    assert.equal(bank, "");
     const records = logged(app, `project-${projectId}`);
     if (patch.memoryOff) {
       assert.deepEqual(records, []);
       continue;
     }
-    const recorder = app.agentMessages().find((message) => message.text.includes("배포는 별도 승인 뒤에만 한다"));
+    const recorder = app.agentMessages().findLast((message) => message.text.includes("배포는 별도 승인 뒤에만 한다"));
     assert.deepEqual(records.map((r) => [r.type, r.trust, r.text, r.source]), [
       ["summary", "agent", "## 정한 것 - 배포는 승인을 받은 뒤에만 한다. - 롤백은 바로 한다.", { sessionId, messageId: recorder.id, author: "recorder" }],
     ]);
@@ -423,6 +461,31 @@ test("기억 방식 칸: 끔과 AnchorMind는 함께 켜지지 않고(둘 다 �
   assert.equal((await app.invoke("chat:projects:delete", { projectId })).ok, true);
   assert.equal(fs.existsSync(path.join(app.dir, `project-${projectId}.jsonl`)), false);
   assert.equal(fs.existsSync(path.join(app.dir, `project-${projectId}.usage.json`)), false);
+});
+
+test("읽기 전용 프로젝트·읽기 전용 저장소는 기억 방식이 끔이고, 읽기 전용 프로젝트의 방은 기억을 싣지도 남기지도 않는다", async (t) => {
+  const app = makeApp(t, { fallback: "네.\nREMEMBER: 결정 | 배포는 금요일 오후에만 한다 | 근거: 배포는 금요일 오후에만 하자" });
+  const { projectId, sessionId } = await newProject(app, "새 버전");
+  await app.ask(sessionId, "@claude 배포는 금요일 오후에만 하자");
+  const scope = `project-${projectId}`;
+  assert.equal(logged(app, scope).length, 1);
+  // 더 새 버전이 만든 파일처럼 바꾼다(9.2 첫 줄).
+  const newer = (file) => fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, "utf8")), schemaVersion: 999 }));
+  newer(path.join(app.root, "projects", `${projectId}.json`));
+  assert.equal((await app.invoke("chat:state")).projects.find((p) => p.id === projectId).memoryMode, "off");
+  app.answers.push("네.\nREMEMBER: 결정 | 회의는 화요일 오전에 한다 | 근거: 배포는 금요일 오후에만 하자");
+  const prompt = await app.ask(sessionId, "@claude 배포 일정은?");
+  assert.ok(!prompt.includes("=== 기억 ===") && !prompt.includes("REMEMBER"));
+  assert.match(app.agentMessages().at(-1).text, /\nREMEMBER: 결정 \| 회의는/);
+  assert.equal(logged(app, scope).length, 1);
+
+  // 저장소 전체가 읽기 전용이면 보내기부터 막히므로 목록의 방식만 본다.
+  app.feature.shutdown();
+  newer(path.join(app.root, "config.json"));
+  const state = await makeApp(t, { root: app.root }).invoke("chat:state");
+  assert.equal(state.readOnly, true);
+  assert.deepEqual(state.projects.map((p) => p.memoryMode), state.projects.map(() => "off"));
+  assert.ok(state.projects.some((p) => !p.readOnly), "읽기 전용이 아닌 프로젝트도 끔이다");
 });
 
 test("내장 기억 블록도 16,000자 공유 한도 밖이다: 규칙과 개요가 예산을 다 써도 블록과 안내문이 그대로 들어간다", () => {
@@ -507,7 +570,10 @@ test("설정 창의 '내장 기억 사용'은 settings.json의 builtinMemory로 
   // main은 부를 때마다 설정을 읽어 넘기고, 불 값만 저장하며, 두 스위치 중 하나가 바뀌면 채팅 쪽을 맞춘다.
   assert.match(main, /builtinMemoryOn: \(\) => readSettings\(\)\.builtinMemory !== false,/);
   assert.match(main, /if \(typeof next\.builtinMemory === "boolean"\) patch\.builtinMemory = next\.builtinMemory;/);
-  assert.match(main, /if \(patch\.anchorMind \|\| Object\.hasOwn\(patch, "builtinMemory"\)\) chatFeature\.refreshMemorySettings\(\);/);
-  assert.ok(main.indexOf("writeSettings(patch);") < main.indexOf("chatFeature.refreshMemorySettings()"), "저장한 뒤에 맞춘다");
+  // 설정 창은 두 스위치를 늘 보내므로 보낸 칸이 아니라 저장 전과 뒤의 실효 값을 비교한다.
+  assert.match(main, /const memorySwitches = \(\) => `\$\{readSettings\(\)\.builtinMemory !== false\}\/\$\{anchorMind\.status\(\)\.enabled\}`;\s+const memoryBefore = memorySwitches\(\);/);
+  assert.match(main, /if \(memorySwitches\(\) !== memoryBefore\) chatFeature\.refreshMemorySettings\(\);/);
+  const [before, saved, refreshed] = ["const memoryBefore", "writeSettings(patch);", "chatFeature.refreshMemorySettings()"].map((code) => main.indexOf(code));
+  assert.ok(before < saved && saved < refreshed, "저장 전 값을 읽고, 저장한 뒤에 비교해 맞춘다");
   assert.match(main, /builtinMemory: settings\.builtinMemory !== false,/);
 });

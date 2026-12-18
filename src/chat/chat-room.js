@@ -51,7 +51,7 @@ class ChatRoom extends EventEmitter {
     // runAgent({agent, prompt, runId, attachments, emitEvent}) => { promise, cancel }
     this.runAgent = options.runAgent;
     this.prepareAgent = options.prepareAgent;
-    // AnchorMind 기억: recallMemory(text) => Promise<{ block, reason }> | null. 동기로 던지거나 reject하면 안 된다(방이 감싸지 않아 그 차례가 말없이 사라진다). 옵션이 없으면 기억 없이 돈다.
+    // 기억(내장·AnchorMind): recallMemory(text) => Promise<{ block, reason, kind? }> | null. 내장은 kind: "builtin"이다. 동기로 던지거나 reject하면 안 된다(방이 감싸지 않아 그 차례가 말없이 사라진다). 옵션이 없으면 기억 없이 돈다.
     this.recallMemory = options.recallMemory || null;
     // 뿌리 사용자 메시지 id → 그 메시지의 recall 약속(부르지 않았으면 null). 같은 뿌리의 다음 차례가 다시 쓴다.
     this.anchorMemoryRecalls = new Map();

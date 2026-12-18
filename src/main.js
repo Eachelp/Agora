@@ -342,6 +342,9 @@ function registerIpcHandlers() {
   ipcMain.handle("settings:save", async (_event, input) => {
     const next = input && typeof input === "object" ? input : {};
     const patch = {};
+    // 설정 창은 두 기억 스위치를 늘 보낸다. 보낸 칸이 아니라 실효 값이 바뀐 때만 채팅 쪽을 맞춘다(설계 9.4).
+    const memorySwitches = () => `${readSettings().builtinMemory !== false}/${anchorMind.status().enabled}`;
+    const memoryBefore = memorySwitches();
 
     // 글꼴 목록은 글꼴을 바꾼 저장에서만 조회한다 — 조회가 느리거나 계속 실패하는 PC에서 테마·자동 실행
     // 저장이 그 시간만큼 기다리지 않게. 목록이 비었으면(조회 실패) 목록으로 검증할 수 없으니 저장된
@@ -384,8 +387,8 @@ function registerIpcHandlers() {
     refreshTrayMenu();
     // 켜기·끄기가 바뀌었을 수 있으니 채팅 창의 기억 표시를 맞춘다(입구는 설정 저장을 모른다).
     if (patch.anchorMind) sendAnchorMindStatus(anchorMind.status());
-    // 기억 방식이 바뀌었을 수 있으니 열린 방의 문맥(누적 요약)과 프로젝트 목록의 기억 방식을 맞춘다.
-    if (patch.anchorMind || Object.hasOwn(patch, "builtinMemory")) chatFeature.refreshMemorySettings();
+    // 기억 방식이 바뀌었으면 열린 방의 문맥(누적 요약)과 프로젝트 목록의 기억 방식을 맞춘다.
+    if (memorySwitches() !== memoryBefore) chatFeature.refreshMemorySettings();
     return { ok: true, data: await getSettingsData() };
   });
   ipcMain.handle("settings:account", async (_event, input) => {
