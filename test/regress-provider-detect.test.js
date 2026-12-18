@@ -48,7 +48,7 @@ test("F153: where.exe 출력이 CP949로 깨져도 PATH를 직접 훑어 한글 
 });
 
 // 진짜 cmd.exe를 거치는 시험: 한글+공백 폴더의 .cmd를 PATH에서 찾아 기본 실행기(defaultRunCommand)로 탐지한다.
-// 이 PC에 설치된 CLI(%LOCALAPPDATA%의 agy 후보, where.exe로 찾은 것)는 띄우지 않게 만든 폴더 밖의 실행은 막는다.
+// %LOCALAPPDATA%·%ProgramFiles%는 만든 폴더로 돌려 이 PC의 agy 후보를 찾지 않고, 만든 폴더 밖의 실행(where.exe 등)은 막는다.
 test("F153+F120: 한글과 공백이 든 폴더의 codex.cmd를 PATH에서 찾아 실제 cmd.exe로 탐지한다", { skip: !onWindows }, async (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "agora-detect-"));
   const dir = path.join(root, "한글 폴더", "npm");
@@ -60,21 +60,29 @@ test("F153+F120: 한글과 공백이 든 폴더의 codex.cmd를 PATH에서 찾�
     process.env.PATH = savedPath;
     fs.rmSync(root, { recursive: true, force: true });
   });
+  const inRoot = (file) => {
+    const rel = path.relative(root, file);
+    return Boolean(rel) && !rel.startsWith("..") && !path.isAbsolute(rel);
+  };
   const service = createCapabilityService({
     platform: "win32",
-    env: process.env,
+    env: { ...process.env, LOCALAPPDATA: root, ProgramFiles: root },
     home: root,
-    runCommand: (file, args, options) => {
-      const rel = path.relative(root, file);
-      const inRoot = rel && !rel.startsWith("..") && !path.isAbsolute(rel);
-      return inRoot ? defaultRunCommand(file, args, options) : Promise.resolve({ ok: false, stdout: "", stderr: "" });
-    },
+    runCommand: (file, args, options) => (
+      inRoot(file) ? defaultRunCommand(file, args, options) : Promise.resolve({ ok: false, stdout: "", stderr: "" })
+    ),
     cache: { get: () => null, set: () => {} },
   });
-  const codex = (await service.discover()).find((record) => record.id === "codex");
+  const records = await service.discover();
+  const codex = records.find((record) => record.id === "codex");
   assert.equal(codex.status, "cli");
   assert.equal(codex.commandPath.toLowerCase(), path.join(dir, "codex.cmd").toLowerCase());
   assert.match(codex.version, /codex-cli 0\.0\.0-fake/);
+  // 이 PC에 깔린 agy 후보(%LOCALAPPDATA%)나 Antigravity 흔적(%ProgramFiles%)은 찾지도 않는다. 만든 폴더 안의 것만 본다.
+  for (const record of records) {
+    assert.ok(!record.commandPath || inRoot(record.commandPath), `${record.id}: ${record.commandPath}`);
+    assert.equal(record.guiInstalled, false, record.id);
+  }
 });
 
 test("F120: 공백이 든 경로의 claude.cmd로 계정 상태 확인(getClaudeAuthStatus)이 된다", { skip: !onWindows }, async (t) => {
