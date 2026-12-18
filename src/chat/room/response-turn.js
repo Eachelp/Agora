@@ -13,6 +13,7 @@ const {
   stripControlOutput,
 } = require("../control-output");
 const { approvalGrant } = require("./questions");
+const { redactSensitiveText } = require("../redact");
 const { MAX_ORCHESTRATION_STAGES } = require("./orchestration");
 
 // 작업용 채팅에서는 캐릭터 이모티콘 이미지를 더 이상 렌더링하지 않습니다.
@@ -202,7 +203,8 @@ class ResponseTurnMethods {
       // 초안 말풍선이 응답 중으로 남지 않게 거둔다.
       this.discardLiveRun(runId, agent);
       approvedGrant = approvalGrant(result.approval);
-      const approved = await this.requestApproval(agent, result.approval);
+      // 승인 카드의 설명도 CLI 원문이라 가려서 보낸다.
+      const approved = await this.requestApproval(agent, { ...result.approval, detail: redactSensitiveText(String(result.approval?.detail || "")) });
       if (generation !== this.generation) return;
       if (!approved) {
         // 사유만 바꾸고 진단 정보는 남긴다. 실패 문구가 "원본 로그를 확인해
@@ -453,9 +455,12 @@ class ResponseTurnMethods {
     // 승인 요청으로 끝났는데 자동 승인이 켜져 있으면 이 결과가 그대로 실패로
     // 그려진다. 그때 사유만 적으면 "무슨 권한인지"를 알 수 없으므로 CLI가 준
     // 원문을 함께 남긴다(길면 잘라서).
-    const approvalDetail = result?.approvalRequired ? String(result.approval?.detail || "").trim() : "";
-    const failureText = result?.error
-      ? (approvalDetail ? `${result.error}\n\n${approvalDetail.slice(-1000)}` : result.error)
+    // 사유와 승인 원문은 CLI 출력이라 토큰·쿠키가 섞일 수 있어 기록·화면·지휘 AI로 보내기 전에 가린다.
+    // 원문은 자르기 전에 가린다. 자른 뒤에는 머리(Authorization 등)가 잘린 토큰 조각을 알아보지 못한다.
+    const error = redactSensitiveText(String(result?.error || ""));
+    const approvalDetail = result?.approvalRequired ? redactSensitiveText(String(result.approval?.detail || "")).trim() : "";
+    const failureText = error
+      ? (approvalDetail ? `${error}\n\n${approvalDetail.slice(-1000)}` : error)
       : "알 수 없는 오류 (원본 로그를 확인해 주세요)";
     this.appendMessage({
       authorType: "agent",
@@ -472,7 +477,7 @@ class ResponseTurnMethods {
     return {
       ok: false,
       stopReason: result?.stopReason || (result?.outputLimited ? "OUTPUT_LIMITED" : result?.timedOut ? "TIMED_OUT" : "TRANSPORT_FAILED"),
-      error: result?.error || "에이전트 실행에 실패했습니다.",
+      error: error || "에이전트 실행에 실패했습니다.",
       // 실패 전까지 받은 응답. 오케스트레이션 결과 블록이 오류 문구와 함께 지휘 AI에게 넘긴다.
       ...(result?.partialText ? { partialText: String(result.partialText) } : {}),
       evidence: result?.evidence || null,

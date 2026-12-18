@@ -430,6 +430,20 @@ test("본문 없이 권한 오류만 남으면 승인 요청으로 승격한다"
   assert.equal(result.approvalRequired, true);
 });
 
+test("2000자보다 긴 승인 원문은 끝을 자르기 전에 비밀값을 가린다", async () => {
+  const token = "Zq9Lm4" + "Pw7".repeat(12);
+  // 끝 2000자가 "Bearer" 가운데("arer ")에서 시작하게 채운다. 자른 뒤에 가리면 머리가 잘려 토큰이 통째로 남는다.
+  const fill = 2000 - `arer ${token}\n`.length;
+  const raw = `permission denied\nAuthorization: Bearer ${token}\n${"x".repeat(fill)}`;
+  assert.ok(raw.trim().slice(-2000).startsWith("arer "));
+  const run = runNode(
+    `const n=String.fromCharCode(10);process.stderr.write('permission denied'+n+'Authorization: Bearer ${token}'+n+'x'.repeat(${fill}))`
+  );
+  const result = await run.promise;
+  assert.equal(result.approvalRequired, true);
+  assert.ok(!result.approval.detail.includes(token.slice(-10)), result.approval.detail.slice(0, 80));
+});
+
 // 파서와 같은 배제 조건: 도구를 잘못 호출했다는 내부 오류에도 권한 단어가 섞여
 // 나온다. 그걸 승인 요청으로 읽으면 실패 사유가 사라지고 "알 수 없는 오류"만 남는다.
 test("내부 도구 오류에 권한 단어가 섞여 있어도 승인 요청으로 승격하지 않는다", async () => {

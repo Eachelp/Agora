@@ -187,6 +187,48 @@ test("실패 말풍선의 runId는 그 실행에서 러너가 받은 runId와 �
   assert.equal(bubble.runId, call.runId);
 });
 
+// 실제 토큰 모양은 저장소 비밀 검사에 걸리므로 실행 때 조립한다.
+const SECRET = "sk-ant-" + "x1".repeat(12);
+
+test("실패 말풍선과 돌려주는 오류에서 러너가 옮긴 비밀값을 가리고, 실패 전까지 받은 답 본문은 그대로 둔다", async () => {
+  const { room, calls } = makeTurnRoom({ ids: ["claude"] });
+  const [outcome, call] = await startTurn(room, calls);
+  call.fail(`요청 실패: Authorization: Bearer ${SECRET}`, { partialText: `답 본문 ${SECRET}` });
+  const result = await outcome;
+
+  const [bubble] = agentBubbles(room);
+  assert.equal(bubble.text, "요청 실패: Authorization: [REDACTED]");
+  assert.equal(result.error, bubble.text, "지휘 AI에게 넘기는 오류도 가린 글이다");
+  assert.equal(bubble.partialText, `답 본문 ${SECRET}`, "정상 답변 본문은 가리지 않는다");
+});
+
+test("승인 카드의 설명과 자동 승인 방의 실패 말풍선에 붙는 승인 원문에서 비밀값을 가린다", async () => {
+  const approval = { summary: "도구 권한: run_command", detail: `curl -H "Authorization: Bearer ${SECRET}" https://example.com` };
+  const card = makeTurnRoom({ ids: ["claude"], meta: { permissionMode: "workspace-write" } });
+  const [cardOutcome, cardCall] = await startTurn(card.room, card.calls);
+  cardCall.fail("도구 실행 권한이 필요합니다.", { approvalRequired: true, approval });
+  await settle();
+  const [request] = card.room.pendingApprovalList();
+  assert.equal(request.detail, 'curl -H "Authorization: [REDACTED]');
+  card.room.resolveApproval(request.approvalId, "reject");
+  await cardOutcome;
+
+  // 자동 승인 방은 승인 원문의 끝 1000자를 실패 말풍선에 붙인다. 자른 뒤에 가리면 머리(Authorization)가 잘린 토큰 조각이 남는다.
+  const auto = makeTurnRoom({
+    agents: [makeAgent("claude", { autoApprove: true })],
+    meta: { permissionMode: "workspace-write" },
+  });
+  const [autoOutcome, autoCall] = await startTurn(auto.room, auto.calls);
+  autoCall.fail("도구 실행 권한이 필요합니다.", {
+    approvalRequired: true,
+    approval: { ...approval, detail: `Authorization: Bearer ${SECRET}\n${"뒤".repeat(989)}` },
+  });
+  await autoOutcome;
+  const [bubble] = agentBubbles(auto.room);
+  assert.ok(bubble.text.startsWith("도구 실행 권한이 필요합니다.\n\n"));
+  assert.equal(bubble.text.includes("x1x1"), false, bubble.text.slice(0, 80));
+});
+
 test("차례가 시작할 때 참가자가 방에 없거나 쓸 수 없거나 꺼져 있으면 러너를 부르지 않고 말풍선도 남기지 않는다", async () => {
   const { room, calls } = makeTurnRoom({ ids: ["claude", "codex"] });
   // 큐에서 기다리던 차례가 쥐고 있던 참가자. 기다리는 사이 방의 참가자 목록이 바뀐다.

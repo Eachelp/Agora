@@ -7,6 +7,7 @@ const { detectRateLimit, rateLimitMessage, RATE_LIMITED_STOP_REASON } = require(
 const { createRunTurns } = require("./run-turns");
 const { createTailBuffer } = require("./tail-buffer");
 const { killTree, useSynchronousTreeKill } = require("./process-tree");
+const { redactSensitiveText } = require("./redact");
 
 // 에이전트 작업은 며칠간 이어질 수도 있으므로 기본 실행 시간 제한을 두지 않습니다.
 // timeoutMs는 테스트나 명시적인 호출자가 양수를 전달한 경우에만 적용됩니다.
@@ -622,7 +623,8 @@ function runAgentProcess({
         parsedApproval = {
           kind: "approval-required",
           summary: "도구 실행 권한이 필요합니다.",
-          detail: permissionText.trim().slice(-2000),
+          // 자르기 전에 가린다. 자른 뒤에는 머리(Authorization 등)가 잘린 토큰을 알아보지 못한다.
+          detail: redactSensitiveText(permissionText).trim().slice(-2000),
         };
       }
       // 승인 요청은 "답을 못 내고 멈췄다"는 신호다. 확정된 최종 답변이 이미
