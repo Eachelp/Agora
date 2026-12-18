@@ -71,7 +71,8 @@ function createRooms(ctx) {
       permissionMode: meta?.permissionMode || "chat",
       workspace: canonicalWorkspaceForMeta(meta),
       projectContext: project?.context || "",
-      memoryContext: memory && project ? memory.readForPrompt(project.id) : "",
+      // 누적 요약(Memory Bank 꼬리)은 AnchorMind 프로젝트만 싣는다(설계 8.1, 12.4의 1 A안). 내장·끔에는 없다.
+      memoryContext: memory && project && ctx.memoryModeOf(project.id) === "anchormind" ? memory.readForPrompt(project.id) : "",
       rulesContext: memory && project ? memory.readRules(project.id) : "",
       workflowContext: project ? ctx.buildWorkflowContext(project.id) : "",
       orchestrator: meta?.orchestrator || { enabled: false, leadId: null },
@@ -100,12 +101,12 @@ function createRooms(ctx) {
         needsShellOf: (agent) => ctx.ensureCapabilityService().getRecord(agent.id)?.needsShell,
       }),
       initialQuestions: ctx.store.readUserQuestions(sessionId),
-      // 입구가 없으면 옵션 자체를 넘기지 않는다(기존 시험의 방은 그대로).
-      ...(ctx.anchorMind ? {
-        recallMemory: (text) => ctx.recallAnchorMemory(sessionId, text),
-        rememberMemory: (items, { messageId }) => ctx.rememberChosen(sessionId, items, messageId),
+      // 입구도 내장 기억 스위치도 없으면 옵션 자체를 넘기지 않는다(기존 시험의 방은 그대로). 방식은 부를 때마다 고른다(설계 9.3).
+      ...(ctx.anchorMind || ctx.options.builtinMemoryOn ? {
+        recallMemory: (text) => ctx.recallMemoryFor(sessionId, text),
+        rememberMemory: (items, { messageId }) => ctx.rememberMemoryFor(sessionId, items, messageId),
         // 방은 전역 스위치·프로젝트 칸을 모른다. 토론이 받아 둔 기억을 쓰기 전에 지금도 기억을 쓰는 방인지 묻는 데 쓴다.
-        memoryOn: () => Boolean(ctx.anchorMindProject(ctx.store.readMeta(sessionId)?.projectId)),
+        memoryOn: () => ctx.memoryModeOf(ctx.projectIdForMeta(ctx.store.readMeta(sessionId))) !== "off",
       } : {}),
     });
 

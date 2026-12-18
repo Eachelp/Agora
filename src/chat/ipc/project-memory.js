@@ -1,11 +1,14 @@
 "use strict";
 
-// 프로젝트 기억: 열린 방의 기억·작업 기록 문맥 새로 고침, AnchorMind 기억 불러오기와 남기기,
-// 토론이 끝난 뒤의 기록 담당 차례, 기록 담당 요약 저장.
+// 프로젝트 기억: 열린 방의 기억·작업 기록 문맥 새로 고침, 기억 방식 고르기와 그 방식의 기억 불러오기·남기기
+// (내장 기억, AnchorMind), 토론이 끝난 뒤의 기록 담당 차례, 기록 담당 요약 저장.
 // ctx는 createChatFeature(chat-ipc.js)가 넘기는 공용 상태와 함수다. let 상태는 접근자라 늘 지금 값을 읽는다.
 
-const { resolveRecordTarget } = require("../../agora/project-store");
+const { resolveRecordTarget, UNCATEGORIZED_PROJECT_ID } = require("../../agora/project-store");
 const { parseRecorderOutput } = require("../../agora/recorder-output");
+const { chunkText, scopeOf } = require("../../agora/memory/store");
+const { selectForTurn, renderMemoryBlock } = require("../../agora/memory/select");
+const { acceptRemembered } = require("../../agora/memory/intake");
 
 function createProjectMemory(ctx) {
   function refreshMemoryForProject(projectId) {
@@ -36,6 +39,87 @@ function createProjectMemory(ctx) {
       throw new Error("이 프로젝트에서는 AnchorMind 기억을 쓸 수 없습니다. 설정의 기억 애드온과 프로젝트 설정을 확인해 주세요.");
     }
     return project;
+  }
+
+  // 프로젝트의 기억 방식(설계 9.2, 위에서부터 처음 맞는 줄). 두 칸(memoryOff·anchorMindEnabled)이 함께 켜지는 일은 쓰기에서 막는다.
+  function memoryModeOf(projectId) {
+    if (!ctx.store || ctx.store.readOnly) return "off";
+    const project = ctx.ensureProjectStore()?.getProject(projectId);
+    if (!project || project.readOnly || project.memoryOff === true) return "off";
+    // AnchorMind 프로젝트는 전역이 꺼져도 내장으로 넘어가지 않는다(두 방식을 서로 옮기지 않는다).
+    if (project.anchorMindEnabled === true) return ctx.anchorMind?.status().enabled ? "anchormind" : "off";
+    return ctx.options.builtinMemoryOn?.() ? "builtin" : "off";
+  }
+
+  // 내장 기억의 { store, scope } 또는 null(설계 3.6). 미분류를 걸러 내는 곳은 이 함수 하나다(코어는 미분류를 모른다).
+  function builtinScopeOf(projectId, which = "project") {
+    const store = ctx.ensureBuiltinMemory();
+    if (!store) return null;
+    if (which === "user") return { store, scope: "user" };
+    const scope = projectId !== UNCATEGORIZED_PROJECT_ID && ctx.ensureProjectStore()?.hasProject(projectId) ? scopeOf(projectId) : null;
+    return scope ? { store, scope } : null;
+  }
+
+  // 방의 프로젝트(없거나 지워진 프로젝트를 가리키는 옛 방은 미분류)와 그 방식. 내장 코어에는 미분류 대신 null을 넘긴다.
+  function roomMemory(sessionId) {
+    const projectId = ctx.projectIdForMeta(ctx.store.readMeta(sessionId));
+    return { mode: memoryModeOf(projectId), coreProjectId: builtinScopeOf(projectId) ? projectId : null };
+  }
+
+  // 내장 기억 쓰기 실패는 방마다 한 번 알리고, 그 방에서 다시 저장되면 다음 실패를 또 알린다(rememberInBackground와 같은 규칙).
+  function builtinSaved(sessionId, error) {
+    const noticeKey = `builtin:${sessionId}`;
+    if (!error) return ctx.saveFailureNoticed.delete(noticeKey);
+    console.warn("[agora] 내장 기억 저장 실패:", error?.message || error);
+    if (!ctx.saveFailureNoticed.has(noticeKey) && ctx.showSystemNotice(`기억을 저장하지 못했습니다. (${error?.message || error})`, sessionId)) {
+      ctx.saveFailureNoticed.add(noticeKey);
+    }
+  }
+
+  // 방 이음매 recallMemory(설계 8.4). 방식이 AnchorMind면 v1.6.1 그대로, 끔이면 동기로 null, 내장이면 고른 결과를 곧바로 푼 Promise다.
+  // 0건이어도 Promise를 돌려 안내문이 붙게 한다. 이음매는 던지거나 reject하면 안 되므로 계산이 던지면 이유를 단 빈 블록을 준다.
+  function recallMemoryFor(sessionId, text) {
+    try {
+      const { mode, coreProjectId } = roomMemory(sessionId);
+      if (mode === "anchormind") return recallAnchorMemory(sessionId, text);
+      if (mode !== "builtin") return null;
+      const store = ctx.ensureBuiltinMemory();
+      const picked = selectForTurn(store, { projectId: coreProjectId, query: text });
+      // 쓰임은 고른 직후 범위마다 한 번 적는다(6.7). 고정만으로 실린 것은 세지 않는다(counted).
+      for (const scope of new Set(picked.map((p) => p.scope))) {
+        store.recordUse(scope, picked.filter((p) => p.counted && p.scope === scope).map((p) => p.record.id));
+      }
+      return Promise.resolve({ block: renderMemoryBlock(picked), reason: "", kind: "builtin" });
+    } catch (error) {
+      console.warn("[agora] 내장 기억 읽기 실패:", error?.message || error);
+      return Promise.resolve({ block: "", reason: "기억을 읽지 못했습니다.", kind: "builtin" });
+    }
+  }
+
+  // 방 이음매 rememberMemory. AnchorMind는 v1.6.1 그대로, 내장은 이 답 앞의 사용자 메시지 최근 8개를 근거로 받아들인다(설계 5.1).
+  function rememberMemoryFor(sessionId, items, messageId) {
+    try {
+      const { mode, coreProjectId } = roomMemory(sessionId);
+      if (mode === "anchormind") return rememberChosen(sessionId, items, messageId);
+      if (mode !== "builtin") return;
+      const messages = ctx.getRoom(sessionId)?.messages || [];
+      const at = messages.findIndex((message) => message.id === messageId);
+      const userMessages = messages.slice(0, at < 0 ? messages.length : at).filter((message) => message.authorType === "user")
+        .slice(-8).map((message) => ({ id: message.id, text: message.text }));
+      const results = acceptRemembered(ctx.ensureBuiltinMemory(), {
+        projectId: coreProjectId, items, userMessages, source: { sessionId, messageId, author: messages[at]?.author || null },
+      });
+      builtinSaved(sessionId);
+      // 사용자 등급은 덮지 못해 옆에 새로 남았다. 사람이 기억 탭에서 고치도록 방마다 한 번만 알린다(5.1의 4).
+      const conflict = results.find((result) => result.conflict)?.conflict;
+      const noticeKey = `builtin-conflict:${sessionId}`;
+      if (conflict && !ctx.saveFailureNoticed.has(noticeKey)
+        && ctx.showSystemNotice(`직접 쓰신 기억 #${conflict.slice(0, 8)}와 다른 내용이 대화에서 나왔습니다. 기억 탭에서 고쳐 주세요.`, sessionId)) {
+        ctx.saveFailureNoticed.add(noticeKey);
+      }
+    } catch (error) {
+      builtinSaved(sessionId, error);
+    }
   }
 
   // 방이 사용자 메시지마다 한 번 부른다(같은 메시지로 이어진 차례는 방이 결과를 다시 쓴다). 꺼져 있으면 방 정보를
@@ -122,6 +206,7 @@ function createProjectMemory(ctx) {
       const entry = saveRecorderOutput(project.id, result.text, "토론 요약 초안", {
         chatId: sessionId,
         recorderAgentId: recorder.agent?.id || null,
+        messageId: result.messageId,
       });
       if (entry) {
         setPendingDiscussionRecord(sessionId, null);
@@ -136,27 +221,31 @@ function createProjectMemory(ctx) {
     if (ctx.shuttingDown) return { ok: false, error: "앱 종료로 토론 기록이 끊겼습니다." };
     setPendingDiscussionRecord(sessionId, null);
     try {
-      room.appendSystem("토론 자동 기록을 만들지 못했습니다. 필요하면 토론의 '결론 종합하기'로 요약을 받아 메모리에 직접 남겨 주세요.");
+      room.appendSystem("토론 자동 기록을 만들지 못했습니다. 필요하면 토론의 '결론 종합하기'로 요약을 받아 필요한 것을 [기억하기]로 남겨 주세요.");
     } catch {
       // 안내를 남기지 못해도 기록 실패 처리는 그대로 끝낸다.
     }
     return { ok: false, error: "기록관이 요약을 만들지 못했습니다." };
   }
 
+  // 기록 담당 요약은 방식에 따라 간다(설계 5.4): AnchorMind는 v1.6.1처럼 Memory Bank에 덧붙이고, 내장은 조각마다 AI 추정 요약으로
+  // 남기고, 끔은 남기지 않는다. 어느 쪽이든 { id, content }를 돌려줘 recordDiscussion의 표식 지우기와 ok 경로가 그대로 돈다.
   function saveRecorderOutput(projectId, content, title, options = {}) {
     // 읽기 전용 저장소에서는 기록관 자동 저장도 Memory Bank·작업 기록에 쓰지 않습니다.
     if (ctx.store && ctx.store.readOnly) return null;
-    const memory = ctx.ensureMemoryStore();
-    if (!memory || !content) return null;
-    const { chatId = null, recorderAgentId = null, runId = null } = options;
+    const mode = memoryModeOf(projectId);
+    const memory = mode === "anchormind" ? ctx.ensureMemoryStore() : null;
+    if ((mode === "anchormind" && !memory) || !content) return null;
+    const { chatId = null, recorderAgentId = null, runId = null, messageId = null } = options;
     const parsed = parseRecorderOutput(content);
-    const entry = memory.append(projectId, {
+    const builtinId = () => (mode === "builtin" ? saveBuiltinSummary(projectId, parsed.summary, { sessionId: chatId, messageId, author: "recorder" }) : null);
+    const entry = memory ? memory.append(projectId, {
       source: "agent",
       status: "draft",
       title,
       content: parsed.summary,
-    });
-    if (entry) {
+    }) : parsed.summary ? { id: builtinId(), content: parsed.summary } : null;
+    if (memory && entry) {
       refreshMemoryForProject(projectId);
     }
     const workflow = ctx.ensureWorkflowStore();
@@ -196,15 +285,31 @@ function createProjectMemory(ctx) {
     return entry;
   }
 
+  // 내장 프로젝트의 요약 조각을 남기고 첫 조각의 id를 돌려준다(남긴 것이 없으면 null). 미분류에는 프로젝트 범위가 없고, AI 추정 요약은
+  // 개인 범위에 들어갈 등급이 아니라 남기지 않는다. 쓰기에 실패해도 요약 처리(결정 후보 만들기)는 그대로 간다.
+  function saveBuiltinSummary(projectId, summary, source) {
+    const target = builtinScopeOf(projectId);
+    if (!target) return null;
+    try {
+      const saved = chunkText(summary).map((text) => target.store.add(target.scope, { type: "summary", text, trust: "agent", source }));
+      builtinSaved(source.sessionId);
+      return saved.find((result) => result.record)?.record.id || null;
+    } catch (error) {
+      builtinSaved(source.sessionId, error);
+      return null;
+    }
+  }
+
   return {
     refreshMemoryForProject,
     refreshWorkflowForProject,
     anchorMindProject,
     requireAnchorMindProject,
-    recallAnchorMemory,
+    memoryModeOf,
+    recallMemoryFor,
+    rememberMemoryFor,
     rememberInBackground,
     rememberDecision,
-    rememberChosen,
     recordDiscussion,
     saveRecorderOutput,
   };

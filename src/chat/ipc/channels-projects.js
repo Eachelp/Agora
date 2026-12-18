@@ -4,6 +4,7 @@
 // ctx는 createChatFeature(chat-ipc.js)가 넘기는 공용 상태와 함수다. let 상태는 접근자라 늘 지금 값을 읽는다.
 
 const { UNCATEGORIZED_PROJECT_ID, defaultPermissionMode } = require("../../agora/project-store");
+const { scopeOf } = require("../../agora/memory/store");
 const { waitForClosingRunLogs } = require("./run-logs");
 const { publicMeta } = require("./rooms");
 
@@ -57,6 +58,12 @@ function registerProjectChannels(ctx) {
           throw new Error("기본 프로젝트(분류되지 않음)에서는 AnchorMind 기억을 켤 수 없습니다.");
         }
         next.anchorMindEnabled = patch.anchorMindEnabled;
+        if (patch.anchorMindEnabled) next.memoryOff = false;
+      }
+      // 기억 방식 끔. 끔과 AnchorMind가 함께 켜지지 않게 한쪽을 켜면 다른 쪽을 끈다. 둘 다 켜라고 오면 끔이 이긴다(설계 9.2 진리표 순서).
+      if (typeof patch?.memoryOff === "boolean") {
+        next.memoryOff = patch.memoryOff;
+        if (patch.memoryOff) next.anchorMindEnabled = false;
       }
       if (patch?.defaultAgents && typeof patch.defaultAgents === "object" && !Array.isArray(patch.defaultAgents)) {
         next.defaultAgents = patch.defaultAgents;
@@ -132,10 +139,11 @@ function registerProjectChannels(ctx) {
       if (!ctx.ensureProjectStore().deleteProject(project.id)) {
         throw new Error("프로젝트를 삭제하지 못했습니다.");
       }
-      // 프로젝트 파일을 지운 뒤에만 메모리·규칙 파일을 정리합니다.
+      // 프로젝트 파일을 지운 뒤에만 메모리·규칙 파일과 내장 기억을 정리합니다.
       // 순서를 바꾸면 삭제가 실패했을 때 기록만 사라질 수 있습니다.
       try {
         ctx.ensureMemoryStore()?.deleteProject(project.id);
+        ctx.ensureBuiltinMemory()?.removeScope(scopeOf(project.id));
       } catch {
         // 기억 파일을 못 지워도 프로젝트 삭제는 계속한다.
       }

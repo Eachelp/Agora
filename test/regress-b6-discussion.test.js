@@ -225,7 +225,10 @@ test("F190: 결론 직후 자동 기록이 앱 종료로 끊기면 다음에 그
   await app.invoke("chat:discussion:start", { sessionId, agentIds: ["claude", "codex"], turnBudget: 3 });
   await waitFor(() => calls.some(isRecord));
   app.quit();
-  assert.equal(((await startApp(root, () => done({ ok: true, text: "" })).invoke("chat:memory:read", {})).content || "").includes("토론 요약 초안"), false);
+  // 끊긴 기록은 표식으로 남는다. 요약을 어디에 남기는지는 기억 방식이 정하므로(이 앱은 내장 기억 스위치가 없어 끔이다) 표식으로 본다.
+  const metaFile = path.join(root, "sessions", sessionId, "meta.json");
+  const pending = () => JSON.parse(fs.readFileSync(metaFile, "utf8")).pendingDiscussionRecord || null;
+  assert.ok(pending());
 
   const retried = [];
   const again = startApp(root, ({ prompt }) => {
@@ -234,7 +237,7 @@ test("F190: 결론 직후 자동 기록이 앱 종료로 끊기면 다음에 그
   });
   t.after(() => again.quit());
   await again.invoke("chat:state");
-  await waitFor(async () => ((await again.invoke("chat:memory:read", {})).content || "").includes("다시 만든 기록"));
+  await waitFor(() => retried.some(isRecord) && !pending());
   assert.equal(retried.filter(isRecord).length, 1);
   assert.match(retried.find(isRecord), /기록주제DDD/);
 

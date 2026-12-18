@@ -120,6 +120,8 @@ class ResponseTurnMethods {
       if (memory.reason && !this.anchorMemoryNoticed) this.appendSystem(`${memory.reason} 기억 없이 진행합니다.`);
       this.anchorMemoryNoticed = Boolean(memory.reason);
       anchorMemoryContext = memory.block;
+      // 내장 기억은 결과에 kind: "builtin"을 단다(설계 8.4). 빌더가 블록 머리와 안내문을 그 방식의 것으로 쓴다.
+      turn.memoryKind = memory.kind;
     }
     // 기억을 쓰는 차례(작업자는 빼고)는 오래 남길 것을 답 끝 REMEMBER 줄로 고르게 하고 그 줄을 읽어 넘긴다. 토론 발언은 확정된 사실이 아니라 주장이라
     // 기억을 읽기만 하고 저장하지 않는다(토론의 결과는 기록관 요약이 맡는다). 쓰지 않는 차례는 지금과 같다.
@@ -306,7 +308,7 @@ class ResponseTurnMethods {
   // 프롬프트 조립: 질문 도구를 붙이는지(userQuestionTool)만 달리해 다시 만들 수 있게 함수로 돌려준다.
   // 대화 기록·참가자·지휘 AI는 부를 때 읽는다.
   turnPromptBuilder(turn, context, anchorMemoryContext) {
-    const { agent, permissionMode, mentionDepth, orchestrationRole, leadReadOnly, leadCanCallSelf, rememberable } = turn;
+    const { agent, permissionMode, mentionDepth, orchestrationRole, leadReadOnly, leadCanCallSelf, rememberable, memoryKind } = turn;
     return (userQuestionTool) => buildAgentPrompt({
       agent,
       agents: this.enabledAgents(),
@@ -317,6 +319,7 @@ class ResponseTurnMethods {
       memoryContext: this.meta.memoryContext,
       anchorMemoryContext,
       anchorMemoryRemember: rememberable,
+      memoryKind,
       rulesContext: this.meta.rulesContext,
       workflowContext: this.meta.workflowContext,
       discussion: context.discussion || null,

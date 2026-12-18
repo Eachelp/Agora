@@ -1,3 +1,4 @@
+const path = require("node:path");
 const { ChatStore } = require("./chat-store");
 const {
   ProjectStore,
@@ -8,6 +9,7 @@ const {
   WorkflowStore,
 } = require("../agora/workflow-store");
 const { MemoryStore } = require("../agora/memory-store");
+const { createMemoryStore } = require("../agora/memory/store");
 const {
   createCapabilityService,
 } = require("../providers/provider-capabilities");
@@ -163,6 +165,14 @@ function createChatFeature(options) {
       console.warn("[agora] Memory Bank 초기화 실패:", memoryStoreError);
     }
     return memoryStore;
+  }
+
+  // 내장 기억 저장소(설계 3.6). 만들 때는 파일을 읽지도 폴더를 만들지도 않는다(첫 쓰기 때 만든다).
+  let builtinMemory = null;
+  function ensureBuiltinMemory() {
+    const chatStore = ensureStore();
+    if (!builtinMemory && chatStore) builtinMemory = createMemoryStore({ dir: path.join(chatStore.root, "memory", "builtin") });
+    return builtinMemory;
   }
 
   function ensureCapabilityService() {
@@ -485,6 +495,7 @@ function createChatFeature(options) {
     ensureProjectStore,
     ensureWorkflowStore,
     ensureMemoryStore,
+    ensureBuiltinMemory,
     ensureCapabilityService,
     resolveLeadSettings,
     broadcast,
@@ -531,6 +542,12 @@ function createChatFeature(options) {
     refreshApiProvider,
     // 앱 안 로그인·로그아웃이 끝난 뒤 main이 CLI 대기열에서 부른다.
     refreshProviderLogin,
+    // 설정 창에서 내장 기억·AnchorMind 전역 스위치를 바꾼 뒤 main이 부른다. 누적 요약이 방식을 따르므로 열린 방의 문맥을
+    // 다시 만들고, 프로젝트마다 실효 기억 방식이 실린 목록을 다시 보낸다(설계 9.4).
+    refreshMemorySettings() {
+      for (const [sessionId] of rooms) ctx.refreshRoomAgents(sessionId);
+      broadcast("chat:sessions-changed", sessionsPayload());
+    },
   };
 }
 

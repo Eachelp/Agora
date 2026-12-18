@@ -255,6 +255,8 @@ class ProjectStore {
     if (recordAgent !== undefined) defaults.recordAgent = recordAgent;
     // AnchorMind 기억 사용(기본 꺼짐): patch에 있을 때만 바꾸고, 칸이 없으면 꺼진 것으로 읽는다(=== true).
     if (typeof patch.anchorMindEnabled === "boolean") defaults.anchorMindEnabled = patch.anchorMindEnabled;
+    // 기억 방식 끔(기본 꺼짐 = 내장 기억). 같은 규칙으로 patch에 있을 때만 바꾼다.
+    if (typeof patch.memoryOff === "boolean") defaults.memoryOff = patch.memoryOff;
     // 옛 defaultRoles·autoRevisions를 지우지 않도록 디스크 원본 위에 합친다(호출자에게는 걸러서 돌려준다).
     const next = {
       ...(readJsonSafe(this.projectPath(id)) || current),

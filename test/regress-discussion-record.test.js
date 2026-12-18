@@ -92,19 +92,16 @@ async function setup({ legacy = {}, patch = null } = {}) {
 const FREE = { agentIds: ["codex", "claude"], turnBudget: 4 };
 const STRUCTURED = { presetId: "shaping", cycleBudget: 1, roleAssignments: ["claude", "codex", "codex"] };
 
-async function memoryOf(feature) {
-  return (await feature.invoke("chat:memory:read", {})).content || "";
-}
-
 async function discuss(ctx, input) {
   const started = await ctx.feature.invoke("chat:discussion:start", { sessionId: ctx.sessionId, ...input });
   assert.equal(started.ok, true, started.error);
 }
 
-// 기록이 돌아야 하는 경우: 메모리에 쌓일 때까지 기다린 뒤 기록 호출을 돌려준다.
+// 기록이 돌아야 하는 경우: 기록 호출이 올 때까지 기다려 돌려준다. 요약을 어디에 남기는지는 기억 방식이 정한다
+// (이 앱은 내장 기억 스위치가 없어 끔이라 남기지 않는다. 방식별 저장은 builtin-memory-ipc 시험이 본다).
 async function recorded(ctx, input) {
   await discuss(ctx, input);
-  await waitFor(async () => (await memoryOf(ctx.feature)).includes("토론 요약 초안"));
+  await waitFor(() => ctx.calls.some((call) => isRecord(call.prompt)));
   return ctx.calls.filter((call) => isRecord(call.prompt));
 }
 
@@ -114,7 +111,6 @@ async function notRecorded(ctx, input) {
   await waitFor(() => ctx.calls.length >= 1);
   await sleep(300);
   assert.equal(ctx.calls.filter((call) => isRecord(call.prompt)).length, 0, "기록 호출이 없어야 합니다");
-  assert.equal((await memoryOf(ctx.feature)).includes("토론 요약 초안"), false, "기록이 저장되면 안 됩니다");
 }
 
 test("기록 담당을 정하지 않은 프로젝트에서는 토론이 끝나도 기록 호출·저장이 없다(자유·구조화)", async () => {
