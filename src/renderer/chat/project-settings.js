@@ -168,11 +168,22 @@ function openProjectSettings(anchor, project) {
     record.value = recordCurrent;
     const recordInitial = record.value;
 
-    // AnchorMind 기억은 프로젝트마다 켠다. 미분류는 서로 관계없는 대화가 섞여 대상에서 뺀다(main도 막는다).
-    // 앱 전체 스위치를 켜지 않은 사람의 화면은 지금과 같아야 해서, 꺼져 있을 때도 칸을 두지 않는다.
-    const anchorMind = document.createElement("input");
-    anchorMind.type = "checkbox";
-    anchorMind.checked = project.anchorMindEnabled === true;
+    // 기억 방식: 내장 / AnchorMind / 끔(설계 11.4). AnchorMind는 앱 전체 스위치를 켰거나 이 프로젝트가 이미 쓰고 있을 때만 두고,
+    // 미분류에는 두지 않는다(서로 관계없는 대화가 섞인다. main도 막는다). 내장을 골라 두었는데 실효 방식이 끔이면 설정 창의 내장 기억이 꺼진 것이다.
+    const memoryInitial = project.memoryOff === true ? "off" : project.anchorMindEnabled === true ? "anchormind" : "builtin";
+    const anchorMindOn = anchorMindStatus?.enabled === true;
+    const memoryMode = document.createElement("select");
+    for (const [value, label] of [
+      ["builtin", memoryInitial === "builtin" && project.memoryMode === "off" ? "내장(설정에서 꺼짐)" : "내장"],
+      ...(project.id !== "uncategorized" && (anchorMindOn || memoryInitial === "anchormind") ? [["anchormind", anchorMindOn ? "AnchorMind" : "AnchorMind(애드온 꺼짐)"]] : []),
+      ["off", "끔"],
+    ]) {
+      const option = document.createElement("option");
+      option.value = value;
+      option.textContent = label;
+      memoryMode.append(option);
+    }
+    memoryMode.value = memoryInitial;
 
     const actions = document.createElement("div");
     actions.className = "project-popover-actions";
@@ -196,7 +207,9 @@ function openProjectSettings(anchor, project) {
         defaultAgents,
         // 건드리지 않았으면 보내지 않아 옛 역할 폴백을 그대로 둔다.
         ...(record.value !== recordInitial ? { recordAgent: record.value } : {}),
-        ...(anchorMind.checked !== (project.anchorMindEnabled === true) ? { anchorMindEnabled: anchorMind.checked } : {}),
+        // 기억 방식은 바꿨을 때, 달라진 칸만 보낸다(끔과 AnchorMind를 함께 켜지 않는 것은 main이 맞춘다).
+        ...(memoryMode.value === memoryInitial ? {} : Object.fromEntries([["memoryOff", memoryMode.value === "off"], ["anchorMindEnabled", memoryMode.value === "anchormind"]]
+          .filter(([key, on]) => on !== (project[key] === true)))),
       }));
       if (result) {
         closePopover();
@@ -211,7 +224,7 @@ function openProjectSettings(anchor, project) {
       remove.textContent = "프로젝트 삭제";
       remove.addEventListener("click", async () => {
         const yes = await confirmInApp(
-          `"${project.name}" 프로젝트를 삭제할까요?\n포함된 대화는 분류되지 않음으로 이동합니다.`
+          `"${project.name}" 프로젝트를 삭제할까요?\n포함된 대화는 분류되지 않음으로 이동합니다. 이 프로젝트의 내장 기억도 함께 지워집니다.`
         );
         if (!yes) return;
         const result = await call(window.chatApi.projectsDelete(project.id));
@@ -231,7 +244,7 @@ function openProjectSettings(anchor, project) {
       makeField("프로젝트 폴더", workspaceField),
       defaultAgentSection,
       makeField("토론 자동 기록", record),
-      ...(project.id !== "uncategorized" && anchorMindStatus?.enabled === true ? [makeField("이 프로젝트에서 AnchorMind 기억 사용", anchorMind)] : []),
+      makeField("기억 방식", memoryMode),
       actions
     );
   });

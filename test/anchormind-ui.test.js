@@ -140,7 +140,7 @@ test("방 머리줄: 앱 전체 스위치와 이 프로젝트의 스위치가 �
   assert.match(section("function renderHeader()", "const orchestrator = sessionMeta?.orchestrator"), /renderAnchorMindStatus\(\);/);
 });
 
-test("프로젝트 설정: 'AnchorMind 기억 사용'은 앱 전체 스위치를 켠 뒤에만 보이고, 바꿨을 때만 보내며, 미분류 프로젝트에는 두지 않는다", async () => {
+test("프로젝트 설정: '기억 방식'은 내장·AnchorMind·끔이고, AnchorMind는 앱 전체 스위치를 켰거나 이미 쓰는 프로젝트에만 두며 미분류에는 두지 않고, 바꿨을 때 달라진 칸만 보낸다", async () => {
   const patches = [];
   const open = (project, status = { enabled: true }) => {
     const ui = load([section("function openProjectSettings(", "function openNewProjectPopover(")], {
@@ -150,28 +150,32 @@ test("프로젝트 설정: 'AnchorMind 기억 사용'은 앱 전체 스위치를
     ui.openProjectSettings({}, { name: "P", context: "", defaultPermissionMode: "chat", defaultAgents: {}, ...project });
     return ui;
   };
-  const checkbox = (ui) => ui.popover.find((node) => node.tagName === "INPUT" && node.type === "checkbox");
-  const save = async (ui) => { button(ui.popover, "저장").click(); await settle(); };
+  const select = (ui) => ui.popover.find((node) => node.tagName === "SELECT" && node.children.some((option) => option.value === "builtin"));
+  const options = (ui) => select(ui).children.map((option) => [option.value, option.textContent]);
+  // 고른 값으로 저장하고 보낸 기억 칸(memoryOff·anchorMindEnabled)만 돌려준다.
+  const save = async (ui, value) => {
+    if (value) select(ui).value = value;
+    button(ui.popover, "저장").click();
+    await settle();
+    const patch = patches.at(-1);
+    return Object.fromEntries(["memoryOff", "anchorMindEnabled"].filter((key) => key in patch).map((key) => [key, patch[key]]));
+  };
+  const WITHOUT = [["builtin", "내장"], ["off", "끔"]];
 
-  assert.equal(checkbox(open({ id: "uncategorized" })), null);
-  assert.equal(checkbox(open({ id: "p" }, { enabled: false })), null, "앱 전체 스위치가 꺼져 있으면 없다");
-  assert.equal(checkbox(open({ id: "p" }, null)), null, "상태를 아직 모르면 없다");
-  const off = open({ id: "p" });
-  assert.equal(checkbox(off).checked, false);
-  await save(off);
-  assert.equal("anchorMindEnabled" in patches[0], false, "건드리지 않으면 보내지 않는다");
-  const turnOn = open({ id: "p" });
-  checkbox(turnOn).click();
-  await save(turnOn);
-  assert.equal(patches[1].anchorMindEnabled, true);
-  const turnOff = open({ id: "p", anchorMindEnabled: true });
-  assert.equal(checkbox(turnOff).checked, true);
-  checkbox(turnOff).click();
-  await save(turnOff);
-  assert.equal(patches[2].anchorMindEnabled, false);
-  const hidden = open({ id: "p", anchorMindEnabled: true }, { enabled: false });
-  await save(hidden);
-  assert.equal("anchorMindEnabled" in patches[3], false, "칸이 없는 동안 저장해도 켜 둔 프로젝트의 값은 그대로다");
+  assert.deepEqual(options(open({ id: "uncategorized" })), WITHOUT);
+  assert.deepEqual(options(open({ id: "p" }, { enabled: false })), WITHOUT, "앱 전체 스위치가 꺼져 있으면 없다");
+  assert.deepEqual(options(open({ id: "p" }, null)), WITHOUT, "상태를 아직 모르면 없다");
+  assert.deepEqual(options(open({ id: "p" })), [["builtin", "내장"], ["anchormind", "AnchorMind"], ["off", "끔"]]);
+  assert.deepEqual(options(open({ id: "p", memoryMode: "off" }))[0], ["builtin", "내장(설정에서 꺼짐)"], "내장을 골라 두었는데 실효 방식이 끔");
+
+  assert.deepEqual(await save(open({ id: "p" })), {}, "건드리지 않으면 보내지 않는다");
+  assert.deepEqual(await save(open({ id: "p" }), "anchormind"), { anchorMindEnabled: true });
+  assert.deepEqual(await save(open({ id: "p", anchorMindEnabled: true }), "off"), { memoryOff: true, anchorMindEnabled: false });
+  assert.deepEqual(await save(open({ id: "p", memoryOff: true }), "builtin"), { memoryOff: false });
+  const kept = open({ id: "p", anchorMindEnabled: true }, { enabled: false });
+  assert.deepEqual(options(kept)[1], ["anchormind", "AnchorMind(애드온 꺼짐)"]);
+  assert.equal(select(kept).value, "anchormind");
+  assert.deepEqual(await save(kept), {}, "전역이 꺼진 동안 저장해도 AnchorMind 프로젝트의 값은 그대로다");
 });
 
 // 프로젝트 기록 팝오버를 실제 chat.js 구간으로 연다. 목록·지우기·고치기 호출은 calls에 쌓는다.
