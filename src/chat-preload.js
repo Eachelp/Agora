@@ -25,6 +25,11 @@ const INVOKE = Object.freeze({
   ANCHORMIND_LIST: "chat:anchormind:list",
   ANCHORMIND_FORGET: "chat:anchormind:forget",
   ANCHORMIND_AMEND: "chat:anchormind:amend",
+  MEMORIES_LIST: "chat:memories:list",
+  MEMORIES_ADD: "chat:memories:add",
+  MEMORIES_UPDATE: "chat:memories:update",
+  MEMORIES_DELETE: "chat:memories:delete",
+  MEMORIES_PURGE: "chat:memories:purge",
   DECISIONS_CREATE: "chat:decisions:create",
   DECISIONS_UPDATE: "chat:decisions:update",
   DECISIONS_DELETE: "chat:decisions:delete",
@@ -105,6 +110,13 @@ contextBridge.exposeInMainWorld("chatApi", {
   anchorMindForget: (projectId, id) => ipcRenderer.invoke(INVOKE.ANCHORMIND_FORGET, { projectId, id }),
   anchorMindAmend: (projectId, id, type, content) =>
     ipcRenderer.invoke(INVOKE.ANCHORMIND_AMEND, { projectId, id, type, content }),
+  // 내장 기억. scope는 "project"(이 프로젝트)나 "user"(내 기억)이고, patch는 { type?, text?, pinned? }다.
+  memoriesList: (projectId, scope, query) => ipcRenderer.invoke(INVOKE.MEMORIES_LIST, { projectId, scope, query }),
+  memoriesAdd: (projectId, scope, type, text, sessionId, messageId) =>
+    ipcRenderer.invoke(INVOKE.MEMORIES_ADD, { projectId, scope, type, text, sessionId, messageId }),
+  memoriesUpdate: (projectId, scope, id, patch) => ipcRenderer.invoke(INVOKE.MEMORIES_UPDATE, { ...patch, projectId, scope, id }),
+  memoriesDelete: (projectId, scope, id) => ipcRenderer.invoke(INVOKE.MEMORIES_DELETE, { projectId, scope, id }),
+  memoriesPurge: (projectId, scope) => ipcRenderer.invoke(INVOKE.MEMORIES_PURGE, { projectId, scope }),
 
   decisionsCreate: (input) => ipcRenderer.invoke(INVOKE.DECISIONS_CREATE, input),
   decisionsUpdate: (projectId, decisionId, patch) =>

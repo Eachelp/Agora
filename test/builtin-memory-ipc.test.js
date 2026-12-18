@@ -2,9 +2,9 @@
 
 // 내장 기억 배선(설계 3.6, 5.4, 8, 9, 11.4). 진입점(createChatFeature + 가짜 ipcMain)에서 12.3 통과 기준 1·2·3·4·5·7과
 // 사용자 등급 충돌 알림, 옛 방, 쓰는 차례, 기록 담당 요약, 프로젝트 설정 칸, builtinScopeOf(2-D·2-E가 기댄다)를 본다.
-// 기준 6(들여오기)은 2-E 몫이다.
-// 기억 탭 IPC(2-D)가 아직 없어 기준 3은 앱이 연 store를 직접 고친다. 그 store를 붙잡으려고 chat-ipc.js를 부르기 전에
-// createMemoryStore를 감싼다(chat-ipc.js가 처음 불릴 때 구조분해한다. node --test는 파일마다 따로 돈다).
+// 기준 6(들여오기)은 2-E 몫이다. 기준 3은 기억 탭 채널(chat:memories:*, 2-D)로 고친다.
+// 쓰임을 보려고 앱이 연 store를 붙잡는다: chat-ipc.js를 부르기 전에 createMemoryStore를 감싼다(chat-ipc.js가 처음
+// 불릴 때 구조분해한다. node --test는 파일마다 따로 돈다).
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -243,28 +243,36 @@ test("관련 질문의 프롬프트에는 그 기억이 실리고 무관 질문�
   assert.ok(unrelated.includes(GUIDE));
 });
 
-test("store를 고치고 고정하고 지운 것이 다음 사용자 메시지의 프롬프트에 바로 보이고, 고정만으로 실린 것은 쓰임으로 세지 않는다", async (t) => {
+test("chat:memories:update·delete 뒤 다음 사용자 메시지의 프롬프트가 바뀐 글·고정·빠짐을 보이고, 고정만으로 실린 것은 쓰임으로 세지 않는다", async (t) => {
   const app = makeApp(t);
   const { projectId, sessionId } = await newProject(app, "배포");
-  await app.ask(sessionId, "@claude 안녕");
-  const store = app.memory();
   const scope = `project-${projectId}`;
-  const add = (text) => store.add(scope, { type: "decision", text, trust: "user", source: { sessionId: null, messageId: null, author: "user" } }).record;
-  const schedule = add("배포는 금요일 오후에만 한다");
-  const table = add("보고서는 표로 정리한다");
-  const tests = add("배포 전에는 시험을 모두 돌린다");
+  const send = async (channel, input) => {
+    const result = await app.invoke(channel, { projectId, scope: "project", ...input });
+    assert.equal(result.ok, true, result.error);
+    return result;
+  };
+  const add = async (text) => (await send("chat:memories:add", { type: "decision", text })).record;
+  const schedule = await add("배포는 금요일 오후에만 한다");
+  const table = await add("보고서는 표로 정리한다");
+  const tests = await add("배포 전에는 시험을 모두 돌린다");
   const texts = (prompt) => (memoryBlock(prompt) || []).slice(2).map((line) => line.replace(/^- \[[^\]]*\] /, ""));
   assert.deepEqual(texts(await app.ask(sessionId, "@claude 배포 일정은?")).sort(), ["배포 전에는 시험을 모두 돌린다", "배포는 금요일 오후에만 한다"]);
-  assert.equal(store.usage(scope, schedule.id).count, 1, "질문과 맞아 실린 것은 쓰임으로 센다(6.5·6.7)");
-  store.replace(scope, schedule.id, { text: "배포는 목요일 오후에만 한다", trust: "user", source: { author: "user" } });
-  store.setPinned(scope, table.id, true);
-  store.markDeleted(scope, tests.id);
+  assert.equal(app.memory().usage(scope, schedule.id).count, 1, "질문과 맞아 실린 것은 쓰임으로 센다(6.5·6.7)");
+  // 글을 고치면 새 id가 되고(대체), 같은 호출로 고정까지 하면 새 id가 고정된다.
+  const edited = await send("chat:memories:update", { id: schedule.id, text: "배포는 목요일 오후에만 한다" });
+  assert.equal(edited.record.supersedes, schedule.id);
+  assert.equal(edited.record.trust, "user");
+  await send("chat:memories:update", { id: table.id, pinned: true });
+  await send("chat:memories:delete", { id: tests.id });
   const next = texts(await app.ask(sessionId, "@claude 배포 일정을 다시 알려 줘"));
   assert.deepEqual(next, ["보고서는 표로 정리한다", "배포는 목요일 오후에만 한다"], "고정한 것이 먼저, 고친 글만, 지운 것은 없다");
-  assert.equal(store.usage(scope, table.id).count, 0, "고정만으로 실린 것은 쓰임으로 세지 않는다");
+  assert.equal(app.memory().usage(scope, table.id).count, 0, "고정만으로 실린 것은 쓰임으로 세지 않는다");
+  await send("chat:memories:update", { id: table.id, pinned: false });
+  assert.deepEqual(texts(await app.ask(sessionId, "@claude 배포 일정을 또 알려 줘")), ["배포는 목요일 오후에만 한다"], "고정을 풀면 질문과 맞지 않는 것은 실리지 않는다");
 });
 
-test("AnchorMind 프로젝트는 누적 요약·AnchorMind 블록·v1.6.1 안내문이 그대로이고, memory/builtin에 파일이 생기지 않는다. 전역이 꺼지면 내장으로 넘어가지 않고 끔이다", async (t) => {
+test("AnchorMind 프로젝트는 누적 요약·AnchorMind 블록·v1.6.1 안내문이 그대로이고, 기억 탭 목록을 불러도 memory/builtin에 파일이 생기지 않는다. 전역이 꺼지면 내장으로 넘어가지 않고 끔이다", async (t) => {
   const remembered = [];
   const anchorMind = {
     enabled: false,
@@ -293,6 +301,11 @@ test("AnchorMind 프로젝트는 누적 요약·AnchorMind 블록·v1.6.1 안내
   assert.deepEqual(remembered[0], [projectId, {
     type: "decision", content: "배포는 별도 승인을 받은 뒤에만 한다.", idempotencyKey: `agora-r-${app.agentMessages()[1].id}-0`,
   }]);
+  // 기억 탭은 방식과 상관없이 목록을 읽지만 읽기는 파일도 폴더도 만들지 않는다(2.4). 두 범위 모두.
+  for (const scope of ["project", "user"]) {
+    const listed = await app.invoke("chat:memories:list", { projectId, scope });
+    assert.deepEqual([listed.ok, listed.mode, listed.records], [true, "anchormind", []]);
+  }
   assert.equal(fs.existsSync(app.dir), false);
 });
 
