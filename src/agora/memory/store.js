@@ -257,8 +257,8 @@ function createMemoryStore({ dir, now = Date.now }) {
       for (const id of entryIds) state.imported.add(id);
     },
 
+    // 프로젝트를 지울 때 부른다(2.6). 통째로 지우는 것은 새 판의 로그를 망가뜨리는 일이 아니라 읽기 전용이어도 지운다.
     removeScope(scope) {
-      if (load(scope).readOnly) return;
       fs.rmSync(logFile(scope), { force: true });
       fs.rmSync(usageFile(scope), { force: true });
       scopes.delete(scope);

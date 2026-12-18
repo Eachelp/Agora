@@ -91,10 +91,12 @@ test("객체가 아니거나 v가 1 이상의 정수가 아닌 줄과 모양이 
   assert.equal(ro.purge("user"), 0);
   ro.recordUse("user", ["g1"]);
   ro.markImported("user", "p1.md", ["memory-1"]);
-  ro.removeScope("user");
   assert.equal(fs.readFileSync(file, "utf8"), before);
   assert.equal(fs.existsSync(path.join(dir, "user.usage.json")), false);
   assert.equal(ro.isReadOnly("project-p1"), false);
+  // 범위 없애기(2.6)는 프로젝트를 지울 때라 읽기 전용이어도 파일을 지운다.
+  ro.removeScope("user");
+  assert.equal(fs.existsSync(file), false);
 });
 
 test("같은 글은 쓰임만 늘고, 등급이 높으면 올린다", () => {
