@@ -50,6 +50,7 @@ test("줄 전체가 닻 모양이고 위 줄이 ## 일 때만 닻이다", (t) =>
     "## 닻 아님 1", `앞에 글이 붙었다 ${anchor("x1", true)}`, "본문1", "",
     "제목 줄이 아님", anchor("x2", true), "본문2", "",
     "## 닻 아님 3", "<!-- agora-memory-entry: x3 | 누군가 | 검증됨 | 2026-03-01T00:00:00.000Z -->", "본문3", "",
+    "## 닻 아님 4", `${anchor("x4", true)} 뒤에 글`, "본문4", "",
     "## 진짜", `  ${anchor("ok", true)}  `, "본문 ok",
   ].join("\r\n");
   assert.deepEqual(importMemoryBank(store, { ...FILE, markdown }), { imported: 1 });
@@ -138,6 +139,7 @@ test("내장 프로젝트의 첫 recall이 .md를 들여오고 다시 열어도 
   const recalled = await first.memory.recallMemoryFor("s1", "배포 일정은 어떻게 돼?");
   assert.match(recalled.block, /사용자 결정: 배포는 금요일 오후에만 한다\./);
   assert.deepEqual(first.store.list(app.scope).map((record) => [record.type, record.trust]), [["fact", "user"], ["summary", "agent"]]);
+  assert.equal(first.store.list(app.scope)[0].source.file, `${app.id}.md`);
   const again = app.open();
   await again.memory.recallMemoryFor("s1", "배포 일정은 어떻게 돼?");
   assert.equal(again.store.list(app.scope).length, 2);
@@ -157,4 +159,19 @@ test("AnchorMind·끔 프로젝트는 들여오지 않고 폴더도 만들지 �
   app.state.builtin = true;
   memory.builtinScopeOf(app.id);
   assert.equal(store.list(app.scope).length, 2);
+});
+
+test("이 프로세스에서 프로젝트마다 한 번만 읽고, 읽기가 던져도 경고만 남기고 다시 하지 않는다", (t) => {
+  const app = wired(t);
+  const read = t.mock.method(app.bank, "read");
+  const ok = app.open();
+  ok.memory.builtinScopeOf(app.id);
+  ok.memory.builtinScopeOf(app.id);
+  assert.equal(read.mock.callCount(), 1);
+  const warn = t.mock.method(console, "warn", () => {});
+  read.mock.mockImplementation(() => { throw new Error("읽기 실패"); });
+  const bad = app.open();
+  for (let i = 0; i < 2; i += 1) assert.deepEqual(bad.memory.builtinScopeOf(app.id), { store: bad.store, scope: app.scope });
+  assert.equal(read.mock.callCount(), 2);
+  assert.equal(warn.mock.callCount(), 1);
 });

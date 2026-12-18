@@ -119,7 +119,7 @@
 | `terms.js` | 2-A | 없음 |
 | `select.js` | 2-A | `weight.js`, `terms.js` |
 | `intake.js` | 2-B | 넘겨받은 store 객체, `terms.js` |
-| `import.js` | 2-E | 넘겨받은 store 객체만 |
+| `import.js` | 2-E | 넘겨받은 store 객체, `store.js`의 `chunkText`·`scopeOf` |
 
 - `terms.js`는 6.2·6.3의 낱말 규칙(`queryTerms`, `COMMON_TERMS`, `sharesTopicTerm`)만 담는 약 50줄 파일이다. 2-B의 근거 확인(5.1)이 같은 낱말 규칙을 쓴다. 2-A가 이 파일을 먼저 낸다. 2-B의 근거 확인 시험은 그 뒤에 돈다(12.4의 8).
 - **코어는 미분류를 모른다.** `store.js`·`select.js`·`intake.js`·`import.js`는 `"uncategorized"`를 특별히 다루지 않는다. 미분류 방을 `projectId: null`로 바꾸는 곳은 배선의 `builtinScopeOf`(3.6) 한 곳이다. 그래서 `select.js`가 `project-store.js`를 부르지 않는다.
