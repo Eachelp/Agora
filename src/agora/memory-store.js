@@ -106,7 +106,9 @@ class MemoryStore {
     const header = exists
       ? ""
       : `<!-- Agora Memory Bank v${MEMORY_SCHEMA_VERSION} -->\n# 프로젝트 Memory Bank\n\n`;
-    const entry = `${header}## ${title}\n<!-- agora-memory-entry: ${id} | ${sourceLabel(source)} | ${statusLabel(status)} | ${new Date(now).toISOString()} -->\n\n${content}\n\n`;
+    // 본문·제목에 닻 꼴을 쓰면 들여오기가 그 뒤를 사용자 등급 기억으로 읽는다(기록관 요약은 AI가 쓴 글이다). 닻 꼴에서 벗어나게 쓴다.
+    const plain = (text) => text.replaceAll("agora-memory-entry:", "agora-memory-entry :");
+    const entry = `${header}## ${plain(title)}\n<!-- agora-memory-entry: ${id} | ${sourceLabel(source)} | ${statusLabel(status)} | ${new Date(now).toISOString()} -->\n\n${plain(content)}\n\n`;
     fs.appendFileSync(filePath, entry, "utf8");
     return { id, projectId, source, status, title, content, createdAt: now, path: filePath };
   }
