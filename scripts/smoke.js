@@ -1,0 +1,286 @@
+"use strict";
+// 앱 띄우기 스모크. 작업자가 앱을 띄우는 길은 이것 하나다. 공급자 CLI와 실제 사용자 폴더를 막은 격리 환경에서 돌린다.
+//
+//   node scripts/smoke.js [--out <폴더>] [--agora-home <폴더>] [--user-data <폴더>]
+//
+// A. 화면 캡처: 실제 chat.html·settings.html을 실제 preload로 띄우고, 메인 쪽은 가짜 IPC(scripts/smoke-fixtures.js)로 답한다.
+//    폭 1000·560으로 찍는다.
+// B. 실제 켜기: src/main.js를 그대로 격리한 userData·AGORA_HOME으로 켜서 채팅 창이 실리면 찍고 끝낸다. userData의
+//    settings.json에는 geminiApiMode: true를 넣는다(없으면 탐지가 agy를 띄운다). --agora-home·--user-data로 폴더를
+//    줄 수 있고(실제 자료의 사본), 주지 않으면 AGORA_SMOKE_RUN_DIR나 임시 폴더 아래에 새로 만든다.
+// 창은 화면에 띄우지 않는다. 렌더러 콘솔 오류·로드 실패·처리되지 않은 예외·빈 캡처·60초 초과는 실패(종료 코드 1)다.
+// Electron은 Windows에서 APPDATA 변수를 따르지 않으므로 userData는 --user-data-dir와 app.setPath 둘 다로 정한다.
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+
+const ROOT = path.join(__dirname, "..");
+const TIMEOUT_MS = 60000;
+const WIDTHS = [1000, 560];
+const HEIGHT = 760;
+
+if (!process.versions.electron) runParent();
+else if (process.env.AGORA_SMOKE_MODE === "fake") runFake();
+else if (process.env.AGORA_SMOKE_MODE === "real") hookReal();
+
+// --- node: 폴더를 정하고 Electron을 두 번(A·B) 띄운다 ---
+
+function runParent() {
+  const { spawn, spawnSync } = require("node:child_process");
+  const { writeSettingsFile } = require(path.join(ROOT, "src", "settings-file"));
+  const options = {};
+  const argv = process.argv.slice(2);
+  for (let i = 0; i < argv.length; i += 2) {
+    if (!["--out", "--agora-home", "--user-data"].includes(argv[i]) || !argv[i + 1]) {
+      console.error("쓰임: node scripts/smoke.js [--out <폴더>] [--agora-home <폴더>] [--user-data <폴더>]");
+      process.exit(2);
+    }
+    options[argv[i].slice(2)] = path.resolve(argv[i + 1]);
+  }
+  const base = path.join(process.env.AGORA_SMOKE_RUN_DIR || os.tmpdir(), `agora-smoke-${Date.now()}`);
+  const out = options.out || path.join(base, "shots");
+  const agoraHome = options["agora-home"] || path.join(base, "agora-home");
+  const userData = options["user-data"] || path.join(base, "user-data");
+
+  // 실제 자료 폴더는 받지 않는다(사본을 넣는다). os.userInfo()는 환경 변수가 아니라 OS에서 사용자 폴더를 읽는다.
+  const realHome = os.userInfo().homedir;
+  const same = (a, b) => path.relative(a, b) === "";
+  if (same(agoraHome, path.join(realHome, ".agora")) || same(userData, path.join(realHome, "AppData", "Roaming", "Agora"))) {
+    console.error("[smoke] 실제 ~/.agora나 %APPDATA%\\Agora는 쓰지 않습니다. 사본 폴더를 주세요.");
+    process.exit(2);
+  }
+  for (const dir of [out, agoraHome, userData]) fs.mkdirSync(dir, { recursive: true });
+  writeSettingsFile(path.join(userData, "settings.json"), { geminiApiMode: true });
+
+  let electron;
+  try {
+    electron = require("electron");
+  } catch {
+    console.error("[smoke] electron을 찾지 못했습니다(node_modules).");
+    process.exit(2);
+  }
+  const env = { ...process.env, AGORA_SMOKE_OUT: out };
+  delete env.ELECTRON_RUN_AS_NODE;
+  const switches = ["--force-device-scale-factor=1"];
+
+  const launch = (label, args, extraEnv, shot) => new Promise((resolve) => {
+    const child = spawn(electron, args, { cwd: ROOT, env: { ...env, ...extraEnv }, stdio: "inherit", windowsHide: true });
+    // 안쪽 시간 제한(60초)이 듣지 않을 때만 쓴다. 이 자식만 PID로 끝낸다.
+    const timer = setTimeout(() => {
+      console.error(`[smoke] ${label}: 끝나지 않아 PID ${child.pid}를 끝냅니다.`);
+      if (process.platform === "win32") spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true });
+      else child.kill("SIGKILL");
+    }, TIMEOUT_MS + 30000);
+    const done = (code) => {
+      clearTimeout(timer);
+      // 조용히 끝난 경우(예: 단일 인스턴스 잠금을 못 얻음)도 실패다. 마지막 캡처가 있어야 통과다.
+      const ok = code === 0 && fs.existsSync(path.join(out, shot));
+      console.log(`[smoke] ${label}: ${ok ? "통과" : `실패(종료 코드 ${code})`}`);
+      resolve(ok);
+    };
+    child.on("exit", done);
+    child.on("error", (error) => {
+      console.error(`[smoke] ${label}: ${error.message}`);
+      done(null);
+    });
+  });
+
+  (async () => {
+    const fake = await launch("A 화면 캡처(가짜 IPC)",
+      [`--user-data-dir=${path.join(base, "fake-user-data")}`, ...switches, __filename],
+      { AGORA_SMOKE_MODE: "fake", AGORA_SMOKE_USER_DATA: path.join(base, "fake-user-data") },
+      "settings-usage-560.png");
+    const real = await launch("B 실제 켜기",
+      [`--user-data-dir=${userData}`, ...switches, "-r", __filename, ROOT],
+      { AGORA_SMOKE_MODE: "real", AGORA_SMOKE_USER_DATA: userData, AGORA_HOME: agoraHome },
+      "real-chat.png");
+    console.log(`[smoke] 캡처: ${out}`);
+    console.log(`[smoke] B 폴더: AGORA_HOME=${agoraHome} userData=${userData}`);
+    process.exit(fake && real ? 0 : 1);
+  })();
+}
+
+// --- Electron 안에서 함께 쓰는 것 ---
+
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function until(check, label, ms = 30000) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    try {
+      const value = await check();
+      if (value) return value;
+    } catch {
+      // 창이 아직 실리는 중이면 다시 본다.
+    }
+    await pause(100);
+  }
+  throw new Error(`기다리다 시간이 다 됐습니다: ${label}`);
+}
+
+function watchErrors(webContents, label, errors) {
+  // Electron 41은 이벤트 객체에 level·message를 싣는다(예전 판은 인자로 넘겼다).
+  webContents.on("console-message", (event, level, message) => {
+    const lvl = event.level ?? level;
+    if (lvl === "error" || lvl === 3) errors.push(`${label} 콘솔 오류: ${event.message ?? message}`);
+  });
+  webContents.on("did-fail-load", (_event, code, description, url) => errors.push(`${label} 로드 실패 ${code} ${description} ${url}`));
+  webContents.on("preload-error", (_event, preloadPath, error) => errors.push(`${label} preload 오류: ${error.message}`));
+  webContents.on("render-process-gone", (_event, details) => errors.push(`${label} 렌더러 종료: ${details.reason}`));
+}
+
+// 숨은 창은 그리기를 멈춰 캡처가 예전 화면에 머문다. 프레임을 구독해 두면 창은 숨은 채로 계속 그린다.
+// 페이지가 실린 뒤에 부른다(실리기 전에 구독하면 B에서 예전 화면이 찍혔다).
+function keepPainting(webContents) {
+  webContents.beginFrameSubscription(false, () => {});
+}
+
+// 숨은 창을 찍는다. 모든 점이 같은 색이면(빈 화면) 실패다.
+async function capture(webContents, name) {
+  const image = await webContents.capturePage();
+  const bitmap = image.toBitmap();
+  let varied = false;
+  for (let i = 4; i < bitmap.length && !varied; i += 4) varied = bitmap.readUInt32LE(i) !== bitmap.readUInt32LE(0);
+  if (image.isEmpty() || !varied) throw new Error(`빈 화면이 찍혔습니다: ${name}`);
+  fs.writeFileSync(path.join(process.env.AGORA_SMOKE_OUT, name), image.toPNG());
+  console.log(`[smoke] 찍음 ${name}`);
+}
+
+// 처리되지 않은 예외·시간 초과는 종료 코드 1로 끝낸다. 돌려주는 check()는 모인 오류가 있으면 던지고(→ 실패),
+// finished면 시간 제한을 푼다.
+function exitOnErrors(app, errors, cleanup = () => {}) {
+  const fail = (error) => {
+    console.error(`[smoke] 실패: ${error?.stack || error}`);
+    cleanup();
+    app.exit(1);
+  };
+  process.on("uncaughtException", fail);
+  process.on("unhandledRejection", fail);
+  const timer = setTimeout(() => fail(new Error([...errors, `${TIMEOUT_MS / 1000}초 안에 끝나지 않았습니다.`].join("\n"))), TIMEOUT_MS);
+  return (finished = false) => {
+    if (errors.length > 0) throw new Error(errors.join("\n"));
+    if (finished) clearTimeout(timer);
+  };
+}
+
+// --- A. 가짜 IPC 위의 실제 화면 ---
+
+function runFake() {
+  const { app, BrowserWindow, ipcMain } = require("electron");
+  app.setPath("userData", process.env.AGORA_SMOKE_USER_DATA);
+  app.on("window-all-closed", () => {});
+  const errors = [];
+  const check = exitOnErrors(app, errors);
+
+  app.whenReady().then(async () => {
+    const { createFixtures } = require("./smoke-fixtures");
+    const { handlers, liveEvents } = await createFixtures();
+    // preload에 적힌 채널은 모두 답한다. 고정 자료가 없는 채널은 { ok: true }.
+    const channels = new Set();
+    for (const file of ["chat-preload.js", "settings-preload.js"]) {
+      const source = fs.readFileSync(path.join(ROOT, "src", file), "utf8");
+      for (const match of source.matchAll(/"((?:chat|settings):[\w:-]+)"/g)) channels.add(match[1]);
+    }
+    for (const channel of channels) ipcMain.handle(channel, handlers[channel] || (() => ({ ok: true })));
+
+    const open = async (page, preload) => {
+      const win = new BrowserWindow({
+        show: false, width: WIDTHS[0], height: HEIGHT, frame: false, backgroundColor: "#fafafa",
+        webPreferences: { preload: path.join(ROOT, "src", preload), contextIsolation: true, nodeIntegration: false, sandbox: true },
+      });
+      watchErrors(win.webContents, page, errors);
+      await win.loadFile(path.join(ROOT, "src", page));
+      keepPainting(win.webContents);
+      return win;
+    };
+    const js = (win, source) => win.webContents.executeJavaScript(source);
+    // 폭마다 크기를 바꾸고(script가 있으면 스크롤 등을 한 뒤) 찍는다.
+    const shoot = async (win, prefix, script = "") => {
+      for (const width of WIDTHS) {
+        win.setSize(width, HEIGHT);
+        await until(async () => (await js(win, "innerWidth")) === width, `${prefix} 폭 ${width}`, 5000);
+        // 크기가 바뀐 뒤의 자리 맞춤(바닥에 다시 붙이기 등)이 끝난 다음에 스크롤한다.
+        await pause(400);
+        if (script) await js(win, script);
+        await pause(300);
+        await capture(win.webContents, `${prefix}-${width}.png`);
+      }
+    };
+
+    // 채팅: 첫 실행 안내(진단 창)를 본 것으로 두고 사용량 띠를 펼친 채 다시 싣는다.
+    const chat = await open("chat.html", "chat-preload.js");
+    await until(() => js(chat, "document.querySelectorAll('#message-list .message').length > 0"), "채팅 메시지");
+    await js(chat, "localStorage.setItem(DOCTOR_SEEN_KEY, 'true'); localStorage.setItem('agora.chat.usageOpen', 'true')");
+    const reloaded = new Promise((resolve) => chat.webContents.once("did-finish-load", resolve));
+    chat.webContents.reload();
+    await reloaded;
+    await until(() => js(chat, "document.querySelectorAll('#message-list .message').length > 0 && doctorBackdrop.hidden"), "다시 실린 채팅");
+    // 먼저 메시지(표·코드·목록·토론·실패)를 맨 위부터, 그다음 대기·질문 카드·실행 중 표시를 띄워 맨 아래를 찍는다.
+    await shoot(chat, "chat-messages", "chatScroll.scrollTop = 0");
+    for (const [channel, payload] of liveEvents) chat.webContents.send(channel, payload);
+    await until(() => js(chat, "!!document.querySelector('.message.is-live')"), "실행 중 표시");
+    await shoot(chat, "chat-live", "chatScroll.scrollTop = chatScroll.scrollHeight");
+    chat.destroy();
+
+    // 설정: 일반·계정·한도 탭.
+    const settings = await open("settings.html", "settings-preload.js");
+    await until(() => js(settings, "document.querySelector('#accounts')?.children.length > 0"), "설정 계정 목록");
+    for (const section of ["general", "accounts", "usage"]) {
+      settings.webContents.send("settings:navigate", section);
+      await shoot(settings, `settings-${section}`);
+    }
+    settings.destroy();
+    check(true);
+    app.quit();
+  });
+}
+
+// --- B. 실제 메인 프로세스(electron -r scripts/smoke.js <앱 폴더>) ---
+
+function hookReal() {
+  const { app, BrowserWindow, Tray, dialog } = require("electron");
+  const { readSettingsFile } = require(path.join(ROOT, "src", "settings-file"));
+  const trays = [];
+  const removeTrays = () => trays.forEach((tray) => tray.isDestroyed() || tray.destroy());
+  const errors = [];
+  const check = exitOnErrors(app, errors, removeTrays);
+  // 오류 창(모달)이 떠서 멈추지 않게 한다. 내용은 출력하고 실패로 센다.
+  dialog.showErrorBox = (title, content) => {
+    console.error(`[smoke] 오류 창: ${title} ${content}`);
+    errors.push(`오류 창: ${title} ${content}`);
+  };
+
+  const userData = process.env.AGORA_SMOKE_USER_DATA;
+  app.setPath("userData", userData);
+  // main.js가 실리기 전에 확인한다(main.js와 같은 방법으로 설정을 읽는다). 하나라도 틀리면 앱을 켜지 않고 끝낸다.
+  const saved = readSettingsFile(path.join(app.getPath("userData"), "settings.json"));
+  if (path.relative(app.getPath("userData"), userData) !== "" || saved.geminiApiMode !== true || !process.env.AGORA_HOME) {
+    console.error("[smoke] userData·geminiApiMode·AGORA_HOME 확인에 실패해 앱을 켜지 않습니다.");
+    process.exit(1);
+  }
+  // 창은 만들되 화면에 띄우거나 포커스를 가져가지 않는다.
+  BrowserWindow.prototype.show = function show() {};
+  BrowserWindow.prototype.focus = function focus() {};
+  // 끝낼 때 트레이 아이콘을 지운다("완전 종료"와 같은 순서). main.js는 트레이를 만들자마자 툴팁을 단다.
+  const setToolTip = Tray.prototype.setToolTip;
+  Tray.prototype.setToolTip = function (...args) {
+    trays.push(this);
+    return setToolTip.apply(this, args);
+  };
+  app.on("second-instance", () => console.log("[smoke] second-instance 신호를 받았습니다."));
+  app.on("browser-window-created", (_event, win) => watchErrors(win.webContents, "실제 앱", errors));
+
+  app.whenReady().then(async () => {
+    if (!app.hasSingleInstanceLock()) throw new Error("단일 인스턴스 잠금을 얻지 못했습니다.");
+    console.log(`[smoke] userData=${app.getPath("userData")} AGORA_HOME=${process.env.AGORA_HOME}`);
+    const win = await until(() => BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().endsWith("chat.html")), "채팅 창");
+    await until(() => win.webContents.executeJavaScript("document.querySelectorAll('#project-list .project-item').length > 0"), "프로젝트 목록", 45000);
+    keepPainting(win.webContents);
+    await pause(800);
+    check();
+    await capture(win.webContents, "real-chat.png");
+    check(true);
+    removeTrays();
+    app.quit();
+  });
+}

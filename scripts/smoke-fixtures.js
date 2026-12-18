@@ -1,0 +1,205 @@
+"use strict";
+// scripts/smoke.js의 화면 캡처(가짜 IPC)가 쓰는 고정 자료. 프로젝트 3개, 방 5개, 여러 종류의 메시지, 참가자 3명.
+// 공급자 목록은 실제 탐지 코드(createCapabilityService)를 가짜 실행기로 돌려 만든다. 실행 파일을 찾거나 띄우지 않는다.
+// 시각은 고정값이라 다시 찍어도 같은 화면이 나온다(시간대는 이 PC의 것).
+const path = require("node:path");
+
+const SRC = path.join(__dirname, "..", "src");
+const { createCapabilityService, toPublicProviders } = require(path.join(SRC, "providers", "provider-capabilities"));
+const { toDiagnostics } = require(path.join(SRC, "providers", "provider-diagnostics"));
+const { normalizeFontSize, normalizeUiTheme } = require(path.join(SRC, "appearance-settings"));
+const { AGY_SELF_MANAGED_HINT } = require(path.join(SRC, "antigravity-account-switcher"));
+
+const T0 = Date.parse("2026-12-18T09:00:00+09:00");
+const at = (minutes) => T0 + minutes * 60000;
+const ROOM = "smoke-room-1";
+const WORKSPACE = "D:\\Work\\agora-dev";
+
+// 세 CLI가 모두 깔려 있고 로그인된 것처럼 답하는 가짜 실행기로 실제 탐지를 돌린다.
+async function providerRecords() {
+  const bin = "C:\\smoke\\bin";
+  const files = new Set(["claude", "codex", "agy"].map((name) => path.win32.join(bin, `${name}.exe`)));
+  const service = createCapabilityService({
+    platform: "win32",
+    env: { PATH: bin, PATHEXT: ".exe", LOCALAPPDATA: "C:\\smoke\\local", APPDATA: "C:\\smoke\\roaming" },
+    home: "C:\\smoke\\home",
+    fs: {
+      existsSync: (file) => files.has(file),
+      statSync: (file) => {
+        if (!files.has(file)) throw new Error("ENOENT");
+        return { mtimeMs: T0, size: 1 };
+      },
+    },
+    runCommand: async (file, args) => ({
+      ok: true,
+      stdout: args[0] === "--version" ? `${path.win32.basename(file, ".exe")} 9.9.9 (smoke)` : "",
+      stderr: "",
+    }),
+    cache: { get: () => null, set: () => {} },
+  });
+  return service.discover();
+}
+
+const CLAUDE_REPLY = [
+  "## 렌더링 점검 결과",
+  "",
+  "세 가지를 확인했습니다.",
+  "",
+  "| 항목 | 상태 | 비고 |",
+  "|---|:---:|---|",
+  "| 표 | 통과 | 열 정렬 유지 |",
+  "| 코드 블록 | 통과 | `js` 언어 표시 |",
+  "| 목록 | 확인 필요 | 세 단계 들여쓰기 |",
+  "",
+  "1. 표 머리줄이 굵게 보입니다.",
+  "2. 코드 블록은 가로로 넘치면 스크롤됩니다.",
+  "   - 하위 목록도 들여쓰기가 맞습니다.",
+  "",
+  "```js",
+  "function lineCount(text) {",
+  "  return text.split(\"\\n\").length - (text.endsWith(\"\\n\") ? 1 : 0);",
+  "}",
+  "```",
+  "",
+  "인라인 수식 $a^2 + b^2 = c^2$ 도 그려집니다.",
+].join("\n");
+
+const CODEX_REPLY = [
+  "변경 제안입니다. **급한 것부터** 적었습니다.",
+  "",
+  "- [x] 표 셀 안의 `\\|` 처리",
+  "- [ ] 주소 끝 구두점 정리",
+  "",
+  "```diff",
+  "- const FENCE = /^```/;",
+  "+ const FENCE = /^(`{3,}|~{3,})/;",
+  "```",
+  "",
+  "> 인용: 펜스 길이는 여는 쪽과 같거나 길어야 닫힌다.",
+].join("\n");
+
+const messages = [
+  { id: "m1", authorType: "user", author: "user", ts: at(0), text: "@claude @codex 채팅 화면에서 표·코드·목록이 제대로 보이는지 확인해 줘.",
+    attachments: [{ id: "a1", name: "render-check.png", kind: "image", mime: "image/png", size: 48213 }] },
+  { id: "m2", authorType: "agent", author: "claude", ts: at(1), text: CLAUDE_REPLY,
+    agentMeta: { model: "opus", effort: "high", usage: { promptTokens: 1840, completionTokens: 512, totalTokens: 2352 } } },
+  { id: "m3", authorType: "agent", author: "codex", ts: at(2), text: CODEX_REPLY, agentMeta: { effort: "medium" } },
+  { id: "m4", authorType: "system", author: "system", ts: at(3), text: "@claude, @codex 토론을 시작합니다. (최대 9턴)" },
+  { id: "m5", authorType: "agent", author: "claude", ts: at(4), text: "마크다운 보강은 1단계에 넣는 데 찬성합니다. 의존성이 없고 시험으로 고정하기 쉽습니다." },
+  { id: "m6", authorType: "agent", author: "codex", ts: at(5), text: "동의합니다. 다만 표 열 정렬은 디자인 토대와 함께 보는 편이 낫습니다.\n\n**합의:** 1단계는 펜스와 표 셀만." },
+  { id: "m7", authorType: "system", author: "system", ts: at(6), text: "참가자들이 합의하거나 결론에 도달해 토론을 마쳤습니다.",
+    discussionMeta: { discussionId: "d1", startMessageId: "m4", endMessageId: "m6", concluded: true, completed: 2, budget: 9,
+      incomplete: false, reason: "concluded", failures: [], participants: ["claude", "codex"] } },
+  { id: "m8", authorType: "agent", author: "agy", ts: at(7), error: true, failureKind: "timeout",
+    text: "응답이 없어 실행을 멈췄습니다.", partialText: "목록을 정리하는 중입니다. 첫째, 표는" },
+  { id: "m9", authorType: "user", author: "user", ts: at(8), text: "@agy 위 표를 세 줄로 요약해 줘." },
+];
+
+const projects = [
+  { id: "p-agora", name: "Agora 개선", workspace: WORKSPACE, createdAt: at(-900), updatedAt: at(8) },
+  { id: "p-report", name: "연구 보고서", workspace: null, createdAt: at(-800), updatedAt: at(-60) },
+  { id: "uncategorized", name: "분류되지 않음", workspace: null, createdAt: at(-1000), updatedAt: at(-1000) },
+];
+
+const room = (id, projectId, title, minutes, extra = {}) => ({ id, projectId, title, updatedAt: at(minutes), status: "idle", ...extra });
+const sessionsByProject = {
+  "p-agora": [
+    room(ROOM, "p-agora", "채팅 화면 점검", 8, { status: "running", waitingQuestion: true }),
+    room("smoke-room-2", "p-agora", "릴리스 노트 초안", -30),
+    room("smoke-room-3", "p-agora", "기억 설계 토론", -120),
+  ],
+  "p-report": [room("smoke-room-4", "p-report", "문헌 정리", -60)],
+  uncategorized: [room("smoke-room-5", "uncategorized", "새 채팅", -300)],
+};
+
+const usage = [
+  { id: "claude", label: "Claude", gauges: [
+    { label: "5시간", usedPercent: 42, resetText: "오후 2:00 초기화" },
+    { label: "주간", usedPercent: 18, resetText: "12/22 09:00 초기화" },
+  ] },
+  { id: "codex", label: "Codex", gauges: [
+    { label: "5시간", usedPercent: 76, resetText: "오전 11:30 초기화" },
+    { label: "주간", usedPercent: 91, resetText: "12/20 18:00 초기화" },
+  ] },
+  { id: "agy", label: "AGY", note: "API 모드", gauges: [] },
+];
+
+const appearance = { fontFamily: "", fontSize: normalizeFontSize(), uiTheme: normalizeUiTheme(), showAwaiting: true };
+
+const ACCOUNT = { label: "smoke@example.com", active: true, email: "smoke@example.com", hasAuth: true };
+const settings = {
+  appearance,
+  autoStart: false,
+  logins: {},
+  providers: [
+    { id: "claude", label: "Claude", accounts: [{ ...ACCOUNT, key: "claude-1", plan: "max" }], accountsNote: "" },
+    { id: "codex", label: "Codex", accounts: [{ ...ACCOUNT, key: "codex-1", plan: "plus" }], accountsNote: "" },
+    { id: "agy", label: "AGY", accounts: [], selfManagedHint: AGY_SELF_MANAGED_HINT,
+      accountsNote: "표시할 계정 정보가 없습니다. 로그인 여부는 agy에서 확인하세요." },
+  ],
+  usage,
+  geminiKey: { source: "none" },
+  anchorMind: { enabled: false, folder: "", startCommand: "", stopCommand: "",
+    status: { enabled: false, state: "off", reason: null, serverVersion: null, versionWarning: null, deprecationWarning: null } },
+};
+
+// 채널 이름 → 처리기. 여기 없는 채널은 smoke.js가 { ok: true }로 답한다.
+async function createFixtures() {
+  const records = await providerRecords();
+  const providerPayload = { providers: toPublicProviders(records), diagnostics: toDiagnostics(records) };
+  const agents = records.map((record) => ({
+    id: record.id, name: record.name, color: record.color, aliases: record.aliases, available: true, connection: "cli",
+    enabled: true, reason: "", model: "default", effort: "default", version: record.version || "", autoApprove: false,
+    awaitingUser: false, awaitingQuestion: null, awaitingOptions: [], awaitingMulti: false,
+  }));
+  const awaiting = { awaitingUser: true, awaitingQuestion: "어느 브랜치에 올릴까요?", awaitingOptions: ["stage/1.6.1", "main"] };
+  const state = {
+    error: null,
+    ...providerPayload,
+    projects,
+    activeProjectId: "p-agora",
+    sessions: sessionsByProject["p-agora"],
+    sessionsByProject,
+    activeSessionId: ROOM,
+    readOnly: false,
+    session: {
+      meta: { id: ROOM, title: "채팅 화면 점검", projectId: "p-agora", workspace: WORKSPACE, permissionMode: "chat", agents: {},
+        status: "running", readOnly: false, orchestrator: { enabled: false, leadId: null }, keepCalling: false },
+      agents,
+      messages,
+      typing: [],
+      turnState: { current: null, queue: [], deferred: [] },
+      orchestration: null,
+      pendingApprovals: [],
+      pendingQuestions: [],
+      userQuestions: [],
+      pendingAttachments: [],
+    },
+  };
+  // 메시지만 찍은 뒤 main이 밀어 주는 이벤트로 보낸다: 답변 대기, 실행 중 질문 카드, 입력 중 표시, 실시간 초안.
+  const run = (kind, extra = {}) => ["chat:run-event", { sessionId: ROOM, runId: "run-agy", agentId: "agy", kind, ...extra }];
+  const liveEvents = [
+    ["chat:agents", { sessionId: ROOM, agents: agents.map((agent) => (agent.id === "codex" ? { ...agent, ...awaiting } : agent)) }],
+    ["chat:user-question", { sessionId: ROOM, question: {
+      questionId: "q1", sessionId: ROOM, agentId: "claude", runId: "run-q1", turnId: "turn-q1", status: "pending", createdAt: at(9),
+      questions: [{ question: "릴리스 노트에 어떤 범위를 넣을까요?", options: ["버그 수정만", "새 기능까지"], multiSelect: false }],
+    } }],
+    ["chat:typing", { sessionId: ROOM, agentId: "agy", busy: true }],
+    run("run-start"),
+    run("status", { label: "생각 중" }),
+    run("delta", { text: "요약하면 다음과 같습니다.\n1. 표와 코드 블록은 통과했습니다." }),
+  ];
+  const handlers = {
+    "chat:state": () => ({ ok: true, ...state }),
+    "chat:providers:refresh": () => ({ ok: true, ...providerPayload }),
+    "chat:appearance:get": () => ({ ok: true, appearance }),
+    "chat:usage": () => ({ ok: true, data: usage }),
+    "chat:anchormind:status": () => ({ ok: true, status: settings.anchorMind.status }),
+    "settings:get": () => ({ ok: true, data: settings }),
+    "settings:usage": () => ({ ok: true, data: settings }),
+    "settings:fonts": () => ({ ok: true, data: ["Malgun Gothic", "Segoe UI"] }),
+  };
+  return { handlers, liveEvents, appearance };
+}
+
+module.exports = { createFixtures };
