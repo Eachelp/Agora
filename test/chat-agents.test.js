@@ -233,3 +233,21 @@ test("목록에 없는 저장값은 같은 계열의 별칭으로 돌아간다",
   // 계열조차 알 수 없으면 예전처럼 최신 별칭으로 돌아간다.
   assert.equal(roomAgentFromCapability(record("claude", options), { model: "무엇인지-모를-이름" }).model, "fable");
 });
+
+// 로그아웃된 CLI가 기본 참가자(멘션 없는 메시지)와 전원 호출에 남아 매번 실패하던 자리다.
+// 로그인 상태를 확인할 수 없는(unknown) CLI는 지금처럼 부른다(일시적 확인 실패로 참가자가 사라지면 안 된다).
+test("로그아웃된 CLI만 부를 수 없고, 그 까닭은 로그인 안내다", () => {
+  const options = [{ id: "default", efforts: ["default"] }];
+  const signedOut = roomAgentFromCapability({
+    ...record("claude", options),
+    authStatus: "unauthenticated",
+    authReason: "Claude 로그인이 필요합니다.",
+  });
+  assert.equal(signedOut.available, false);
+  assert.equal(signedOut.reason, "Claude 로그인이 필요합니다.");
+
+  for (const authStatus of ["unknown", "authenticated", undefined]) {
+    const agent = roomAgentFromCapability({ ...record("codex", options), authStatus });
+    assert.equal(agent.available, true, String(authStatus));
+  }
+});

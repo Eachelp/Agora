@@ -168,6 +168,8 @@ accountSwitching = createAccountSwitching({
     if (settingsWindow && !settingsWindow.isDestroyed()) {
       settingsWindow.webContents.send("settings:account-login", payload);
     }
+    // 로그인이 바뀌었을 수 있으니 채팅방 참가자를 다시 판정한다(로그아웃으로 빠졌던 참가자가 돌아온다).
+    if (event?.type === "exit") void runCliSerially(() => chatFeature.refreshProviderLogin(event.provider));
   },
 });
 const {
@@ -403,7 +405,9 @@ function registerIpcHandlers() {
       if (action === "logout") {
         // 라이브 인증(이 PC 로컬 복사본)을 지운다. 다른 기기 로그인은 그대로.
         await logoutProvider(provider);
-        return { ok: true, data: await getSettingsData(), login: { running: false } };
+        const data = await getSettingsData();
+        void runCliSerially(() => chatFeature.refreshProviderLogin(provider));
+        return { ok: true, data, login: { running: false } };
       }
 
       // 계정 전환·저장 계정 삭제는 없앴다(이 PC에 로그인된 계정 하나만 다룬다). 다른 계정은 로그인으로 바꾼다.
@@ -459,6 +463,7 @@ function registerIpcHandlers() {
       const { failures: accountFailures } = await wipeAllAccounts();
       const failures = [...accountFailures, ...keyFailures];
       const data = await getSettingsData();
+      for (const provider of ["claude", "codex"]) void runCliSerially(() => chatFeature.refreshProviderLogin(provider));
       if (failures.length > 0) {
         return { ok: false, error: `일부 계정을 지우지 못했습니다:\n${failures.join("\n")}`, data };
       }

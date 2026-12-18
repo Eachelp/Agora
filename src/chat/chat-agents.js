@@ -67,16 +67,18 @@ function migrateEffortVariant(record, config) {
 function roomAgentFromCapability(record, config = {}) {
   const migrated = migrateEffortVariant(record, config);
   const model = resolvedModel(record, migrated.model);
+  // 확실히 로그아웃된 것만 뺀다. 확인할 수 없는(unknown) CLI는 지금처럼 부른다.
+  const signedOut = record.authStatus === "unauthenticated";
   return {
     id: record.id,
     name: record.name,
     color: record.color,
     aliases: [...(record.aliases || [record.id])],
-    available: isAvailableStatus(record.status),
+    available: isAvailableStatus(record.status) && !signedOut,
     // "cli" | "api-key". 부를 수 없을 때 "CLI 없음"과 "키 없음" 중 무엇을 말할지 화면이 고른다.
     connection: connectionOf(record),
     enabled: config.enabled !== false,
-    reason: record.reason || "",
+    reason: record.reason || (signedOut && record.authReason) || "",
     version: record.version || "",
     model,
     effort: resolvedEffort(record, model, migrated.effort),

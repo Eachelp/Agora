@@ -504,6 +504,7 @@ function createChatFeature(options) {
   const {
     providersPayload,
     refreshApiProvider,
+    refreshProviderLogin,
     refreshStaleModelCatalogs,
     startProviderRecheck,
   } = Object.assign(ctx, createProviderUpdates(ctx));
@@ -526,6 +527,8 @@ function createChatFeature(options) {
     chooseWorkspace,
     // 설정 창에서 Gemini API 키를 저장·지운 뒤 main이 부른다.
     refreshApiProvider,
+    // 앱 안 로그인·로그아웃이 끝난 뒤 main이 CLI 대기열에서 부른다.
+    refreshProviderLogin,
   };
 }
 

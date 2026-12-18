@@ -46,7 +46,7 @@ function fakeCapabilities() {
   };
 }
 
-function makeFeature(root, dialogResult) {
+function makeFeature(root, dialogResult, capabilities = fakeCapabilities()) {
   const handlers = new Map();
   const feature = createChatFeature({
     electron: {
@@ -56,7 +56,7 @@ function makeFeature(root, dialogResult) {
       shell: {},
     },
     storeRoot: root,
-    capabilities: fakeCapabilities(),
+    capabilities,
     harnessAdapter: { runTurn: () => ({ promise: Promise.resolve({ ok: true }), cancel: () => {} }) },
   });
   feature.registerIpcHandlers();
@@ -177,6 +177,40 @@ test("오래된 handle의 complete는 더 새 전환을 닫지 못한다", async
   assert.equal(old.complete(), false, "늦게 온 stale complete는 무시된다");
   await assert.rejects(() => feature.notifyProviderAccountChanged("agy"), /이미 진행 중/);
   assert.equal(fresh.complete(), true);
+});
+
+// 로그아웃된 CLI는 참가자에서 빠진다. 앱 안에서 다시 로그인했는데 다음 재탐지(새로고침·60분·재시작)까지 기다리면
+// @ 없는 메시지는 그 참가자를 조용히 건너뛰고, @claude는 방금 로그인했는데도 "로그인이 필요합니다"로 답한다.
+test("로그인·로그아웃이 끝나면 그 공급자만 다시 확인해 방 참가자를 고친다", async (t) => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "agora-lifecycle-relogin-")));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const records = [{ ...fakeRecord("claude"), authStatus: "unauthenticated", authReason: "claude 로그인이 필요합니다." }];
+  const refreshed = [];
+  const capabilities = {
+    defs: [{ id: "claude" }],
+    getRecord: (id) => records.find((record) => record.id === id) || null,
+    discover: async () => records,
+    refreshProvider: async (id, options) => {
+      refreshed.push({ id, options });
+      records[0] = fakeRecord("claude");
+      return records;
+    },
+  };
+  const { feature, invoke } = makeFeature(root, { canceled: true, filePaths: [] }, capabilities);
+  const claudeOf = (state) => state.session.agents.find((agent) => agent.id === "claude");
+  assert.equal(claudeOf(await invoke("chat:state")).available, false);
+
+  await feature.refreshProviderLogin("claude");
+  // 모델 목록까지 다시 조회하지 않는다(버전·로그인은 force 없이도 다시 확인한다).
+  assert.deepEqual(refreshed, [{ id: "claude", options: undefined }]);
+  assert.equal(claudeOf(await invoke("chat:state")).available, true);
+
+  // 앱 안 로그인(트레이 포함)의 종료, 로그아웃, 이 PC 전체 지우기가 모두 다시 확인을 부른다.
+  // 사용량 조회와 겹쳐 .cmd가 EPERM을 내지 않게 CLI 대기열로 돈다.
+  const main = fs.readFileSync(path.join(__dirname, "..", "src", "main.js"), "utf8");
+  assert.match(main, /if \(event\?\.type === "exit"\) void runCliSerially\(\(\) => chatFeature\.refreshProviderLogin\(event\.provider\)\)/);
+  assert.match(main, /await logoutProvider\(provider\);[\s\S]{0,200}?runCliSerially\(\(\) => chatFeature\.refreshProviderLogin\(provider\)\)/);
+  assert.match(main, /await wipeAllAccounts\(\);[\s\S]{0,300}?runCliSerially\(\(\) => chatFeature\.refreshProviderLogin\(provider\)\)/);
 });
 
 test("account-switching source: 모든 credential mutation 경로가 awaitable boundary 뒤에 있다", () => {

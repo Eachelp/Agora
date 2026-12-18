@@ -8,6 +8,7 @@ const {
   cliCandidates,
   guiEvidencePaths,
   createCapabilityService,
+  defaultRunCommand,
   resolveEffortVariant,
   toPublicProviders,
 } = require("../src/providers/provider-capabilities");
@@ -777,6 +778,40 @@ test("로그인 상태 명령 실패는 CLI 설치 오류와 구분한다", asyn
   const claude = (await authFailureService.discover()).find((record) => record.id === "claude");
   assert.equal(claude.status, "cli");
   assert.equal(claude.authStatus, "unauthenticated");
+});
+
+// 시간 초과·실행 실패까지 "로그인 필요"로 적으면, 잠깐 느린 CLI가 참가자에서 빠지고 틀린 안내가 나간다.
+test("로그인 확인을 실행하지 못했으면(시간 초과·실행 실패) 로그아웃이 아니라 확인 불가로 둔다", async () => {
+  const claudePath = "C:\\Users\\u\\.local\\bin\\claude.exe";
+  const service = createCapabilityService({
+    platform: "win32",
+    env: WIN_ENV,
+    home: "C:\\Users\\u",
+    fs: {
+      existsSync: (file) => file === claudePath,
+      statSync: () => ({ mtimeMs: 1, size: 2 }),
+    },
+    runCommand: async (file, args) => (file === claudePath && args[0] === "--version"
+      ? { ok: true, stdout: "2.1.198\n", stderr: "" }
+      : { ok: false, probeFailed: args[0] === "auth", stdout: "", stderr: "" }),
+    cache: { get: () => null, set: () => {} },
+  });
+  const claude = (await service.discover()).find((record) => record.id === "claude");
+  assert.equal(claude.status, "cli");
+  assert.equal(claude.authStatus, "unknown");
+  assert.doesNotMatch(claude.authReason, /로그인이 필요/);
+});
+
+test("기본 실행기는 시간 초과·실행 실패만 프로브 실패로 표시하고, 0이 아닌 종료 코드는 표시하지 않는다", async () => {
+  const exited = await defaultRunCommand(process.execPath, ["-e", "process.exit(1)"]);
+  assert.equal(exited.ok, false);
+  assert.equal(Boolean(exited.probeFailed), false);
+  const timedOut = await defaultRunCommand(process.execPath, ["-e", "setTimeout(() => {}, 10000)"], { timeoutMs: 200 });
+  assert.equal(timedOut.ok, false);
+  assert.equal(timedOut.probeFailed, true);
+  const missing = await defaultRunCommand(path.join(__dirname, "no-such-cli-for-probe-test"), ["--version"]);
+  assert.equal(missing.ok, false);
+  assert.equal(missing.probeFailed, true);
 });
 
 test("공개 뷰에는 commandPath/needsShell이 절대 포함되지 않는다", async () => {

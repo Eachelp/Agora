@@ -107,6 +107,8 @@ function defaultRunCommand(file, args, { timeoutMs = PROBE_TIMEOUT_MS, shell = f
         (error, stdout, stderr) => {
           resolve({
             ok: !error,
+            // 실행하지 못했거나(code가 문자열) 시간이 다 돼 끊긴 것. CLI가 종료 코드로 답한 것과 구분한다.
+            probeFailed: Boolean(error && (error.killed || error.signal || typeof error.code !== "number")),
             stdout: String(stdout || ""),
             stderr: String(stderr || ""),
           });
@@ -115,7 +117,7 @@ function defaultRunCommand(file, args, { timeoutMs = PROBE_TIMEOUT_MS, shell = f
     } catch (error) {
       // Windows 보안 도구가 프로세스 생성을 동기적으로 거부하더라도
       // 한 프로바이더의 실패가 전체 doctor/설정 창을 깨뜨리지 않게 합니다.
-      resolve({ ok: false, stdout: "", stderr: String(error?.message || error) });
+      resolve({ ok: false, probeFailed: true, stdout: "", stderr: String(error?.message || error) });
     }
   });
 }
@@ -205,6 +207,10 @@ function createCapabilityService(options = {}) {
       timeoutMs: PROBE_TIMEOUT_MS,
       shell: needsShell,
     });
+    // 확인 명령을 실행하지 못한 것은 로그아웃의 증거가 아니다. 로그아웃으로 적으면 참가자에서 빠진다(chat-agents.js).
+    if (result.probeFailed) {
+      return { authStatus: "unknown", authReason: `${def.name} 로그인 상태를 확인하지 못했습니다.` };
+    }
     if (!result.ok) {
       return {
         authStatus: "unauthenticated",
@@ -740,6 +746,7 @@ module.exports = {
   cliCandidates,
   guiEvidencePaths,
   createCapabilityService,
+  defaultRunCommand,
   toPublicProvider,
   toPublicProviders,
 };

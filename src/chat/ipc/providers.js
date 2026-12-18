@@ -36,6 +36,18 @@ function createProviderUpdates(ctx) {
     return records;
   }
 
+  // 앱 안 로그인·로그아웃이 끝나면 그 공급자만 다시 확인한다. 로그아웃된 CLI는 참가자에서 빠지므로, 이것이 없으면
+  // 다시 로그인해도 다음 재탐지(새로고침·60분·재시작)까지 돌아오지 않는다. 모델 목록은 다시 조회하지 않는다(force 없음).
+  async function refreshProviderLogin(providerId) {
+    if (ctx.shuttingDown) return;
+    try {
+      const records = await ctx.ensureCapabilityService().refreshProvider(providerId);
+      if (!ctx.shuttingDown) publishProviders(records);
+    } catch (error) {
+      console.warn("[agora] 로그인 상태 재확인 실패:", error?.message || error);
+    }
+  }
+
   // Gemini 팝오버의 "API 모드" 토글. 어느 방에서든 Gemini가 답하는 중이면 바꾸지 않는다(답 도중에 실행 방식이 바뀐다).
   async function setApiMode(enabled) {
     const api = ctx.geminiApi;
@@ -95,7 +107,7 @@ function createProviderUpdates(ctx) {
     if (typeof ctx.providerRecheckTimer.unref === "function") ctx.providerRecheckTimer.unref();
   }
 
-  return { providersPayload, publishProviders, refreshApiProvider, setApiMode, refreshStaleModelCatalogs, startProviderRecheck };
+  return { providersPayload, publishProviders, refreshApiProvider, refreshProviderLogin, setApiMode, refreshStaleModelCatalogs, startProviderRecheck };
 }
 
 module.exports = { createProviderUpdates };
