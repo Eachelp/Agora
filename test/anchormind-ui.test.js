@@ -1,6 +1,7 @@
 "use strict";
 
 // 기억 애드온 화면(채팅 창): AnchorMind 기억하기 팝오버, 방 머리줄, 프로젝트 설정 스위치, 프로젝트 기록의 AnchorMind 탭.
+// 프로젝트 기록 팝오버 자체(Memory Bank 절의 방식별 노출, 탭을 옮길 때의 자리 올림)도 같은 로더로 본다.
 // 기억하기 단추가 보이는 조건(is-memory)과 내장 팝오버는 builtin-memory-ui.test.js가 본다.
 // chat.js의 실제 함수를 격리된 컨텍스트에서 돌리고 DOM·IPC만 대체한다. Google 호출은 없다.
 const test = require("node:test");
@@ -42,7 +43,7 @@ function load(sections, globals) {
 
 const REMEMBER = () => rendererDeclarations("ANCHORMIND_TYPE_LABELS", "ANCHORMIND_MAX_CHARS", "anchorMindFields", "openRememberPopover");
 const WORKFLOW = () => rendererDeclarations(
-  "WORKFLOW_STATUS_LABELS", "workflowAgentLabel", "workflowTextarea", "makeDeliveryBadge", "loadAnchorMindPanel",
+  "WORKFLOW_STATUS_LABELS", "workflowAgentLabel", "workflowTextarea", "makeDeliveryBadge", "loadAnchorMindPanel", "liftPopoverIntoView",
   "workflowView", "workflowResume", "refreshWorkflowPopover", "openWorkflowPopover"
 );
 const TYPES = [["fact", "사실"], ["decision", "결정"], ["procedure", "절차"], ["error", "에러"], ["preference", "선호"]];
@@ -187,27 +188,30 @@ test("프로젝트 설정: '기억 방식'은 내장·AnchorMind·끔이고, Anc
 });
 
 // 프로젝트 기록 팝오버를 실제 chat.js 구간으로 연다. 목록·지우기·고치기 호출은 calls에 쌓는다.
-function loadWorkflow(project, { status = { enabled: true }, items = [], confirmAnswer = true } = {}) {
+// box는 팝오버가 화면에서 차지하는 자리(getBoundingClientRect)다. 시험이 바꿔 탭이 자라는 것을 흉내 낸다.
+function loadWorkflow(project, { status = { enabled: true }, items = [], confirmAnswer = true, box = { top: 72, bottom: 700 } } = {}) {
   const calls = [];
+  const memoryReads = [];
   const confirm = { asked: [], answer: confirmAnswer };
   const ui = load([REMEMBER(), WORKFLOW()], {
     activeProjectEntry: () => project, anchorMindStatus: status,
     workflow: { decisions: [], tasks: [], statuses: [] }, agents: [], chatMessages: [], activeSessionId: "s", applyFullState() {},
     confirmInApp: async (message) => { confirm.asked.push(message); return confirm.answer; },
-    window: { chatApi: {
+    window: { innerHeight: 760, chatApi: {
       rulesRead: async () => ({ rules: "", history: "" }),
-      memoryRead: async () => ({ content: "" }),
+      memoryRead: async (projectId) => { memoryReads.push(projectId); return { content: "" }; },
       anchorMindList: async (projectId) => { calls.push(["list", projectId]); return { ok: true, items }; },
       anchorMindForget: async (projectId, id) => { calls.push(["forget", projectId, id]); return { ok: true }; },
       anchorMindAmend: async (...args) => { calls.push(["amend", ...args]); return { ok: true }; },
     } },
   });
+  ui.popover.getBoundingClientRect = () => box;
   ui.openWorkflowPopover({ getBoundingClientRect: () => ({}) });
   const tabs = () => ui.popover.byClass("workflow-tab-button").map((tab) => tab.textContent);
   const cards = () => ui.popover.byClass("workflow-card");
   const labels = (card) => card.findAll((node) => node.tagName === "BUTTON").map((node) => node.textContent);
   const open = async () => { button(ui.popover, "AnchorMind").click(); await settle(); };
-  return { ui, calls, confirm, tabs, cards, labels, open };
+  return { ui, calls, memoryReads, box, confirm, tabs, cards, labels, open };
 }
 const ON = { id: "p", name: "P", context: "", anchorMindEnabled: true };
 const ITEMS = [
@@ -248,6 +252,31 @@ test("AnchorMind 탭: 앱 전체와 프로젝트에서 모두 기억을 켰을 �
   failing.ui.window.chatApi.anchorMindList = async () => ({ ok: false, error: "연결하지 못했습니다." });
   await failing.open();
   assert.match(lastPanel(failing), /기억을 불러오지 못했습니다/);
+});
+
+test("개요·규칙 탭: 누적 요약(Memory Bank) 절은 기억 방식이 AnchorMind일 때만 보이고 그때만 읽는다", async () => {
+  for (const [memoryMode, shown] of [["anchormind", true], ["builtin", false], ["off", false]]) {
+    const view = loadWorkflow({ ...ON, memoryMode });
+    await settle();
+    const bank = view.ui.popover.findAll((node) => node.tagName === "SECTION" && node.textContent.startsWith("누적 요약"));
+    assert.equal(bank.length, 1, memoryMode);
+    assert.deepEqual([bank[0].hidden, view.memoryReads], [!shown, shown ? ["p"] : []], memoryMode);
+  }
+});
+
+test("프로젝트 기록: 탭을 옮겨 팝오버가 자라 창 아래로 넘치면 어느 탭이든 넘친 만큼 위로 올린다", () => {
+  // 내장·끔 프로젝트는 첫 탭이 짧아 팝오버가 단추 아래에 잡히는데, 긴 결정·작업 탭으로 옮기면 창 밖으로 자란다(자리는 열 때 한 번만 잡힌다).
+  for (const tab of ["결정", "작업"]) {
+    const view = loadWorkflow({ ...ON, memoryMode: "builtin" }, { box: { top: 125, bottom: 521 } });
+    assert.equal(view.ui.popover.style.top, undefined, "열 때는 건드리지 않는다");
+    view.box.bottom = 805; // 창 높이 760에서 53px 넘친다
+    button(view.ui.popover, tab).click();
+    assert.equal(view.ui.popover.style.top, "72px", tab);
+  }
+  const fits = loadWorkflow({ ...ON, memoryMode: "builtin" }, { box: { top: 125, bottom: 521 } });
+  fits.box.bottom = 740;
+  button(fits.ui.popover, "결정").click();
+  assert.equal(fits.ui.popover.style.top, undefined, "넘치지 않으면 그대로 둔다");
 });
 
 test("AnchorMind 탭: 지우기는 확인을 받은 뒤 그 프로젝트의 그 기억만 지우고 목록을 다시 읽는다", async () => {

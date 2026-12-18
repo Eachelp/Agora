@@ -56,6 +56,13 @@ function openPopover(anchor, build) {
   openPopoverAt(anchor.getBoundingClientRect(), build);
 }
 
+// 자리는 열 때 한 번만 잡히므로, 열린 뒤 내용이 자라(탭을 옮기거나 목록을 읽어 와서) 창 아래로 넘치면 넘친 만큼 위로 올린다.
+function liftPopoverIntoView() {
+  const box = popover.getBoundingClientRect();
+  const over = box.bottom - (window.innerHeight - 8);
+  if (over > 0) popover.style.top = `${Math.max(8, box.top - over)}px`;
+}
+
 // 커서 좌표를 rect처럼 다룹니다. 폭·높이가 0이라 팝오버가 클릭 지점에 딱 붙습니다.
 function pointRect(event) {
   return {

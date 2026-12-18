@@ -62,6 +62,7 @@ test("F6 알림이 연달아 떠도 영구 저장소 경고 문구는 원래대�
 function loadWorkflowPopover() {
   const popover = new UiNode("div");
   popover.hidden = true;
+  popover.getBoundingClientRect = () => ({ top: 0, bottom: 0 });
   const decision = { id: "d1", status: "proposed", title: "후보", content: "내용", updatedAt: 1 };
   const context = {
     document: makeUiDocument(),
@@ -101,7 +102,7 @@ function loadWorkflowPopover() {
   vm.createContext(context);
   vm.runInContext(
     rendererDeclarations(
-      "WORKFLOW_STATUS_LABELS", "workflowAgentLabel", "workflowTextarea", "makeDeliveryBadge", "loadAnchorMindPanel",
+      "WORKFLOW_STATUS_LABELS", "workflowAgentLabel", "workflowTextarea", "makeDeliveryBadge", "loadAnchorMindPanel", "liftPopoverIntoView",
       "workflowView", "workflowResume", "refreshWorkflowPopover", "openWorkflowPopover"
     ),
     context

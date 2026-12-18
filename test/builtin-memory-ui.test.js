@@ -46,7 +46,7 @@ function load(globals) {
   };
   vm.createContext(context);
   vm.runInContext([
-    rendererDeclarations("call", "ANCHORMIND_TYPE_LABELS", "ANCHORMIND_MAX_CHARS", "anchorMindFields", "workflowTextarea", ...MEMORY_NAMES),
+    rendererDeclarations("call", "liftPopoverIntoView", "ANCHORMIND_TYPE_LABELS", "ANCHORMIND_MAX_CHARS", "anchorMindFields", "workflowTextarea", ...MEMORY_NAMES),
     section("function stripMarkdown(", "// 클릭하면 클립보드에 넣고"),
   ].join("\n"), context);
   return context;
@@ -246,6 +246,35 @@ test("기억 탭: 자세히는 출처·근거·대화 이름·이전 판을 한 
   assert.equal(failing.ui.notices.at(-1).text, "연결하지 못했습니다.");
 });
 
+test("기억 탭: 범위·자세히 단추가 상태를 알리고, 깨어 있는 기억이 없으면 안내하며, 출처 칸이 없는 줄도 그린다", async () => {
+  const tab = openTab(P);
+  await settle();
+  const pressed = () => ["이 프로젝트", "내 기억"].map((label) => button(tab.panel, label).getAttribute("aria-pressed"));
+  assert.deepEqual(pressed(), ["true", "false"]);
+  press(button(tab.panel, "내 기억"));
+  await settle();
+  assert.deepEqual(pressed(), ["false", "true"]);
+  const more = button(tab.cards()[0], "자세히");
+  assert.equal(more.getAttribute("aria-expanded"), "false");
+  press(more);
+  assert.equal(more.getAttribute("aria-expanded"), "true");
+  press(more);
+  assert.equal(more.getAttribute("aria-expanded"), "false");
+
+  // 모든 기억이 잠들어 있으면 위 목록이 비어 보이지 않게 아래 칸을 가리킨다. 찾은 것도 저장한 것도 없는 경우와 구분한다.
+  const asleep = openTab(P, { reply: { records: [row("d1", "error", "agent", "오래된 에러", { dormant: true })] } });
+  await settle();
+  assert.equal(asleep.text("workflow-empty")[0], "깨어 있는 기억이 없습니다. 아래 잠든 기억을 확인하세요.");
+  assert.equal(cls(asleep.panel.find((node) => node.tagName === "DETAILS"), "workflow-card").length, 1);
+
+  // source는 store가 모양을 보지 않는 칸이라 없거나 null인 줄이 있어도 목록 전체가 비면 안 된다.
+  const bare = openTab(P, { reply: { records: [row("n1", "fact", "agent", "출처가 null인 기억", { source: null }), row("n2", "fact", "agent", "출처 칸이 없는 기억", { source: undefined })] } });
+  await settle();
+  assert.deepEqual(bare.cards().map((card) => cls(card, "workflow-card-text")[0].textContent), ["출처가 null인 기억", "출처 칸이 없는 기억"]);
+  press(button(bare.cards()[1], "자세히"));
+  assert.match(cls(bare.cards()[1], "memory-detail")[0].textContent, /^출처 · 알 수 없음 · /);
+});
+
 test("[기억하기]는 방식에 따라 팝오버가 갈리고 is-memory로 보인다", async () => {
   // 목록의 is-memory: 이 프로젝트의 기억 방식이 끔이 아닐 때만. 프로젝트가 없거나 방식을 모르면 숨는다.
   const messageList = new UiNode("ol");
@@ -378,6 +407,7 @@ test("chat:memories:add는 개인 범위 선호를 고정으로 넣고, list는 
 
   const preference = (await app.send("chat:memories:add", { scope: "user", type: "preference", text: "답변은 존댓말로 쓴다", sessionId: "room-1", messageId: "m1" })).record;
   assert.deepEqual([preference.trust, preference.pinned, preference.source], ["user", true, { sessionId: "room-1", messageId: "m1", author: "user" }]);
+  app.advance(1000); // 고정하지 않은 기억이 더 늦게 만들어져야 "고정이 먼저"가 정렬 키로만 가려진다
   assert.equal((await app.send("chat:memories:add", { scope: "user", type: "fact", text: "내 이름은 길동이다" })).record.pinned, false, "선호가 아니면 고정하지 않는다");
   assert.equal((await app.send("chat:memories:add", { type: "preference", text: "보고서는 표로 쓴다" })).record.pinned, false, "프로젝트 범위의 선호도 고정하지 않는다");
   assert.equal((await app.send("chat:memories:add", { type: "fact", text: "x", trust: "agent", pinned: true, source: { author: "claude" } })).record.pinned, false,
@@ -406,6 +436,8 @@ test("chat:memories:add는 개인 범위 선호를 고정으로 넣고, list는 
   await app.send("chat:memories:add", { type: "decision", text: "Deploy Friday-Only 배포" });
   for (const query of ["deploy fri", "FRIDAYONLY", "배 포"]) assert.deepEqual((await app.send("chat:memories:list", { query })).records.map((record) => record.text), ["Deploy Friday-Only 배포"], query);
   assert.deepEqual((await app.send("chat:memories:list", { query: "없는말" })).records, []);
+  const narrowed = await app.send("chat:memories:list", { scope: "user", query: "길동" });
+  assert.deepEqual([narrowed.records.map((record) => record.text), narrowed.pinnedCount], [["내 이름은 길동이다"], 1], "고정 기억이 검색에서 빠져도 건수는 범위 전체로 센다");
   assert.equal((await app.send("chat:memories:list", { query: "!!!" })).records.length, 3, "글자가 없는 검색어는 거르지 않는다");
 });
 
@@ -483,6 +515,29 @@ test("기억 탭 채널: 읽기 전용 프로젝트·읽기 전용 로그는 보
   assert.deepEqual([result.readOnly, result.records], [true, []]);
   const attempt = await future.invoke("chat:memories:add", { projectId: "p", scope: "project", type: "fact", text: "글" });
   assert.deepEqual([attempt.ok, /읽기 전용/.test(attempt.error)], [false, true]);
+  for (const [channel, extra] of [["update", { id: "x", pinned: true }], ["delete", { id: "x" }], ["purge", {}]]) {
+    const refusal = await future.invoke(`chat:memories:${channel}`, { projectId: "p", scope: "project", ...extra });
+    assert.deepEqual([refusal.ok, /읽기 전용/.test(refusal.error)], [false, true], channel);
+  }
+});
+
+test("chat:memories:update는 바꿀 칸이 없으면 오류이고 요약의 유형은 바꾸지 못하며, add의 출처 id는 길이를 자른다", async (t) => {
+  const app = makeChannels(t);
+  const summary = app.store.add("project-p", { type: "summary", text: "토론에서 정한 것: 롤백은 바로 한다.", trust: "agent", source: SOURCE }).record;
+  const base = { projectId: "p", scope: "project" };
+  for (const id of [summary.id, "없는 id"]) {
+    const empty = await app.invoke("chat:memories:update", { ...base, id });
+    assert.deepEqual([empty.ok, /바꿀 내용/.test(empty.error)], [false, true], `칸이 없으면 없는 id에도 성공하지 않는다: ${id}`);
+  }
+  const retyped = await app.invoke("chat:memories:update", { ...base, id: summary.id, type: "fact" });
+  assert.deepEqual([retyped.ok, /요약/.test(retyped.error)], [false, true]);
+  assert.equal(app.store.get("project-p", summary.id).status, "active", "거절한 요청은 대체하지 않는다");
+  const edited = (await app.send("chat:memories:update", { id: summary.id, text: "토론에서 정한 것: 롤백은 신중히 한다." })).record;
+  assert.deepEqual([edited.type, edited.supersedes], ["summary", summary.id], "글은 고칠 수 있고 유형은 그대로다");
+
+  const long = "s".repeat(1000);
+  const added = (await app.send("chat:memories:add", { type: "fact", text: "출처 id가 긴 기억", sessionId: long, messageId: 5 })).record;
+  assert.deepEqual([added.source.sessionId, added.source.messageId], [long.slice(0, 160), null]);
 });
 
 test("새 CSS에 색 리터럴과 px 글자 크기가 없다", () => {

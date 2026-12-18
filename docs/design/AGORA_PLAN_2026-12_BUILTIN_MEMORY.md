@@ -661,9 +661,10 @@ AnchorMind 블록 상한 2,500자(`anchormind-client.js:22`, AGY 명령줄 24,57
 - 카드에는 유형 · 등급 · 고정 표시 · 글 · 날짜(`createdAt`) · "쓰임 N회"가 있고 단추 [고치기] [고정/풀기] [지우기] [자세히]가 있다.
   - [고치기]: `anchorMindFields`(`anchormind.js:11`, 유형 다섯·300자)를 다시 쓴다. 요약 유형은 고치기에서 유형을 바꾸지 못한다. 바꾼 것이 없으면 보내지 않는다(AI 추정 기억의 등급이 빈 저장으로 오르지 않게).
   - [자세히]: 출처(작성자, 시각, 근거 인용, 대화 이름(세션 목록에 있으면))와 이전 판(`history`)을 한 번에 펼친다. 대화로 옮겨 가는 기능은 만들지 않는다.
-- 접힌 "잠든 기억 N건"(`<details>`).
+- 접힌 "잠든 기억 N건"(`<details>`). 깨어 있는 기억이 없고 잠든 것만 있으면 위 목록에 "깨어 있는 기억이 없습니다. 아래 잠든 기억을 확인하세요." 한 줄을 둔다.
 - 맨 아래 "지운 기억 완전히 지우기(N건)": 확인 창을 거친 뒤 `purge`한다. 지운 것이 없거나 범위가 읽기 전용이면 숨긴다. 읽기 전용이면 카드는 [자세히]만 둔다.
-- 팝오버 자리는 열 때 한 번만 잡히는데 기억 탭은 목록이 길어 자라므로, 창 아래로 넘치면 넘친 만큼 위로 올린다.
+- 범위 전환 단추는 `aria-pressed`로, [자세히]는 `aria-expanded`로 상태를 알린다.
+- 팝오버 자리는 열 때 한 번만 잡히는데 내용이 자란다. 기억 탭은 목록을 읽어 오면 길어지고, 내장·끔 프로젝트는 첫 탭(개요·규칙)이 짧아 자리가 단추 아래에 잡힌 뒤 긴 결정·작업 탭으로 옮기면 창 밖으로 자란다. **프로젝트 기록의 어느 탭이든** 창 아래로 넘치면 넘친 만큼 위로 올린다. `popover.js`의 `liftPopoverIntoView()`를 `selectTab()` 끝과 기억 탭이 목록을 읽어 온 뒤에 부른다.
 
 ### 11.2 IPC (2-D, `src/chat/ipc/channels-workflow.js`)
 
@@ -679,7 +680,7 @@ AnchorMind 블록 상한 2,500자(`anchormind-client.js:22`, AGY 명령줄 24,57
 
 - 이력을 목록 응답에 합쳐 채널 하나를 줄였다. 최대 300건이고 대체 사슬은 보통 짧다.
 - 목록은 `active` 레코드만 싣고 아무것도 쓰지 않는다(쓰임 기록도 없다). `pinnedCount`·`deletedCount`는 거르거나 자르기 전의 범위 전체로 센다. `readOnly`는 채팅 저장소·프로젝트·그 범위 로그 중 하나라도 읽기 전용이면 참이다.
-- 렌더러가 보낸 값은 믿지 않는다. 범위는 `"project"`·`"user"`만 받고, `type`은 요약을 뺀 다섯 값만(요약은 기록 담당만 남긴다), `text`는 문자열, `id`는 문자열, `pinned`는 불만 받는다. 등급(`user`)·출처 작성자·개인 선호의 고정은 서버가 정한다. store가 돌려주는 거절(`refused`·`null`)은 오류로 던진다.
+- 렌더러가 보낸 값은 믿지 않는다. 범위는 `"project"`·`"user"`만 받고, `type`은 요약을 뺀 다섯 값만(요약은 기록 담당만 남긴다), `text`는 문자열, `id`는 문자열, `pinned`는 불만 받는다. `update`에 고칠 칸이 하나도 없으면 오류이고, 요약 레코드의 `type`은 바꾸지 못한다. `add`의 `sessionId`·`messageId`는 문자열이 아니면 버리고 160자까지만 저장한다. 등급(`user`)·출처 작성자·개인 선호의 고정은 서버가 정한다. store가 돌려주는 거절(`refused`·`null`)은 오류로 던진다.
 - **비밀값의 한계.** 화면에서 넣고 고치는 글도 `add`·`replace`의 `cleanText`를 거쳐 가려진다(3.1). 그런데 `redactSensitiveText`는 토큰 꼴, 인증 헤더, 쿠키, 환경변수 대입, 홈 경로만 가린다. "비밀번호는 …" 같은 줄글 비밀과 연락처·주소는 가리지 못하고, 에이전트 쪽은 안내문 한 줄(4.3)에만 기댄다. 가리기 범위는 명세가 `redact.js`로 정한 것이라 넓히지 않는다.
 
 `chat-preload.js`에는 `memoriesList`, `memoriesAdd`, `memoriesUpdate`, `memoriesDelete`, `memoriesPurge`를 더한다. 바뀐 것은 다음 사용자 메시지의 고르기에 바로 쓰인다(통과 기준 3). 방을 새로 고칠 필요는 없다. 고르기가 매번 store 캐시를 읽기 때문이다.
@@ -746,12 +747,12 @@ AnchorMind 블록 상한 2,500자(`anchormind-client.js:22`, AGY 명령줄 24,57
 | 4, 5.1~5.3, 3.4 | 2-B | `src/agora/memory/intake.js`, `test/control-output.test.js`(시험만) | `test/builtin-memory-intake.test.js`: "확장 칸을 오른쪽부터 떼고 순서는 자유이며, 받지 않는 범위·대체 값은 떼고 버린다" · "근거 인용이 최근 사용자 메시지에 있고 공백 빼고 6자 이상이면 grounded, 아니면 agent" · "개인 범위는 인용과 주제 낱말이 겹치는 grounded 선호만이고, 못 갖춘 개인 줄은 프로젝트 범위로 내려가며 미분류에서는 not_personal이다" · "내용과 무관한 흔한 인용(승인말로만 된 인용에 내용 끝 승인말을 붙인 것 포함)은 개인 범위에 들어가지 않는다" · "대체는 grounded이고 낱말이 겹치는 줄이 하나만 찾혔을 때만 하고, agent 줄의 대체 칸은 버린다" · "사용자 등급을 대체하려던 줄은 옆에 새로 남고 conflict를 단다" · "5자 미만은 거절" · "안내문은 900자 안" / `control-output.test.js`: "확장 칸이 붙은 줄도 v1.6.1과 같은 { type, content }를 낸다" |
 | 5.4, 8, 9 | 2-C | `src/chat/ipc/project-memory.js`, `src/chat/ipc/rooms.js`, `src/chat/room/response-turn.js`, `src/chat/chat-prompt.js`, `src/chat/chat-ipc.js`, `src/main.js`, `src/chat/ipc/sessions.js`, `src/chat/ipc/channels-projects.js`, `src/agora/project-store.js`, `src/settings.js`, `src/settings.html`, `src/renderer/chat/project-settings.js` | `test/builtin-memory-ipc.test.js`(통과 기준 1~5, 아래 12.3, 그리고 "사용자 등급과 다른 내용이 나오면 그 방에 한 번 알린다" · "projectId가 없는 옛 방은 미분류로 가 개인 범위만 쓴다"), 고친 `test/anchormind-ui.test.js`(프로젝트 설정 절 `:143-175`) |
 | 10 | 2-E | `src/agora/memory/import.js`, `project-memory.js`(`builtinScopeOf`), `src/agora/memory-store.js`(`append` 한 줄), 문서 | `test/builtin-memory-import.test.js`: "닻마다 들여오고 기본 제목은 뺀다" · "줄 전체가 닻 모양이고 위 줄이 ## 일 때만 닻이다" · "본문 속 ## 제목에서 끊지 않는다" · "사람이 추가는 fact/user, 기록관 초안은 summary/agent로 깨어 있게 들어온다" · "원래 .md 바이트가 그대로다" · "두 번째 들여오기는 0건이고, 새 항목만 더 들여온다" · "완전히 지운 뒤에도 다시 들여오지 않는다" / `test/memory-store.test.js`: "append는 본문 속 닻 꼴을 닻으로 읽히지 않게 쓴다" |
-| 11 | 2-D | `src/renderer/chat/memory.js`, `src/chat/ipc/channels-workflow.js`, `src/renderer/chat/messages.js`, `src/chat.css`, `src/chat-preload.js`, `src/chat.html`(스크립트 태그), `src/renderer/chat/workflow-popover.js`, `src/renderer/chat/header.js`, `src/renderer/chat/anchormind.js`(한 줄 지움), `src/chat.js`(주석), `scripts/smoke-fixtures.js`, `scripts/smoke.js` | `test/builtin-memory-ui.test.js`: "탭 전환·검색·고치기·고정·지우기·완전히 지우기가 맞는 채널을 부른다" · "[기억하기]는 방식에 따라 팝오버가 갈리고 is-memory로 보인다" · "chat:memories:add는 개인 범위 선호를 고정으로 넣고, list는 레코드마다 history를, 응답에 pinnedCount를 단다" · "새 CSS에 색 리터럴과 px 글자 크기가 없다", 고친 `test/anchormind-ui.test.js`(상태 표시 `:119`·`:131`·`:139`, 탭 이름 `:207`, `:229`, CSS 선택자 `:282`), 스모크 |
+| 11 | 2-D | `src/renderer/chat/memory.js`, `src/chat/ipc/channels-workflow.js`, `src/renderer/chat/messages.js`, `src/chat.css`, `src/chat-preload.js`, `src/chat.html`(스크립트 태그), `src/renderer/chat/workflow-popover.js`, `src/renderer/chat/header.js`, `src/renderer/chat/anchormind.js`(한 줄 지움), `src/renderer/chat/popover.js`(`liftPopoverIntoView`), `src/chat.js`(`onSessionsChanged`의 `renderMemoryButtons()` 한 줄과 주석), `scripts/smoke-fixtures.js`, `scripts/smoke.js` | `test/builtin-memory-ui.test.js`: "탭 전환·검색·고치기·고정·지우기·완전히 지우기가 맞는 채널을 부른다" · "[기억하기]는 방식에 따라 팝오버가 갈리고 is-memory로 보인다" · "chat:memories:add는 개인 범위 선호를 고정으로 넣고, list는 레코드마다 history를, 응답에 pinnedCount를 단다" · "새 CSS에 색 리터럴과 px 글자 크기가 없다", · "기억 탭: 범위·자세히 단추가 상태를 알리고, 깨어 있는 기억이 없으면 안내하며, 출처 칸이 없는 줄도 그린다" · "chat:memories:update는 바꿀 칸이 없으면 오류이고 요약의 유형은 바꾸지 못하며, add의 출처 id는 길이를 자른다", `test/anchormind-ui.test.js`: "개요·규칙 탭: 누적 요약(Memory Bank) 절은 기억 방식이 AnchorMind일 때만 보이고 그때만 읽는다" · "프로젝트 기록: 탭을 옮겨 팝오버가 자라 창 아래로 넘치면 어느 탭이든 넘친 만큼 위로 올린다", 고친 `test/anchormind-ui.test.js`(상태 표시 `:119`·`:131`·`:139`, 탭 이름 `:207`, `:229`, CSS 선택자 `:282`), `test/builtin-memory-ipc.test.js`(기준 3을 `chat:memories:*`로 고치고 분류되지 않음의 기억 탭 시험을 더함), `test/regress-chat-renderer-state.test.js`(탭 순서·팝오버 자리 가짜), 스모크 |
 
 명세 묶음 표의 파일 목록 밖에서 고치는 얇은 연결은 다음과 같다. 위 표에 이미 들어 있다.
-- `chat-store.js` 내보내기
+- `chat-store.js` 내보내기, `store.js`의 `textKey` 내보내기(검색이 같은 글 판정을 그대로 쓰게 한다)
 - `sessions.js`, `channels-projects.js`, `project-store.js`, `settings.html`
-- `chat-preload.js`, `chat.html`, `workflow-popover.js`, `header.js`, `anchormind.js`, `chat.js`
+- `chat-preload.js`, `chat.html`, `workflow-popover.js`, `popover.js`, `header.js`, `anchormind.js`, `chat.js`
 - `memory-store.js`(2-E 파일이고 명세 묶음 표에 있다)
 - `scripts/smoke*.js`
 

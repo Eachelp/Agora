@@ -84,10 +84,11 @@ function openWorkflowPopover(anchor) {
       }
       if (id === "memories") loadMemoryPanel(tabPanels.memories, project);
       if (id === "anchormind") loadAnchorMindPanel(tabPanels.anchormind, project.id);
+      liftPopoverIntoView(); // 내장·끔 프로젝트는 첫 탭이 짧아 자리가 단추 아래에 잡히므로, 긴 탭으로 옮기면 창 밖으로 자란다
     }
     root.append(tabBar, ...Object.values(tabPanels));
 
-    // === 메모리 탭: 개요 · 현재 규칙 · 누적 요약 ===
+    // === 개요·규칙 탭: 개요 · 현재 규칙 · 누적 요약 ===
     const overviewSection = document.createElement("section");
     overviewSection.className = "workflow-section";
     const overviewTitle = document.createElement("strong");

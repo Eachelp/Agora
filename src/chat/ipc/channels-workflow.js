@@ -7,18 +7,19 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { ROLE_DEFS } = require("../../agora/workflow-store");
 const { TYPE_WEIGHT, clarity, isDormant } = require("../../agora/memory/weight");
+const { textKey } = require("../../agora/memory/store");
 
 const MAX_TASK_FILE_BYTES = 256 * 1024;
 // 기억 탭 목록의 상한(설계 11.1). 더 보려면 검색으로 좁힌다.
 const MEMORY_LIST_LIMIT = 300;
+// 출처로 저장하는 대화·메시지 id의 길이 상한(workflow-store의 chatId와 같다).
+const MEMORY_ID_LIMIT = 160;
 // 사람이 고르는 기억 유형. 요약은 기록 담당만 남긴다.
 const MEMORY_INPUT_TYPES = Object.keys(TYPE_WEIGHT).filter((type) => type !== "summary");
 const MEMORY_REFUSED = {
   read_only: "이 기억은 더 새로운 버전이 만든 것이라 읽기 전용입니다.",
   empty: "기억 내용을 입력해 주세요.",
 };
-// 검색은 접은 글(store의 같은 글 판정과 같은 정규화)의 부분 문자열로 찾는다.
-const foldMemoryText = (text) => text.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 
 // 파일 기반 작업 카드(contentSource "file")의 본문을 읽기 전용으로 읽는다.
 // 허용: <워크스페이스>/.project-memory/tasks/<이름>.md 일반 파일, 256KB 이하,
@@ -319,12 +320,13 @@ function registerWorkflowChannels(ctx) {
     "chat:memories:list",
     ctx.wrap(async (input) => {
       const { store, scope, project } = memoryTarget(input, false);
-      const query = typeof input.query === "string" ? foldMemoryText(input.query) : "";
+      // 검색은 접은 글(store의 같은 글 판정과 같은 textKey)의 부분 문자열로 찾는다.
+      const query = typeof input.query === "string" ? textKey(input.query) : "";
       const all = store.list(scope);
       const active = all.filter((record) => record.status === "active");
       const now = Date.now();
       const records = active
-        .filter((record) => !query || foldMemoryText(record.text).includes(query))
+        .filter((record) => !query || textKey(record.text).includes(query))
         .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt - a.updatedAt)
         .slice(0, MEMORY_LIST_LIMIT)
         .map((record) => {
@@ -354,7 +356,7 @@ function registerWorkflowChannels(ctx) {
       const { store, scope } = memoryTarget(input, true);
       const type = memoryInput(input.type, isMemoryType, "올바르지 않은 기억 유형입니다.");
       const text = memoryInput(input.text, (value) => typeof value === "string", MEMORY_REFUSED.empty);
-      const idOrNull = (value) => (typeof value === "string" ? value : null);
+      const idOrNull = (value) => (typeof value === "string" ? value.slice(0, MEMORY_ID_LIMIT) : null);
       // 손으로 넣는 개인 선호는 고정으로 들어간다(6.4): 질문과 낱말이 겹치지 않아도 늘 실려야 하기 때문이다.
       return memoryChecked(store.add(scope, {
         type, text, trust: "user", pinned: scope === "user" && type === "preference",
@@ -372,6 +374,8 @@ function registerWorkflowChannels(ctx) {
       memoryInput(type, (value) => value === undefined || isMemoryType(value), "올바르지 않은 기억 유형입니다.");
       memoryInput(text, (value) => value === undefined || typeof value === "string", MEMORY_REFUSED.empty);
       memoryInput(pinned, (value) => value === undefined || typeof value === "boolean", "올바르지 않은 고정 값입니다.");
+      if (type === undefined && text === undefined && pinned === undefined) throw new Error("바꿀 내용이 없습니다.");
+      if (type !== undefined && store.get(scope, id)?.type === "summary") throw new Error("요약의 유형은 바꿀 수 없습니다.");
       // 글이나 유형을 고치면 새 id의 대체 레코드가 되므로, 고정은 그 새 레코드에 건다.
       const replaced = type === undefined && text === undefined ? null
         : memoryChecked(store.replace(scope, id, { type, text, trust: "user", source: { author: "user" } }));

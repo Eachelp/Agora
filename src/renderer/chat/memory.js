@@ -36,7 +36,7 @@ function memoryBadge(label, pinned = false) {
 
 // 카드의 [자세히]: 출처와 근거, 그 대화의 이름(세션 목록에 있으면), 이전 판을 줄마다 적는다.
 function memoryDetailText(item) {
-  const { author, quote, sessionId } = item.source;
+  const { author, quote, sessionId } = item.source || {}; // store는 source의 모양을 보지 않는다
   const by = { user: "직접 작성", recorder: "기록 담당", import: "Memory Bank에서 들여옴" }[author] || (author ? `@${author}` : "알 수 없음");
   const room = Object.values(sessionsByProject).flat().find((session) => session.id === sessionId);
   return [
@@ -58,6 +58,11 @@ function memoryCard(item, { project, scope, writable, refresh }) {
       memoryBadge(memoryTrustLabel(item.trust)), ...(item.pinned ? [memoryBadge("고정", true)] : []));
     const detail = memoryEl("div", "workflow-card-meta memory-detail", memoryDetailText(item));
     detail.hidden = true;
+    const more = memoryButton("자세히", "button button-small", () => {
+      detail.hidden = !detail.hidden;
+      more.setAttribute("aria-expanded", String(!detail.hidden));
+    });
+    more.setAttribute("aria-expanded", "false");
     const actions = memoryEl("div", "workflow-card-actions");
     if (writable) {
       actions.append(
@@ -66,7 +71,7 @@ function memoryCard(item, { project, scope, writable, refresh }) {
         memoryButton("지우기", "button button-danger button-small", () => send(window.chatApi.memoriesDelete(project.id, scope, item.id)))
       );
     }
-    actions.append(memoryButton("자세히", "button button-small", () => { detail.hidden = !detail.hidden; }));
+    actions.append(more);
     card.textContent = "";
     card.append(title, memoryEl("div", "workflow-card-text", item.text),
       memoryEl("div", "workflow-card-meta", `${new Date(item.createdAt).toLocaleDateString()} · 쓰임 ${item.uses}회`), detail, actions);
@@ -139,7 +144,10 @@ function loadMemoryPanel(panel, project) {
     const mine = ++latest;
     const result = await call(window.chatApi.memoriesList(project.id, scope, search.value));
     if (mine !== latest) return; // 더 나중에 보낸 요청이 있으면 이 응답은 버린다
-    for (const node of scopeButtons) node.classList.toggle("button-primary", node.dataset.scope === scope);
+    for (const node of scopeButtons) {
+      node.classList.toggle("button-primary", node.dataset.scope === scope);
+      node.setAttribute("aria-pressed", String(node.dataset.scope === scope));
+    }
     list.textContent = "";
     sleepingList.textContent = "";
     if (!result) {
@@ -156,18 +164,16 @@ function loadMemoryPanel(panel, project) {
     pinLine.textContent = `${memoryPinHint()} · 고정 ${result.pinnedCount}건 / 한 번에 ${scope === "user" && !uncategorized ? "4건·900자" : "6건·1,500자"}까지`;
     const card = (item) => memoryCard(item, { project, scope, writable: !result.readOnly, refresh });
     const asleep = result.records.filter((item) => item.dormant);
-    list.append(...(result.records.length
-      ? result.records.filter((item) => !item.dormant).map(card)
-      : [note(search.value ? "찾은 기억이 없습니다." : "아직 저장한 기억이 없습니다.")]));
+    const awake = result.records.filter((item) => !item.dormant);
+    list.append(...(awake.length
+      ? awake.map(card)
+      : [note(asleep.length ? "깨어 있는 기억이 없습니다. 아래 잠든 기억을 확인하세요." : search.value ? "찾은 기억이 없습니다." : "아직 저장한 기억이 없습니다.")]));
     sleepingList.append(...asleep.map(card));
     sleepingTitle.textContent = `잠든 기억 ${asleep.length}건`;
     sleeping.hidden = asleep.length === 0;
     purge.textContent = `지운 기억 완전히 지우기(${deletedCount}건)`;
     purge.hidden = result.readOnly || deletedCount === 0;
-    // 목록이 길면 팝오버가 열 때보다 자란다(자리는 열 때 한 번만 잡는다). 창 아래로 넘친 만큼 위로 올린다.
-    const box = popover.getBoundingClientRect();
-    const over = box.bottom - (window.innerHeight - 8);
-    if (over > 0) popover.style.top = `${Math.max(8, box.top - over)}px`;
+    liftPopoverIntoView(); // 목록이 길면 팝오버가 열 때보다 자란다
   }
   refresh();
 }
