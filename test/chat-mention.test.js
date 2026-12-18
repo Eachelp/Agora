@@ -1,6 +1,14 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { parseMentions, tokenMatchesAlias } = require("../src/chat/chat-mention");
+const { tokenizeBlocks } = require("../src/chat-markdown");
+
+// 렌더러가 문단에 멘션으로 그리는 이름. 호출 판정과 화면이 같은 펜스 규칙을 써야 한다.
+const renderedMentions = (text) => tokenizeBlocks(text)
+  .filter((block) => block.type === "paragraph")
+  .flatMap((block) => block.lines.flat())
+  .filter((token) => token.type === "mention")
+  .map((token) => token.text);
 
 const AGENTS = [
   { id: "claude", aliases: ["claude"] },
@@ -50,8 +58,71 @@ test("멘션이 없으면 빈 배열을 반환한다", () => {
 });
 
 test("코드 블록과 인라인 코드 안의 이름은 실제 멘션으로 보지 않는다", () => {
-  assert.deepEqual(parseMentions("`@codex` 예시와 ```\n@claude 검토\n```", AGENTS), []);
+  assert.deepEqual(parseMentions("`@codex` 예시와\n```\n@claude 검토\n```", AGENTS), []);
   assert.deepEqual(parseMentions("```\n@codex 닫히지 않은 예시", AGENTS), []);
+});
+
+test("코드 안의 백틱 문자열은 펜스를 닫지 않고, 줄 중간 백틱은 펜스를 열지 않는다", () => {
+  for (const newline of ["\n", "\r\n"]) {
+    const closed = ["```js", 'const d = "```";', "@codex", "```", "@claude"].join(newline);
+    assert.deepEqual(parseMentions(closed, AGENTS), ["claude"]);
+    assert.deepEqual(parseMentions(["```js", 'const d = "```";', "@codex"].join(newline), AGENTS), []);
+    const midLine = ["명령은 ``` 로 감쌉니다", "@claude 확인해 줘"].join(newline);
+    assert.deepEqual(parseMentions(midLine, AGENTS), ["claude"]);
+    for (const text of [closed, midLine]) assert.deepEqual(renderedMentions(text), ["@claude"], text);
+  }
+});
+
+test("긴 백틱 펜스와 ~~~ 펜스 안의 이름도 렌더러와 같이 가린다", () => {
+  for (const text of [
+    ["````md", "```", "@codex", "```", "````", "@claude"].join("\n"),
+    ["~~~", "@codex", "~~~", "@claude"].join("\n"),
+    ["~~~", "```", "@codex", "~~~", "@claude"].join("\n"),
+  ]) {
+    assert.deepEqual(parseMentions(text, AGENTS), ["claude"], text);
+    assert.deepEqual(renderedMentions(text), ["@claude"], text);
+  }
+});
+
+test("정보 문자열이 자유롭거나, 들여 쓰거나, 인용·목록 표시 뒤에 연 펜스 안의 이름도 가린다", () => {
+  // 여는 줄을 펜스로 보지 못하면 닫는 줄이 거꾸로 펜스를 열어 뒤의 진짜 멘션까지 가린다.
+  for (const [open, close] of [
+    ["```c#", "```"],
+    ["``` js", "```"],
+    ['```js title="a.js"', "```"],
+    ["```ts:src/a.ts", "```"],
+    ["~~~ c# 예시", "~~~"],
+    ["   ```bash", "   ```"],
+    ["  ```bash", "  ```"],
+    ["> ```js", "> ```"],
+    ["- ```js", "  ```"],
+    ["2. ```bash", "   ```"],
+  ]) {
+    const text = ["1. 설치", open, "@codex 예시", close, "@claude"].join("\n");
+    assert.deepEqual(parseMentions(text, AGENTS), ["claude"], open);
+    assert.deepEqual(renderedMentions(text), ["@claude"], open);
+  }
+  const mixed = ["```c#", "@codex", "```", "@claude 확인", "```python", "@codex", "```"].join("\n");
+  assert.deepEqual(parseMentions(mixed, AGENTS), ["claude"]);
+  // 같은 줄에 백틱이 또 있으면 펜스가 아니라 인라인 코드다.
+  assert.deepEqual(parseMentions("```npm i @codex```\n@claude", AGENTS), ["claude"]);
+  // 여는 줄보다 더 들여 쓰거나 인용 표시를 붙인 펜스 줄은 코드 속 예시라 바깥 펜스를 닫지 않는다.
+  for (const inner of [["1. 설치", "   ```bash", "   @codex 예시", "   ```", "2. 실행"], ["> ```js", "> @codex 예시", "> ```"]]) {
+    const nested = ["```markdown", ...inner, "```", "@claude"].join("\n");
+    assert.deepEqual(parseMentions(nested, AGENTS), ["claude"], inner[0]);
+    assert.deepEqual(renderedMentions(nested), ["@claude"], inner[0]);
+  }
+});
+
+test("그룹 별칭은 쓸 수 없는 참가자를 담지 않고, 이름으로 부르면 그대로 담는다", () => {
+  const agents = [
+    { id: "claude", aliases: ["claude"], available: true },
+    { id: "codex", aliases: ["codex"], available: false },
+    { id: "agy", aliases: ["agy"], available: true, enabled: false },
+  ];
+  assert.deepEqual(parseMentions("@all 의견 줘", agents, ["all"]), ["claude"]);
+  // 이름으로 부른 참가자는 호출하는 쪽이 못 쓰는 이유를 안내하도록 남긴다.
+  assert.deepEqual(parseMentions("@all @codex 의견 줘", agents, ["all"]), ["claude", "codex"]);
 });
 
 test("이메일 주소 안의 @는 실제 멘션으로 보지 않는다", () => {

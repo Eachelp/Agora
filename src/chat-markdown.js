@@ -1,16 +1,69 @@
 // 안전한 마크다운-라이트 토크나이저.
 // HTML을 만들지 않고 토큰만 반환합니다. 렌더링은 chat.js가 DOM API(textContent)로만 수행하므로
 // 에이전트 출력에 어떤 마크업이 있어도 스크립트/HTML로 해석되지 않습니다.
-// 지원: 문단, # 제목, 파이프 표, 순서/비순서 목록, ``` 코드 펜스(언어 라벨), `인라인 코드`, **굵게**, http(s) 링크, @멘션.
+// 지원: 문단, # 제목, 파이프 표, 순서/비순서 목록(들여 쓴 하위 목록), ```·~~~ 코드 펜스(언어 라벨), `인라인 코드`, **굵게**, http(s) 링크, @멘션.
 (function attachChatMarkdown(global) {
-  const FENCE_OPEN = /^```([A-Za-z0-9_+-]*)\s*$/;
+  // 펜스 앞에는 들여쓰기와 인용 표시(>)가, 여는 줄에는 목록 표시(-, 1.)도 올 수 있습니다(목록·인용 속 코드).
+  // 백틱 펜스의 정보 문자열에는 백틱이 없어야 하고(같은 줄에서 닫히면 인라인 코드), ~~~ 펜스는 무엇이든 받습니다.
+  // 닫는 줄의 모양은 모두 여는 줄로도 받습니다. 여는 줄을 놓치면 닫는 줄이 거꾸로 펜스를 열어 뒤의 글을 가립니다.
+  const FENCE_OPEN = /^((?:[ \t>]|(?:[-*]|\d+[.)])[ \t])*)(`{3,}(?=[^`]*$)|~{3,})(.*)/;
+  const FENCE_CLOSE = /^([ \t>]*)(`{3,}|~{3,})\s*$/;
   const MAX_LIST_NUMBER = 99;
+  // ponytail: 이보다 깊은 목록은 더 중첩하지 않고 형제 항목으로 폅니다. 단마다 글을 다시 읽는 비용(깊이 × 크기)의 상한입니다.
+  const MAX_LIST_DEPTH = 8;
   const LIST_ITEM = /^(\s*)([-*]|\d+[.)])\s+(.*)$/;
   const HEADING = /^(#{1,6})\s+(.*)$/;
+  // 자동 링크 끝의 문장 부호는 주소가 아니라 문장의 일부입니다.
+  const URL_TRAILING_PUNCTUATION = /[.,;:!?。、，！？…]+$/u;
+
+  // opening은 FENCE_OPEN의 결과입니다. 여는 펜스와 같은 글자로 그보다 짧지 않아야 닫힙니다(```` 펜스 안의 ``` 예시는 코드로 남습니다).
+  // 여는 줄보다 앞이 긴 줄(더 들여 쓰거나 > 를 붙인 줄)은 코드 속 예시라 닫지 않습니다.
+  function closesFence(line, opening) {
+    const [, prefix, marker] = FENCE_CLOSE.exec(line) || [];
+    const [, openPrefix, openMarker] = opening;
+    return Boolean(marker) && marker[0] === openMarker[0] && marker.length >= openMarker.length && prefix.length <= openPrefix.length;
+  }
+
+  // 코드 펜스 안의 줄(여닫는 줄 포함)을 같은 길이의 fill 글자로 가리고 줄바꿈은 그대로 둡니다.
+  // 메인의 멘션 호출·제어 줄 판정이 화면(tokenizeBlocks)과 같은 펜스 규칙을 쓰게 하는 함수입니다.
+  function maskFences(text, fill) {
+    let open = null;
+    return String(text || "").split(/(\r?\n)/).map((part, index) => {
+      if (index % 2) return part;
+      const opening = open ? null : FENCE_OPEN.exec(part);
+      const fenced = Boolean(open || opening);
+      if (opening) open = opening;
+      else if (open && closesFence(part, open)) open = null;
+      return fenced ? fill.repeat(part.length) : part;
+    }).join("");
+  }
 
   // 파이프 표: 앞뒤 | 는 있어도 없어도 되고, 셀은 | 로 나눕니다.
+  // \| 와 인라인 코드(닫는 백틱이 있을 때) 속 | 는 칸을 나누지 않습니다.
   function splitRow(line) {
-    return line.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((cell) => cell.trim());
+    let body = line.trim();
+    if (body.startsWith("|")) body = body.slice(1);
+    if (body.endsWith("|") && !body.endsWith("\\|")) body = body.slice(0, -1);
+    const cells = [];
+    let cell = "";
+    let inCode = false;
+    for (let index = 0; index < body.length; index += 1) {
+      const char = body[index];
+      if (char === "\\" && body[index + 1] === "|") {
+        cell += "|";
+        index += 1;
+        continue;
+      }
+      if (char === "`" && (inCode || body.includes("`", index + 1))) inCode = !inCode;
+      if (char === "|" && !inCode) {
+        cells.push(cell.trim());
+        cell = "";
+        continue;
+      }
+      cell += char;
+    }
+    cells.push(cell.trim());
+    return cells;
   }
 
   // 구분선(---, :--, --:, :--:)만으로 이뤄진 줄이어야 표로 인정합니다.
@@ -64,6 +117,7 @@
         tokens.push({ type: "text", text: source.slice(lastIndex, match.index) });
       }
       const [full, code, bold, markdownLink, link, mention] = match;
+      let consumed = full;
       if (code) tokens.push({ type: "code", text: code.slice(1, -1) });
       else if (bold) tokens.push({ type: "bold", text: bold.slice(2, -2) });
       else if (markdownLink) {
@@ -74,9 +128,13 @@
           markdownLink.slice(1, split)
         ));
       }
-      else if (link) tokens.push(makeUrlToken(link, ""));
+      else if (link) {
+        // 떼어 낸 끝 부호는 다음 글 조각에 그대로 남습니다.
+        consumed = link.replace(URL_TRAILING_PUNCTUATION, "");
+        tokens.push(makeUrlToken(consumed, ""));
+      }
       else if (mention) tokens.push({ type: "mention", text: mention });
-      lastIndex = match.index + full.length;
+      lastIndex = match.index + consumed.length;
     }
     if (lastIndex < source.length) {
       tokens.push({ type: "text", text: source.slice(lastIndex) });
@@ -100,7 +158,7 @@
     return tokens;
   }
 
-  function tokenizeBlocks(text) {
+  function tokenizeBlocks(text, depth = 0) {
     const lines = String(text || "").split(/\r?\n/);
     const blocks = [];
     let paragraph = [];
@@ -117,15 +175,16 @@
       const fenceMatch = line.match(FENCE_OPEN);
       if (fenceMatch) {
         flushParagraph();
-        const lang = fenceMatch[1] || "";
+        const [, prefix, , info] = fenceMatch;
         const codeLines = [];
         index += 1;
-        while (index < lines.length && !/^```\s*$/.test(lines[index])) {
-          codeLines.push(lines[index]);
+        while (index < lines.length && !closesFence(lines[index], fenceMatch)) {
+          // 여는 줄 앞만큼의 들여쓰기는 목록의 들여쓰기라 코드에서 뗍니다.
+          codeLines.push(lines[index].slice(Math.min(prefix.length, lines[index].search(/[^ \t]|$/))));
           index += 1;
         }
         index += 1; // 닫는 펜스(또는 EOF) 건너뛰기
-        blocks.push({ type: "fence", lang, code: codeLines.join("\n") });
+        blocks.push({ type: "fence", lang: info.trim().split(/\s+/)[0], code: codeLines.join("\n") });
         continue;
       }
 
@@ -154,24 +213,46 @@
       const listMatch = line.match(LIST_ITEM);
       if (listMatch) {
         flushParagraph();
+        const indent = listMatch[1].length;
         const ordered = /^\d/.test(listMatch[2]);
         const items = [];
+        const children = []; // 항목마다 그 아래에 들여 쓴 하위 블록
         const rawLines = [];
         const numbers = [];
+        // 펜스를 여는 줄('- ```js')은 항목이 아니라 펜스입니다(멘션·제어 줄 가림과 같게).
+        const itemOf = (candidate) => (FENCE_OPEN.test(candidate) ? null : candidate.match(LIST_ITEM));
+        const deeper = (candidate) => depth < MAX_LIST_DEPTH && (itemOf(candidate)?.[1].length ?? -1) > indent;
         while (index < lines.length) {
-          const itemMatch = lines[index].match(LIST_ITEM);
+          if (deeper(lines[index])) {
+            const nested = [];
+            while (index < lines.length && deeper(lines[index])) {
+              nested.push(lines[index]);
+              index += 1;
+            }
+            children[children.length - 1].push(...tokenizeBlocks(nested.join("\n"), depth + 1));
+            continue;
+          }
+          const itemMatch = itemOf(lines[index]);
           if (!itemMatch || /^\d/.test(itemMatch[2]) !== ordered) break;
           if (ordered) numbers.push(parseInt(itemMatch[2], 10));
           items.push(tokenizeInline(itemMatch[3]));
+          children.push([]);
           rawLines.push(lines[index].trim());
           index += 1;
         }
         // 연도 같은 큰 숫자('2026. 10. 10.')는 목록 번호가 아니라 날짜 줄이므로 문단으로 그대로 보여 줍니다.
         // 그 밖의 순서 목록은 원문 번호(start와 numbers)를 함께 넘겨, 3번부터 시작하거나 건너뛰어도 번호가 유지되게 합니다.
+        // 날짜 줄 아래 들여 쓴 하위 블록은 그 줄 뒤에 그대로 둡니다.
         if (ordered && numbers.some((number) => number > MAX_LIST_NUMBER)) {
-          blocks.push({ type: "paragraph", lines: rawLines.map(tokenizeInline) });
+          rawLines.forEach((rawLine, itemIndex) => {
+            paragraph.push(rawLine);
+            if (children[itemIndex].length === 0) return;
+            flushParagraph();
+            blocks.push(...children[itemIndex]);
+          });
+          flushParagraph();
         } else {
-          blocks.push(ordered ? { type: "list", ordered, items, start: numbers[0], numbers } : { type: "list", ordered, items });
+          blocks.push(ordered ? { type: "list", ordered, items, children, start: numbers[0], numbers } : { type: "list", ordered, items, children });
         }
         continue;
       }
@@ -189,7 +270,7 @@
     return blocks;
   }
 
-  const api = { tokenizeBlocks, tokenizeInline, tokenizeMentions };
+  const api = { maskFences, tokenizeBlocks, tokenizeInline, tokenizeMentions };
   if (typeof module !== "undefined" && module.exports) {
     module.exports = api;
   } else {

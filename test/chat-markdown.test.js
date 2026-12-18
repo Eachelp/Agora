@@ -115,3 +115,98 @@ test("## 제목과 파이프 표를 블록으로 인식한다", () => {
   const bold = tokenizeBlocks(["| **굵게** |", "|---|", "| 값 |"].join("\n"))[0];
   assert.equal(bold.header[0][0].type, "bold");
 });
+
+test("백틱 4개 이상과 ~~~ 펜스를 알아보고, 여는 펜스보다 짧거나 다른 펜스로는 닫지 않는다", () => {
+  const long = tokenizeBlocks(["````md", "```js", "a", "```", "````", "끝"].join("\n"));
+  assert.deepEqual(long.map((block) => block.type), ["fence", "paragraph"]);
+  assert.equal(long[0].lang, "md");
+  assert.equal(long[0].code, "```js\na\n```");
+
+  const tilde = tokenizeBlocks(["~~~python", "print(1)", "```", "~~~~", "끝"].join("\n"));
+  assert.deepEqual(tilde.map((block) => block.type), ["fence", "paragraph"]);
+  assert.equal(tilde[0].lang, "python");
+  assert.equal(tilde[0].code, "print(1)\n```");
+});
+
+test("펜스는 정보 문자열이 자유롭고 들여 쓰거나 인용·목록 표시 뒤에서도 열리며, 언어 라벨은 첫 낱말이다", () => {
+  for (const [open, close, lang] of [
+    ["```c#", "```", "c#"],
+    ['```js title="a.js"', "```", "js"],
+    ["```ts:src/a.ts", "```", "ts:src/a.ts"],
+    ["~~~ c# 예시", "~~~", "c#"],
+    ["   ```bash", "   ```", "bash"],
+    ["> ```js", "> ```", "js"],
+    ["- ```js", "  ```", "js"],
+  ]) {
+    const blocks = tokenizeBlocks([open, "x", close, "끝"].join("\n"));
+    assert.deepEqual(blocks.map((block) => block.type), ["fence", "paragraph"], open);
+    assert.equal(blocks[0].lang, lang, open);
+  }
+  // 목록 아래 들여 쓴 펜스는 여는 줄만큼 들여쓰기를 떼어 코드에 목록 들여쓰기가 남지 않는다.
+  const [, fence, next] = tokenizeBlocks(["1. 설치", "   ```bash", "   npm i \\", "     --save", "   ```", "2. 실행"].join("\n"));
+  assert.equal(fence.code, "npm i \\\n  --save");
+  assert.equal(next.start, 2);
+  // 여는 줄보다 더 들여 쓰거나 인용 표시를 붙인 펜스 줄은 코드 속 예시라 바깥 펜스를 닫지 않는다.
+  for (const inner of [["1. 설치", "   ```bash", "   npm i", "   ```", "2. 실행"], ["> ```js", "> x", "> ```"]]) {
+    const nested = tokenizeBlocks(["```markdown", ...inner, "```", "끝"].join("\n"));
+    assert.deepEqual(nested.map((block) => block.type), ["fence", "paragraph"], inner[0]);
+    assert.equal(nested[0].code, inner.join("\n"), inner[0]);
+  }
+  // 같은 줄에 백틱이 또 있으면 펜스가 아니라 인라인 코드다.
+  assert.deepEqual(tokenizeBlocks("```npm i```\n끝").map((block) => block.type), ["paragraph"]);
+});
+
+test("표 셀의 \\|와 인라인 코드 속 |는 칸을 나누지 않는다", () => {
+  const [table] = tokenizeBlocks(["| 식 | 뜻 |", "|---|---|", "| `a|b` | 또는\\|그리고 |"].join("\n"));
+  assert.equal(table.type, "table");
+  assert.equal(table.rows[0].length, 2);
+  assert.deepEqual(table.rows[0][0], [{ type: "code", text: "a|b" }]);
+  assert.deepEqual(table.rows[0][1], [{ type: "text", text: "또는|그리고" }]);
+});
+
+test("자동 링크는 문장 끝 구두점을 주소에 넣지 않는다", () => {
+  for (const mark of [".", ",", ";", ":", "!", "?", "。"]) {
+    const source = `주소는 https://example.com/a${mark} 다음`;
+    const tokens = tokenizeInline(source);
+    assert.equal(tokens.find((token) => token.type === "link")?.href, "https://example.com/a", mark);
+    assert.equal(tokens.map((token) => token.text).join(""), source, mark);
+  }
+  const [file] = tokenizeInline("file:///C:/work/report.xlsx.");
+  assert.equal(file.path, "C:/work/report.xlsx");
+});
+
+test("자동 링크는 짝이 없는 닫는 괄호를 주소에 넣지 않는다", () => {
+  const tokens = tokenizeInline("(https://example.com/a) 와 https://example.com/b(c)");
+  assert.deepEqual(tokens.filter((token) => token.type === "link").map((token) => token.href), [
+    "https://example.com/a", "https://example.com/b(c)",
+  ]);
+});
+
+test("번호 목록 아래 들여 쓴 글머리표는 앞 항목의 하위 목록이 된다", () => {
+  const [list, ...rest] = tokenizeBlocks(["1. 하나", "2. 둘", "   - 하위", "     - 더 아래", "3. 셋"].join("\n"));
+  assert.equal(rest.length, 0);
+  assert.equal(list.ordered, true);
+  assert.deepEqual(list.numbers, [1, 2, 3]);
+  assert.deepEqual(list.children.map((blocks) => blocks.length), [0, 1, 0]);
+  const [sub] = list.children[1];
+  assert.equal(sub.ordered, false);
+  assert.deepEqual(sub.items, [[{ type: "text", text: "하위" }]]);
+  assert.deepEqual(sub.children[0][0].items, [[{ type: "text", text: "더 아래" }]]);
+});
+
+test("아주 깊은 계단 들여쓰기는 상한에서 더 중첩하지 않고 형제 항목으로 펴되 글은 모두 남긴다", () => {
+  const depth = 40;
+  const text = Array.from({ length: depth }, (_, level) => `${" ".repeat(level)}- 항목${level}`).join("\n");
+  const texts = [];
+  let deepest = 0;
+  const walk = (blocks, level) => blocks.filter((block) => block.type === "list").forEach((list) => {
+    deepest = Math.max(deepest, level);
+    list.items.forEach((item, index) => {
+      texts.push(item.map((token) => token.text).join(""));
+      walk(list.children[index], level + 1);
+    });
+  });
+  walk(tokenizeBlocks(text), 0);
+  assert.deepEqual(texts, Array.from({ length: depth }, (_, level) => `항목${level}`));
+  assert.ok(deepest <= 8, `중첩 ${deepest}단`);
+});

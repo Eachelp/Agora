@@ -1,3 +1,5 @@
+const { maskFences } = require("../chat-markdown");
+
 const MENTION_PATTERN = /@([\p{L}\p{N}_-]+)/gu;
 
 function maskNonCallingText(text) {
@@ -5,10 +7,8 @@ function maskNonCallingText(text) {
   // NFC 형태라, 입력이 NFD(결합 자모 분해 — macOS 붙여넣기 등)이면 토큰
   // 비교가 실패해 멘션이 조용히 누락된다. 모든 파서(parseMentions/
   // hasLegacyRoleMention)가 이 함수의 결과를 대상으로 매칭하므로 여기서
-  // 한 번 정규화하면 일관되게 인식된다.
-  return String(text || "")
-    .normalize("NFC")
-    .replace(/```[\s\S]*?(?:```|$)/g, (match) => " ".repeat(match.length))
+  // 한 번 정규화하면 일관되게 인식된다. 코드 펜스는 화면과 같은 규칙으로 가린다.
+  return maskFences(String(text || "").normalize("NFC"), " ")
     .replace(/`[^`\r\n]*`/g, (match) => " ".repeat(match.length));
 }
 
@@ -39,7 +39,10 @@ function parseMentions(text, agents, groupAliases = []) {
     if (previous && /[\p{L}\p{N}_@-]/u.test(previous)) continue;
     const token = match[1];
     if (groupAliases.some((alias) => tokenMatchesAlias(token, alias))) {
-      for (const agent of agents) add(agent);
+      // 그룹 별칭은 지금 쓸 수 있는 참가자만 부른다. 이름으로 부른 참가자는 그대로 담아 부르는 쪽이 못 쓰는 이유를 알린다.
+      for (const agent of agents) {
+        if (agent.available !== false && agent.enabled !== false) add(agent);
+      }
       continue;
     }
     for (const agent of agents) {

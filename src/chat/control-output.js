@@ -1,5 +1,7 @@
 "use strict";
 
+const { maskFences } = require("../chat-markdown");
+
 // 대화 응답 꼬리의 제어 줄(ASK_USER·OPTION 등)을 읽는 순수 로직.
 //
 // 일반 채팅 턴은 ASK_USER만 받아 '답변 대기'로 바꾼다. HANDOFF·COMPLETE는
@@ -74,10 +76,9 @@ function trailingControlRange(masked) {
 const MASK_CHAR = "·";
 
 function maskCodeFences(text) {
-  return String(text || "")
-    // 개행은 보존한다 — masked와 원문의 줄 수가 어긋나면 stripControlOutput이
-    // masked 인덱스로 원문을 잘라 본문을 삭제한다.
-    .replace(/```[\s\S]*?(?:```|$)/g, (match) => match.replace(/[^\r\n]/g, MASK_CHAR))
+  // 개행은 보존한다 — masked와 원문의 줄 수가 어긋나면 stripControlOutput이
+  // masked 인덱스로 원문을 잘라 본문을 삭제한다. 펜스는 화면과 같은 줄 단위 규칙으로 가린다.
+  return maskFences(text, MASK_CHAR)
     .replace(/`[^`\r\n]*`/g, (match) => MASK_CHAR.repeat(match.length));
 }
 

@@ -71,6 +71,19 @@ test("F17 시작 번호가 1이 아닌 순서 목록은 목록으로 그리되 �
   assert.equal(render("2026. 10. 10. 배포").children[0].tagName, "P");
 });
 
+test("번호 목록 아래 들여 쓴 글머리표는 그 항목 안에 하위 목록으로 그린다", () => {
+  const { context } = load([INLINE(), section("function renderRichText(", "function renderTextWithMentions(")].join("\n"));
+  const container = new UiNode("div");
+  context.renderRichText(container, "1. 하나\n2. 둘\n   - 하위\n3. 셋");
+  assert.equal(container.children.length, 1, "목록이 여러 덩어리로 갈라지지 않는다");
+  const [ol] = container.children;
+  assert.equal(ol.tagName, "OL");
+  assert.deepEqual(ol.children.map((li) => li.tagName), ["LI", "LI", "LI"]);
+  const sub = ol.children[1].children.find((node) => node.tagName === "UL");
+  assert.ok(sub, "하위 목록은 둘째 항목 안에 있다");
+  assert.equal(sub.textContent, "하위");
+});
+
 test("F18 내 말풍선은 쓴 글(**, 백틱, 링크 주소, 파일 경로)을 그대로 보여 준다", () => {
   const { context } = load([INLINE(), section("function renderTextWithMentions(", "// 그림 대신 확장자를")].join("\n"));
   const show = (text) => {

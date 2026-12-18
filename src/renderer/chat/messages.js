@@ -83,6 +83,12 @@ function renderRichText(container, text) {
     renderMathIfAvailable(container);
     return;
   }
+  renderBlocks(container, blocks);
+  renderMathIfAvailable(container);
+}
+
+// 목록 항목 아래의 하위 블록도 같은 방법으로 그린다.
+function renderBlocks(container, blocks) {
   for (const block of blocks) {
     if (block.type === "fence") {
       const wrap = document.createElement("div");
@@ -155,6 +161,7 @@ function renderRichText(container, text) {
         // 번호가 건너뛰면 원문 번호를 그대로 보여 준다.
         if (block.ordered && block.numbers[index] !== block.start + index) item.value = block.numbers[index];
         renderInlineTokens(item, itemTokens);
+        renderBlocks(item, block.children[index]);
         list.append(item);
       });
       container.append(list);
@@ -168,7 +175,6 @@ function renderRichText(container, text) {
       container.append(paragraph);
     }
   }
-  renderMathIfAvailable(container);
 }
 
 function renderTextWithMentions(container, text) {

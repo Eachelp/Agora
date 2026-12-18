@@ -129,6 +129,56 @@ test("parseControlOutput: 코드펜스 안의 예시는 무시한다", () => {
   assert.equal(parseControlOutput(text), null);
 });
 
+test("제어 줄 판정은 렌더러와 같은 줄 단위 펜스 규칙을 쓴다", () => {
+  const { parseOrchestrationControl, parseRememberLines, stripControlOutput } = require("../src/chat/control-output");
+  // 코드 속 문자열의 ```는 펜스를 닫지 않는다. 진짜 닫는 펜스 뒤의 제어 줄은 읽어야 한다.
+  const code = ["예시입니다.", "```js", 'const d = "```";', "```"];
+  const asked = [...code, "ASK_USER: 이대로 둘까요?"].join("\n");
+  assert.equal(parseControlOutput(asked)?.question, "이대로 둘까요?");
+  assert.equal(stripControlOutput(asked), code.join("\n"));
+  assert.deepEqual(parseOrchestrationControl([...code, "STAGE: @codex", "DONE"].join("\n")).stages, ["@codex"]);
+  assert.equal(parseRememberLines([...code, "REMEMBER: 사실 | 펜스는 줄 단위다"].join("\n"), { control: false }).items.length, 1);
+  // 닫히지 않은 펜스 안의 줄은 끝까지 코드다(``` 문자열이 있어도, ~~~ 펜스여도).
+  for (const fence of ["```js", "~~~"]) {
+    const open = [fence, 'const d = "```";', "STAGE: @codex", "DONE"].join("\n");
+    assert.deepEqual(parseOrchestrationControl(open), { stages: [], done: false, text: open }, fence);
+    assert.equal(parseControlOutput([fence, "ASK_USER: 예시 질문"].join("\n")), null, fence);
+  }
+});
+
+test("정보 문자열이 자유롭거나, 들여 쓰거나, 인용·목록 표시 뒤에 연 펜스 뒤의 제어 줄도 읽고 지운다", () => {
+  const { parseOrchestrationControl, parseRememberLines, stripControlOutput } = require("../src/chat/control-output");
+  for (const [open, close] of [
+    ["```c#", "```"],
+    ["``` js", "```"],
+    ['```js title="a.js"', "```"],
+    ["```ts:src/a.ts", "```"],
+    ["~~~ c# 예시", "~~~"],
+    ["   ```bash", "   ```"],
+    ["  ```bash", "  ```"],
+    ["> ```js", "> ```"],
+    ["- ```js", "  ```"],
+    ["2. ```bash", "   ```"],
+  ]) {
+    const code = ["1. 설치", open, "ASK_USER: 예시 질문", close];
+    const asked = [...code, "ASK_USER: 계속할까요?"].join("\n");
+    assert.equal(parseControlOutput(asked)?.question, "계속할까요?", open);
+    assert.equal(stripControlOutput(asked), code.join("\n"), open);
+    const orchestration = parseOrchestrationControl([...code, "STAGE: @codex", "DONE"].join("\n"));
+    assert.deepEqual([orchestration.stages, orchestration.done], [["@codex"], true], open);
+    assert.equal(parseRememberLines([...code, "REMEMBER: 사실 | 내용"].join("\n"), { control: false }).items.length, 1, open);
+  }
+  // 여는 줄보다 더 들여 쓰거나 인용 표시를 붙인 펜스 줄은 코드 속 예시라 바깥 펜스를 닫지 않는다.
+  for (const inner of [["1. 설치", "   ```bash", "   npm i", "   ```", "2. 실행"], ["> ```js", "> x", "> ```"]]) {
+    const nested = ["```markdown", ...inner, "```"];
+    const asked = [...nested, "ASK_USER: 계속할까요?"].join("\n");
+    assert.equal(parseControlOutput(asked)?.question, "계속할까요?", inner[0]);
+    assert.equal(stripControlOutput(asked), nested.join("\n"), inner[0]);
+    assert.deepEqual(parseOrchestrationControl([...nested, "STAGE: @codex", "DONE"].join("\n")).stages, ["@codex"], inner[0]);
+    assert.equal(parseRememberLines([...nested, "REMEMBER: 사실 | 내용"].join("\n"), { control: false }).items.length, 1, inner[0]);
+  }
+});
+
 test("parseControlOutput: 서로 다른 행동이 섞이면 ambiguous", () => {
   const parsed = parseControlOutput(["HANDOFF: @reviewer", "COMPLETE"].join("\n"));
   assert.equal(parsed.ambiguous, true);
