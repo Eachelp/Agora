@@ -251,8 +251,8 @@ test("두 범위 5,000건씩에서 고르기 50ms 안", (t) => {
   const first = selectForTurn(store, { projectId: "p1", query, now: NOW });
   assert.deepEqual([...new Set(first.map((p) => p.scope))], ["project-p1", "user"]);
   // 벽시계는 함께 도는 시험에 흔들리므로 중앙값이 아니라 최솟값을 본다. 전체 시험(파일 병렬)에서는 다른 파일이
-  // CPU를 1초 남짓 붙잡아 이어 잰 5회가 모두 느려지기도 해서(혼자 약 14ms, 그때 47~57ms), 5회 안에 50ms 안이
-  // 없으면 최대 40회까지 더 잰다.
+  // CPU를 붙잡아 이어 잰 5회가 모두 느려지기도 해서, 5회 안에 50ms 안이 없으면 최대 40회까지 더 잰다.
+  // CPU 시간(process.cpuUsage)도 그때는 함께 늘어 벽시계 대신 쓸 수 없다.
   const times = [];
   while (times.length < 5 || (times.length < 40 && Math.min(...times) > 50)) {
     const start = performance.now();
