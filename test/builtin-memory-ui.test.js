@@ -485,7 +485,7 @@ test("기억 탭 채널: 읽기 전용 프로젝트·읽기 전용 로그는 보
   assert.deepEqual([attempt.ok, /읽기 전용/.test(attempt.error)], [false, true]);
 });
 
-test("새 CSS에 색 리터럴과 px 글자 크기가 없고 기존 변수만 쓴다", () => {
+test("새 CSS에 색 리터럴과 px 글자 크기가 없다", () => {
   const css = read("src/chat.css");
   const start = css.indexOf("/* 내장 기억 화면 시작 */");
   const end = css.indexOf("/* 내장 기억 화면 끝 */");

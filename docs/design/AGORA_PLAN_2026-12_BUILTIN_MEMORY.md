@@ -657,12 +657,13 @@ AnchorMind 블록 상한 2,500자(`anchormind-client.js:22`, AGY 명령줄 24,57
 - 방식 줄은 둘이다: "내장 기억 · 대화에 실림" / "지금은 대화에 실리지 않음 · 프로젝트 설정의 기억 방식과 설정의 내장 기억을 확인하세요".
   - 탭은 방식과 상관없이 보이고 관리할 수 있다. 끈 뒤에도 남은 기억을 보고 지울 수 있어야 해서다.
 - 안내 줄 하나: "고정한 기억만 질문과 상관없이 늘 실립니다 · 고정 N건 / 한 번에 6건·1,500자까지"(개인 범위는 4건·900자, 미분류의 개인 범위는 6건·1,500자, 6.4). 고정이 한도를 채우면 질문과 맞는 기억이 실릴 자리가 없다는 것을 보이려는 것이다(6.4, 12.4의 6).
-- 검색 칸: 접은 글의 부분 문자열로 찾는다. 목록은 고정이 먼저, 그다음 `updatedAt` 최근 순이고 최대 300건이다. 카드 하나가 노드 10개 안쪽이라 3,000개 안에 들고, 더 보려면 검색으로 좁힌다.
+- 검색 칸: 접은 글(같은 글 판정과 같은 정규화, 대소문자·띄어쓰기·부호 무시)의 부분 문자열로 서버가 찾는다. 목록은 고정이 먼저, 그다음 `updatedAt` 최근 순이고 거른 뒤 최대 300건이다. 카드 하나가 노드 10개 안쪽이라 3,000개 안에 들고, 더 보려면 검색으로 좁힌다.
 - 카드에는 유형 · 등급 · 고정 표시 · 글 · 날짜(`createdAt`) · "쓰임 N회"가 있고 단추 [고치기] [고정/풀기] [지우기] [자세히]가 있다.
-  - [고치기]: `anchorMindFields`(`anchormind.js:11`, 유형 다섯·300자)를 다시 쓴다. 요약 유형은 고치기에서 유형을 바꾸지 못한다.
+  - [고치기]: `anchorMindFields`(`anchormind.js:11`, 유형 다섯·300자)를 다시 쓴다. 요약 유형은 고치기에서 유형을 바꾸지 못한다. 바꾼 것이 없으면 보내지 않는다(AI 추정 기억의 등급이 빈 저장으로 오르지 않게).
   - [자세히]: 출처(작성자, 시각, 근거 인용, 대화 이름(세션 목록에 있으면))와 이전 판(`history`)을 한 번에 펼친다. 대화로 옮겨 가는 기능은 만들지 않는다.
 - 접힌 "잠든 기억 N건"(`<details>`).
-- 맨 아래 "지운 기억 완전히 지우기(N건)": 확인 창을 거친 뒤 `purge`한다.
+- 맨 아래 "지운 기억 완전히 지우기(N건)": 확인 창을 거친 뒤 `purge`한다. 지운 것이 없거나 범위가 읽기 전용이면 숨긴다. 읽기 전용이면 카드는 [자세히]만 둔다.
+- 팝오버 자리는 열 때 한 번만 잡히는데 기억 탭은 목록이 길어 자라므로, 창 아래로 넘치면 넘친 만큼 위로 올린다.
 
 ### 11.2 IPC (2-D, `src/chat/ipc/channels-workflow.js`)
 
@@ -672,20 +673,22 @@ AnchorMind 블록 상한 2,500자(`anchormind-client.js:22`, AGY 명령줄 24,57
 |---|---|---|
 | `chat:memories:list` | `query?` | `{ mode, readOnly, records: [{ …레코드, clarity, dormant, uses, lastUsedAt, history }], deletedCount, pinnedCount }`. `history`는 이전 판 `[{ text, trust, createdAt }]`(없으면 빈 배열)이다 |
 | `chat:memories:add` | `type, text, sessionId?, messageId?` | `{ action, record }`. `trust: "user"`, `author: "user"`. 범위가 `user`이고 유형이 `preference`면 `pinned: true`로 넣는다(6.4) |
-| `chat:memories:update` | `id, type?, text?, pinned?` | 글이나 유형이 오면 `replace`(user). 오지 않은 쪽은 대상의 것을 쓴다(3.1). `pinned`가 오면 `setPinned` |
+| `chat:memories:update` | `id, type?, text?, pinned?` | 글이나 유형이 오면 `replace`(user). 오지 않은 쪽은 대상의 것을 쓴다(3.1). `pinned`가 오면 `setPinned`(`replace`와 함께 오면 새 레코드에 건다). `{ record }` |
 | `chat:memories:delete` | `id` | `markDeleted` |
 | `chat:memories:purge` | 없음 | `{ purged }` |
 
 - 이력을 목록 응답에 합쳐 채널 하나를 줄였다. 최대 300건이고 대체 사슬은 보통 짧다.
+- 목록은 `active` 레코드만 싣고 아무것도 쓰지 않는다(쓰임 기록도 없다). `pinnedCount`·`deletedCount`는 거르거나 자르기 전의 범위 전체로 센다. `readOnly`는 채팅 저장소·프로젝트·그 범위 로그 중 하나라도 읽기 전용이면 참이다.
+- 렌더러가 보낸 값은 믿지 않는다. 범위는 `"project"`·`"user"`만 받고, `type`은 요약을 뺀 다섯 값만(요약은 기록 담당만 남긴다), `text`는 문자열, `id`는 문자열, `pinned`는 불만 받는다. 등급(`user`)·출처 작성자·개인 선호의 고정은 서버가 정한다. store가 돌려주는 거절(`refused`·`null`)은 오류로 던진다.
 - **비밀값의 한계.** 화면에서 넣고 고치는 글도 `add`·`replace`의 `cleanText`를 거쳐 가려진다(3.1). 그런데 `redactSensitiveText`는 토큰 꼴, 인증 헤더, 쿠키, 환경변수 대입, 홈 경로만 가린다. "비밀번호는 …" 같은 줄글 비밀과 연락처·주소는 가리지 못하고, 에이전트 쪽은 안내문 한 줄(4.3)에만 기댄다. 가리기 범위는 명세가 `redact.js`로 정한 것이라 넓히지 않는다.
 
 `chat-preload.js`에는 `memoriesList`, `memoriesAdd`, `memoriesUpdate`, `memoriesDelete`, `memoriesPurge`를 더한다. 바뀐 것은 다음 사용자 메시지의 고르기에 바로 쓰인다(통과 기준 3). 방을 새로 고칠 필요는 없다. 고르기가 매번 store 캐시를 읽기 때문이다.
 
 ### 11.3 [기억하기] (2-D)
 
-- 보이는 조건은 메시지 목록의 `is-memory` 클래스다. 이 클래스는 현재 프로젝트의 `memoryMode !== "off"`일 때 붙는다. `memory.js`의 `renderMemoryButtons()`가 붙이고, `header.js:45`의 `renderAnchorMindStatus()` 옆에서 부른다.
+- 보이는 조건은 메시지 목록의 `is-memory` 클래스다. 이 클래스는 현재 프로젝트의 `memoryMode !== "off"`일 때 붙는다. `memory.js`의 `renderMemoryButtons()`가 붙이고, `header.js:45`의 `renderAnchorMindStatus()` 옆에서 부른다. 설정 창의 내장 기억 스위치는 `refreshMemorySettings`가 목록(`chat:sessions-changed`)만 보내고 머리줄은 다시 그리지 않으므로, `chat.js`의 `onSessionsChanged`도 한 줄 부른다.
 - `chat.css:576-579`의 선택자는 `is-anchormind`에서 `is-memory`로 바꾼다.
-- `is-anchormind`는 그 선택자 말고 쓰는 곳이 없어진다. 그래서 `anchormind.js:6`의 클래스 켜기 한 줄을 지운다. 같은 줄을 보던 `anchormind-ui.test.js:119`·`:131`·`:139`는 상태 표시(`anchorMindStatusEl.hidden`)만 보게 고치고, 단추가 보이는 조건은 `builtin-memory-ui` 시험이 `is-memory`로 본다. `chat.js:249`와 `messages.js:562`의 주석도 `is-memory`로 고친다.
+- `is-anchormind`는 그 선택자 말고 쓰는 곳이 없어진다. 그래서 `anchormind.js:6`의 클래스 켜기 한 줄을 지운다. 같은 줄을 보던 `anchormind-ui.test.js:119`·`:131`·`:139`는 상태 표시(`anchorMindStatusEl.hidden`)만 보게 고치고, 단추가 보이는 조건은 `builtin-memory-ui` 시험이 `is-memory`로 본다. `chat.js:249`와 `messages.js:562`의 주석도 `is-memory`로 고친다. 새 CSS는 `chat.css`의 "내장 기억 화면 시작/끝" 표지 사이에 모은다.
 - 단추 설명(`messages.js:567`)은 "이 메시지를 다듬어 AnchorMind 기억으로 저장"에서 "이 메시지를 다듬어 기억으로 저장"으로 바꾼다. 방식과 상관없이 맞는 말이다.
 - 누르면 방식이 `anchormind`일 때 v1.6.1 `openRememberPopover`(`anchormind.js:30`)를 그대로 연다. 그 밖에는 내장 팝오버를 연다. 내장 팝오버에는 유형, 범위(이 프로젝트/개인, 미분류는 개인만), 글(메시지 앞 300자로 미리 채움), 안내 줄 "고정한 기억만 질문과 상관없이 늘 실립니다. 개인 선호는 고정으로 들어갑니다"가 있고 `memoriesAdd`를 부른다. 분기는 `messages.js:562-575`의 클릭 처리 한 곳에 둔다.
 
@@ -707,7 +710,7 @@ AnchorMind 블록 상한 2,500자(`anchormind-client.js:22`, AGY 명령줄 24,57
 
 ### 11.5 스모크
 
-`scripts/smoke-fixtures.js`의 가짜 IPC가 `chat:memories:list`에 고정 기억 몇 건을 돌려준다. 이 자료에는 사용자 등급·근거 등급·AI 추정·고정·잠든 기억이 하나씩 들어 있다. `scripts/smoke.js`는 [프로젝트 기록] → "기억" 탭 장면을 폭 1000·560(`smoke.js:20`)으로 찍는다.
+`scripts/smoke-fixtures.js`의 가짜 IPC가 `chat:memories:list`에 고정 기억 몇 건을 돌려준다. 이 자료에는 사용자 등급·근거 등급·AI 추정·고정·잠든 기억이 하나씩 들어 있다. `scripts/smoke.js`는 [프로젝트 기록] → "기억" 탭 장면을 폭 1000·560(`smoke.js:20`)으로 찍는다. 장면은 둘이다: `memory-tab`(기본 모습)과 `memory-tab-detail`(자세히·잠든 기억을 펼치고 맨 아래까지 내린 모습). 팝오버는 창 크기가 바뀌면 닫히므로 폭마다 연다.
 
 ## 12. 만들지 않을 것, 추적표, 통과 기준
 
@@ -758,8 +761,8 @@ AnchorMind 블록 상한 2,500자(`anchormind-client.js:22`, AGY 명령줄 24,57
 |---|---|
 | 1 `REMEMBER:` 줄이 화면에서 빠지고 저장, 등급 다름 | `builtin-memory-ipc`: "내장 프로젝트에서 답 끝 REMEMBER 줄은 말풍선에서 빠지고, 근거 있는 줄은 사용자 발언·없는 줄은 AI 추정으로 저장되며, 토큰은 가려서 저장된다" · "내용과 무관한 흔한 인용('네 그렇게 해 주세요')을 단 개인 줄은 개인 범위에 들어가지 않는다" · "앞선 에이전트 답에만 있는 말을 따온 개인 줄은 AI 추정으로 프로젝트 범위에 남는다" · "사용자 메시지는 최근 8개만 근거가 된다: …", `builtin-memory-intake` 근거 시험 |
 | 2 관련 질문엔 실리고 무관 질문엔 안 실림 | `builtin-memory-ipc`: "관련 질문의 프롬프트에는 그 기억이 실리고 무관 질문에는 기억 블록이 없다", `builtin-memory-select` 부록 A·B 시험. 부록 B의 새 무관 질문에는 실리는 것이 있다(6.3, 12.4의 4) |
-| 3 고치기·고정·지우기가 다음 턴에 반영 | `builtin-memory-ipc`: "chat:memories:update·delete 뒤 다음 사용자 메시지의 프롬프트가 바뀐 글·고정·빠짐을 보인다" |
-| 4 AnchorMind 프로젝트의 프롬프트·저장 경로가 v1.6.1과 같다 | `test/anchormind-{prompt,room,ipc,client,process}.test.js`와 `test/fixtures/question-golden.json`을 **고치지 않고** 통과, `builtin-memory-ipc`: "AnchorMind 프로젝트는 누적 요약·AnchorMind 블록·v1.6.1 안내문이 그대로이고, 기억 탭 목록을 불러도 memory/builtin에 파일이 생기지 않는다" · "기록 담당 요약: AnchorMind면 v1.6.1처럼 Memory Bank에 덧붙이고 내장 기억에는 쓰지 않는다. …" |
+| 3 고치기·고정·지우기가 다음 턴에 반영 | `builtin-memory-ipc`: "chat:memories:update·delete 뒤 다음 사용자 메시지의 프롬프트가 바뀐 글·고정·빠짐을 보이고, 고정만으로 실린 것은 쓰임으로 세지 않는다" |
+| 4 AnchorMind 프로젝트의 프롬프트·저장 경로가 v1.6.1과 같다 | `test/anchormind-{prompt,room,ipc,client,process}.test.js`와 `test/fixtures/question-golden.json`을 **고치지 않고** 통과, `builtin-memory-ipc`: "AnchorMind 프로젝트는 누적 요약·AnchorMind 블록·v1.6.1 안내문이 그대로이고, 기억 탭 목록을 불러도 memory/builtin에 파일이 생기지 않는다. 전역이 꺼지면 내장으로 넘어가지 않고 끔이다" · "기록 담당 요약: AnchorMind면 v1.6.1처럼 Memory Bank에 덧붙이고 내장 기억에는 쓰지 않는다. …" |
 | 5 끔·전체 스위치 꺼짐이면 블록·안내문 없음 | `builtin-memory-ipc`: "기억 방식 끔과 내장 전역 꺼짐에서 프롬프트에 기억 블록·REMEMBER 안내문·누적 요약이 없다" |
 | 6 Memory Bank 들여오기, 원본 그대로, 두 번 안 함 | `builtin-memory-import` 전부, `builtin-memory-ipc`: "내장 프로젝트의 첫 recall이 .md를 들여오고 다시 열어도 늘지 않는다" |
 | 7 비밀값 가려 저장 | `builtin-memory-store` 가리기 시험, `builtin-memory-ipc`: 기준 1의 첫 시험("…토큰은 가려서 저장된다") |
