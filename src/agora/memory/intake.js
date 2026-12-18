@@ -59,7 +59,7 @@ function acceptLine(store, projectScope, { type, content }, userMessages, source
   let scope = personal && personalOk ? "user" : projectScope;
   if (!scope) return { ok: false, code: personal ? "not_personal" : "no_project" };
   // 맞지 않은 인용은 지어낸 말일 수 있어 남기지 않는다. 기억 탭이 근거처럼 보이면 안 된다(5.1의 6).
-  const input = { type, text, trust: grounded ? "grounded" : "agent", source: grounded && quote ? { ...source, quote } : source };
+  const input = { type, text, trust: grounded ? "grounded" : "agent", source: grounded ? { ...source, quote } : source };
   let conflict = null;
   if (replaces && topical) {
     const found = [projectScope, "user"].filter(Boolean)
