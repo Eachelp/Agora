@@ -3,6 +3,8 @@
 // taskkill /T /F로 프로세스를 끝낼 수 있는 환경인지 한 번 확인한다. Codex 샌드박스처럼 taskkill이 끝나지 않는
 // 곳에서는 손자 프로세스까지 끝나는지 보는 시험을 건너뛴다. 그런 곳에서 killTree는 5초 뒤 직계 프로세스만 끈다.
 const { spawn, spawnSync } = require("node:child_process");
+const { EventEmitter } = require("node:events");
+const { PassThrough } = require("node:stream");
 
 // 건너뛸 이유(문자열)를 돌려주고, 시험할 수 있으면 false를 돌려준다. node:test의 skip 옵션에 그대로 넘긴다.
 function treeKillSkipReason() {
@@ -27,5 +29,21 @@ function treeKillSkipReason() {
   }
 }
 
-module.exports = { treeKillSkipReason };
+// 띄우지 않은 가짜 자식. 받은 신호는 signals에 남는다. pid를 주지 않으면 pid가 없어서, 끌 때 실제 taskkill·process.kill에
+// 닿지 않고 child.kill만 불린다.
+function fakeChild(pid) {
+  const child = new EventEmitter();
+  Object.assign(child, { exitCode: null, signalCode: null, killed: false, signals: [] });
+  if (pid !== undefined) child.pid = pid;
+  child.kill = (signal) => {
+    child.killed = true;
+    child.signals.push(signal);
+    return true;
+  };
+  child.stdin = new PassThrough();
+  child.stdout = new PassThrough();
+  child.stderr = new PassThrough();
+  return child;
+}
 
+module.exports = { treeKillSkipReason, fakeChild };

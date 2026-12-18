@@ -6,7 +6,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { spawn } = require("node:child_process");
-const { killTree } = require("../src/chat/chat-agent-runner");
+const { killTree } = require("../src/chat/process-tree");
 const { createChatFeature } = require("../src/chat/chat-ipc");
 const { treeKillSkipReason } = require("./process-tree-helpers.cjs");
 

@@ -20,7 +20,7 @@ const { DISCUSSION_PRESETS, maxCycleBudget } = require("../agora/discussion-prot
 const {
   PERMISSION_MODES,
 } = require("./chat-argv");
-const { useSynchronousTreeKill } = require("./chat-agent-runner");
+const { useSynchronousTreeKill } = require("./process-tree");
 const { ProcessHarnessAdapter } = require("../harness/process-harness-adapter");
 const { createChatWindow } = require("./chat-window");
 const { createUserQuestionBroker } = require("./user-question-broker");

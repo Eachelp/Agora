@@ -272,7 +272,8 @@ const definition = Object.freeze({
   // - workspace-read: --settings의 거부 규칙이 쓰기와 명령을 막는다 → 도구 정책
   // - workspace-write: accept-edits, 명령은 --sandbox 안에서 돈다 → 샌드박스
   permissions: Object.freeze({
-    chat: Object.freeze({ supported: false, enforcement: "unavailable", reason: AGY_CHAT_BLOCKED_REASON }),
+    // reasonShort는 멘션 목록·전달 목적 선택지처럼 한 줄에 들어가야 하는 자리에 보인다.
+    chat: Object.freeze({ supported: false, enforcement: "unavailable", reason: AGY_CHAT_BLOCKED_REASON, reasonShort: "API 모드에서만" }),
     "workspace-read": Object.freeze({ supported: true, enforcement: "tool-policy" }),
     "workspace-write": Object.freeze({ supported: true, enforcement: "sandbox" }),
   }),

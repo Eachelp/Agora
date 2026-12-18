@@ -1,5 +1,5 @@
 "use strict";
-// 앱 띄우기 스모크. 작업자가 앱을 띄우는 길은 이것 하나다. 공급자 CLI와 실제 사용자 폴더를 막은 격리 환경에서 돌린다.
+// 앱 띄우기 스모크. 실제 사용자 폴더가 아닌 userData·AGORA_HOME으로 앱을 숨은 창으로 띄워 화면을 찍는다.
 //
 //   node scripts/smoke.js [--out <폴더>] [--agora-home <폴더>] [--user-data <폴더>]
 //
@@ -120,10 +120,8 @@ async function until(check, label, ms = 30000) {
 }
 
 function watchErrors(webContents, label, errors) {
-  // Electron 41은 이벤트 객체에 level·message를 싣는다(예전 판은 인자로 넘겼다).
-  webContents.on("console-message", (event, level, message) => {
-    const lvl = event.level ?? level;
-    if (lvl === "error" || lvl === 3) errors.push(`${label} 콘솔 오류: ${event.message ?? message}`);
+  webContents.on("console-message", (event) => {
+    if (event.level === "error") errors.push(`${label} 콘솔 오류: ${event.message}`);
   });
   webContents.on("did-fail-load", (_event, code, description, url) => errors.push(`${label} 로드 실패 ${code} ${description} ${url}`));
   webContents.on("preload-error", (_event, preloadPath, error) => errors.push(`${label} preload 오류: ${error.message}`));

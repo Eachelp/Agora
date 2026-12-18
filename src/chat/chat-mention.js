@@ -1,4 +1,4 @@
-const { maskFences } = require("../chat-markdown");
+const { maskCode } = require("../chat-markdown");
 
 const MENTION_PATTERN = /@([\p{L}\p{N}_-]+)/gu;
 
@@ -8,8 +8,7 @@ function maskNonCallingText(text) {
   // 비교가 실패해 멘션이 조용히 누락된다. 모든 파서(parseMentions/
   // hasLegacyRoleMention)가 이 함수의 결과를 대상으로 매칭하므로 여기서
   // 한 번 정규화하면 일관되게 인식된다. 코드 펜스는 화면과 같은 규칙으로 가린다.
-  return maskFences(String(text || "").normalize("NFC"), " ")
-    .replace(/`[^`\r\n]*`/g, (match) => " ".repeat(match.length));
+  return maskCode(String(text || "").normalize("NFC"), " ");
 }
 
 // "@codex야" 처럼 한국어 조사가 붙어도 별칭을 인식합니다.

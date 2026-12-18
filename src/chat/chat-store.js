@@ -523,8 +523,13 @@ class ChatStore {
     });
   }
 
+  // 저장소 전체나 이 대화가 더 새로운 버전의 Agora 것이면 읽기 전용이다.
+  isSessionReadOnly(id) {
+    return Boolean(this.readOnly || this.readMeta(id)?.readOnly);
+  }
+
   deleteSession(id) {
-    if (this.readOnly || this.readMeta(id)?.readOnly) return false;
+    if (this.isSessionReadOnly(id)) return false;
     const source = this.sessionDir(id);
     if (!fs.existsSync(source)) {
       this.index.sessions = this.index.sessions.filter((entry) => entry.id !== id);

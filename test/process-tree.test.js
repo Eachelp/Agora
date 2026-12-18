@@ -8,25 +8,10 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { EventEmitter } = require("node:events");
-const { PassThrough } = require("node:stream");
 const { runAgentProcess } = require("../src/chat/chat-agent-runner");
 const { killTree } = require("../src/chat/process-tree");
 const { createChatFeature } = require("../src/chat/chat-ipc");
-
-function fakeChild(pid) {
-  const child = new EventEmitter();
-  Object.assign(child, { pid, exitCode: null, signalCode: null, killed: false, signals: [] });
-  child.kill = (signal) => {
-    child.killed = true;
-    child.signals.push(signal);
-    return true;
-  };
-  child.stdin = new PassThrough();
-  child.stdout = new PassThrough();
-  child.stderr = new PassThrough();
-  return child;
-}
+const { fakeChild } = require("./process-tree-helpers.cjs");
 
 // 진짜 process.kill은 부르지 않는다(가짜 pid가 다른 기기에서 실제 프로세스 그룹일 수 있다).
 function mockKill(t, { noGroup = false } = {}) {

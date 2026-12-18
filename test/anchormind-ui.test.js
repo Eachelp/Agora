@@ -54,7 +54,7 @@ test("기억하기: 오류가 아닌 AI 답과 사용자 말에 있고, 고른 �
     section("function makeCopyButton(", "// 같은 시스템 알림이 연달아 오면"),
     REMEMBER(),
   ], {
-    activeSessionId: "room-a", sessionMeta: { id: "room-a" }, agentById: () => null, roomPermissionBlock: () => null, formatTime: () => "12:00",
+    activeSessionId: "room-a", sessionMeta: { id: "room-a" }, agentById: () => null, chatOnlyBlock: () => null, formatTime: () => "12:00",
     renderTextWithMentions: (bubble, text) => { bubble.textContent = text; },
     renderAgentMessageContent: (bubble, message) => { bubble.textContent = message.text; },
     renderFailedMessage: (bubble, message) => { bubble.textContent = message.text; },

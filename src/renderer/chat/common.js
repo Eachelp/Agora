@@ -13,15 +13,20 @@ function providerById(id) {
   return providers.find((provider) => provider.id === id) || null;
 }
 
-// 이 권한(주지 않으면 지금 방 권한)으로는 부를 수 없는 공급자면 그 권한 정보({ supported: false, reason })를 준다.
+// 이 권한(주지 않으면 지금 방 권한)으로는 부를 수 없는 공급자면 그 권한 정보({ supported: false, reason, reasonShort })를 준다.
 // CLI 모드 Gemini의 대화만이 그렇다(providers/agy.js). 설치·로그인 문제가 아니라 권한 때문이라고 말할 때 쓴다.
-// 설치·로그인 문제가 있으면 그 까닭이 먼저라 null이다. 결론 종합·쉽게 설명·토론 기록은 방 권한과 상관없이
-// 대화만으로 돌므로(chat/room/response-turn.js) 그 대상을 고르는 곳은 mode에 "chat"을 준다.
+// 설치·로그인 문제가 있으면 그 까닭이 먼저라 null이다.
 function roomPermissionBlock(agentId, mode = sessionMeta?.permissionMode || "chat") {
   const provider = providerById(agentId);
   if (!provider?.available || provider.authStatus === "unauthenticated") return null;
   const info = provider.permissions?.[mode];
   return info?.supported === false ? info : null;
+}
+
+// 결론 종합·쉽게 설명·토론 기록은 방 권한과 상관없이 대화만으로 돈다(chat/room/response-turn.js).
+// 그 차례를 맡을 수 없는 참가자(CLI 모드 Gemini)를 그 대상으로 내놓지 않을 때 쓴다.
+function chatOnlyBlock(agentId) {
+  return roomPermissionBlock(agentId, "chat");
 }
 
 function modelOptionsForProvider(provider, includeDefault = false) {

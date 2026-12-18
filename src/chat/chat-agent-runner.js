@@ -6,7 +6,7 @@ const { isInternalToolError, isAgyDenyRuleError } = require("../providers/agy");
 const { detectRateLimit, rateLimitMessage, RATE_LIMITED_STOP_REASON } = require("./rate-limit-signal");
 const { createRunTurns } = require("./run-turns");
 const { createTailBuffer } = require("./tail-buffer");
-const { killTree, useSynchronousTreeKill } = require("./process-tree");
+const { killTree } = require("./process-tree");
 const { redactSensitiveText } = require("./redact");
 
 // 에이전트 작업은 며칠간 이어질 수도 있으므로 기본 실행 시간 제한을 두지 않습니다.
@@ -763,9 +763,6 @@ function runAgentProcess({
 
 module.exports = {
   runAgentProcess,
-  // 로그인·사용량·AnchorMind·앱 종료 경로가 여기서 가져다 쓴다(구현은 process-tree.js).
-  killTree,
-  useSynchronousTreeKill,
   quoteForShell,
   quoteArgForShell,
   compactArgvPrompt,

@@ -149,9 +149,8 @@ function openProjectSettings(anchor, project) {
     recordOff.value = "";
     recordOff.textContent = "기록 안 함";
     record.append(recordOff);
-    // 기록은 방 권한과 상관없이 대화만으로 돈다. 그 차례를 맡을 수 없는 참가자(CLI 모드 Gemini)는 담당으로 내놓지 않는다.
     for (const agent of agents) {
-      if (!agent.available || roomPermissionBlock(agent.id, "chat") || (project.defaultAgents?.[agent.id]?.enabled ?? agent.enabled) === false) continue;
+      if (!agent.available || chatOnlyBlock(agent.id) || (project.defaultAgents?.[agent.id]?.enabled ?? agent.enabled) === false) continue;
       const option = document.createElement("option");
       option.value = agent.id;
       option.textContent = `${agent.name} (@${agent.id})`;

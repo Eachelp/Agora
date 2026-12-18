@@ -2,8 +2,7 @@
 
 // F161 — 접히기 전 AGY 변형 id가 방 참가자를 거치지 않는 저장값(지휘 모델 등)으로 실리면, 방의 다른 모델 기준 노력이 함께 실려
 // '--model gemini-3.8-flash-high --effort medium'처럼 서로 다른 단계가 나갔다. 변형 id가 담은 노력을 따라야 한다.
-// 처음에는 기록 담당 차례로 재현했지만, 기록 차례는 대화만(chat)으로 돌고 CLI 모드 agy는 대화만 차례를 부르지 않는다
-// (providers/agy.js). 그래서 고친 자리(실행 직전, ipc/run-agent.js)를 CLI가 실제로 도는 읽기 방에서 직접 본다.
+// 실행 직전(ipc/run-agent.js)의 argv를 CLI가 실제로 도는 읽기 방에서 본다. CLI 모드 agy는 대화만 차례를 부르지 않는다(providers/agy.js).
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { createRunAgent } = require("../src/chat/ipc/run-agent");

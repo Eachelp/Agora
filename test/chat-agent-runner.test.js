@@ -6,7 +6,6 @@ const path = require("node:path");
 
 const {
   runAgentProcess,
-  killTree,
   quoteArgForShell,
   compactArgvPrompt,
   createTailBuffer,
@@ -14,6 +13,7 @@ const {
   DEFAULT_HARD_OUTPUT_LIMIT_BYTES,
   MAX_ARGV_PROMPT_CHARS,
 } = require("../src/chat/chat-agent-runner");
+const { killTree } = require("../src/chat/process-tree");
 
 const NODE = process.execPath;
 

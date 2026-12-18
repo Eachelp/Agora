@@ -61,11 +61,10 @@ async function cliModeCapabilities() {
 // 가짜 실행기: 띄우려던 실행을 기록하고 reply(누구, 실행)로 답한다. agy는 실행하지 않는다.
 async function makeApp(t, reply = () => ({ ok: true, text: "답" })) {
   const handlers = new Map();
-  const sent = [];
   const runs = [];
   class FakeBrowserWindow {
     constructor() {
-      this.webContents = { send: (channel, payload) => sent.push({ channel, payload }) };
+      this.webContents = { send() {} };
       for (const name of ["show", "focus", "restore", "on", "once", "setMenuBarVisibility", "loadFile", "close"]) this[name] = () => {};
       this.isDestroyed = () => false;
       this.isMinimized = () => false;
@@ -97,7 +96,7 @@ async function makeApp(t, reply = () => ({ ok: true, text: "답" })) {
     for (const dir of [root, workspace]) fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   });
   const invoke = (channel, input = {}) => handlers.get(channel)({}, input);
-  const app = { invoke, runs, workspace, sent };
+  const app = { invoke, runs, workspace };
   app.agyRuns = () => runs.filter((run) => run.id === "agy");
   app.session = async (sessionId) => (await invoke("chat:state", { sessionId })).session;
   app.systemTexts = async (sessionId) => (await app.session(sessionId)).messages

@@ -240,7 +240,7 @@ test("팝오버의 API 모드 토글은 저장을 요청하고, 키가 없을 �
   assert.match(popoverCode, /if \(provider\.apiMode\) root\.append\(makeApiModeField\(agentId, provider\)\);/);
 });
 
-// 항목 P-3: API 모드에서 CLI 모드로 바꿀 때 한 번 짧게 알린다. 켜기는 바로 저장하고, 끄기는 같은 패널 안의 확인을 거친다.
+// API 모드에서 CLI 모드로 바꿀 때 한 번 짧게 알린다. 켜기는 바로 저장하고, 끄기는 같은 패널 안의 확인을 거친다.
 test("API 모드를 끌 때는 CLI 모드에서 되는 방·안 되는 방과 약관·계정 정지 위험을 한 번 알리고, 확인해야 바꾼다", async () => {
   const requests = [];
   const context = {

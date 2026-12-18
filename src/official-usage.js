@@ -10,7 +10,7 @@ const path = require("node:path");
 const { spawn } = require("node:child_process");
 const { rateWindowLabel } = require("./codex-usage-label");
 const { readCodexRateLimits } = require("./providers/codex");
-const { killTree } = require("./chat/chat-agent-runner");
+const { killTree } = require("./chat/process-tree");
 const { normalizeAgyQuota } = require("./provider-usage");
 const { agentRunEnv } = require("./chat/chat-argv");
 

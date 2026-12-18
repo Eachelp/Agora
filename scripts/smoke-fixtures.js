@@ -226,7 +226,7 @@ async function createFixtures() {
   };
   // API 모드를 끈 뒤 main이 밀어 주는 참가자 목록.
   const cliModeEvents = [["chat:agents", { sessionId: ROOM, agents: cliAgents }]];
-  return { handlers, liveEvents, cliModeEvents, appearance };
+  return { handlers, liveEvents, cliModeEvents };
 }
 
 module.exports = { createFixtures };

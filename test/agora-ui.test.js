@@ -769,7 +769,7 @@ test("부를 수 없는 멘션 대상에는 이유가 붙는다", () => {
 });
 
 
-// 항목 P-2: CLI 모드 Gemini는 대화만 방에서 빠진다. 설치는 돼 있으니 "CLI 없음"이 아니라 방 때문이라고 말해야 한다.
+// CLI 모드 Gemini는 대화만 방에서 빠진다. 설치는 돼 있으니 "CLI 없음"이 아니라 방 때문이라고 말해야 한다.
 test("대화만 방의 CLI 모드 Gemini는 멘션 목록에 'API 모드에서만'으로, 팝오버 상태 줄에는 까닭 문장으로 보인다", () => {
   const { definition } = require("../src/providers/agy");
   const { PERMISSIONS } = require("../src/providers/gemini-api");
@@ -794,7 +794,7 @@ test("대화만 방의 CLI 모드 Gemini는 멘션 목록에 'API 모드에서�
   assert.match(popoverCode, /const roomBlock = roomPermissionBlock\(agentId\);\s*if \(roomBlock\) \{[^}]*status\.textContent = roomBlock\.reason;[^}]*\} else if \(provider\.status === "cli"\)/);
 });
 
-// P 검수 지적 1: 결론 종합·쉽게 설명·토론 기록은 방 권한과 상관없이 대화만(chat)으로 돈다. 읽기·쓰기 방에서도
+// 결론 종합·쉽게 설명·토론 기록은 방 권한과 상관없이 대화만(chat)으로 돈다. 읽기·쓰기 방에서도
 // CLI 모드 Gemini는 그 차례를 맡을 수 없으니, 고르면 늘 실패하는 대상으로 내놓지 않는다.
 // 다른 AI에게 전달의 "이어서 작업"·"검토 요청"은 방 권한으로 돌므로 Gemini에게 그대로 넘길 수 있다.
 test("읽기·쓰기 방에서도 CLI 모드 Gemini는 결론 종합·쉽게 설명·토론 기록 대상으로 내놓지 않는다", () => {
@@ -834,7 +834,7 @@ test("읽기·쓰기 방에서도 CLI 모드 Gemini는 결론 종합·쉽게 설
       ],
     };
     vm.createContext(context);
-    vm.runInContext(rendererDeclarations("providerById", "roomPermissionBlock", "openHandoffPopover", "openDiscussionSummaryPopover"), context);
+    vm.runInContext(rendererDeclarations("providerById", "roomPermissionBlock", "chatOnlyBlock", "openHandoffPopover", "openDiscussionSummaryPopover"), context);
     const field = (label) => roots.at(-1).children.find((child) => child.label === label).control;
     const summary = () => {
       context.openDiscussionSummaryPopover({}, { discussionId: "d" });
@@ -871,14 +871,34 @@ test("읽기·쓰기 방에서도 CLI 모드 Gemini는 결론 종합·쉽게 설
   assert.deepEqual(api.summary(), ["agy", "claude"]);
   assert.equal(api.handoff().simplify.disabled, false);
 
-  // 메시지의 [쉽게 설명] 버튼(같은 저자 고정)과 프로젝트의 토론 기록 담당 목록도 같은 기준으로 거른다.
-  const simplifyButton = rendererSection("const simplifyAuthor = agentById(message.author);", "const handoffBtn = document.createElement(");
-  assert.match(simplifyButton, /const simplifyBlock = roomPermissionBlock\(message\.author, "chat"\);/);
-  assert.match(simplifyButton, /simplifyModel && !simplifyBlock/);
-  assert.match(simplifyButton, /simplifyBlock\s*\?\s*simplifyBlock\.reason/);
-  assert.match(simplifyButton, /targetModel \|\| simplifyBlock\) \{\s*flashNotice\(simplifyBlock\?\.reason \|\|/);
+  // 메시지의 [쉽게 설명] 버튼(같은 저자 고정)도 같은 기준으로 막고, 눌러도 까닭만 알린다. 실제 renderMessage를 돌린다.
+  const { makeUiDocument } = require("./regress-ui-dom.cjs");
+  const simplifyButton = (geminiPermissions) => {
+    const notices = [];
+    const document = makeUiDocument();
+    const context = {
+      document, flashNotice: (text) => notices.push(text),
+      sessionMeta: { id: "s", permissionMode: "workspace-write" },
+      providers: [{ id: "agy", status: "cli", available: true, authStatus: "unknown", permissions: geminiPermissions }],
+      agentById: () => ({ id: "agy", name: "Gemini", available: true, enabled: true }),
+      formatTime: () => "", renderAgentMessageContent() {},
+      makeCopyButton: () => document.createElement("button"), makeAgentAvatar: () => document.createElement("span"),
+    };
+    vm.createContext(context);
+    vm.runInContext(rendererDeclarations("providerById", "roomPermissionBlock", "chatOnlyBlock", "renderMessage"), context);
+    const item = context.renderMessage({ id: "m", authorType: "agent", author: "agy", text: "답", agentMeta: { resolvedModel: "gemini-3.8-flash" }, ts: 1 });
+    return { button: item.find((node) => node.textContent === "쉽게 설명"), notices };
+  };
+  const blocked = simplifyButton(definition.permissions);
+  assert.equal(blocked.button.disabled, true);
+  assert.equal(blocked.button.title, definition.permissions.chat.reason);
+  blocked.button.dispatch("click", { stopPropagation() {} });
+  assert.deepEqual(blocked.notices, [definition.permissions.chat.reason]);
+  assert.equal(simplifyButton(PERMISSIONS).button.disabled, false);
+
+  // 프로젝트의 토론 기록 담당 목록도 같은 기준으로 거른다.
   const recordList = rendererSection('recordOff.textContent = "기록 안 함";', "const recordCurrent =");
-  assert.match(recordList, /if \(!agent\.available \|\| roomPermissionBlock\(agent\.id, "chat"\) \|\|/);
+  assert.match(recordList, /if \(!agent\.available \|\| chatOnlyBlock\(agent\.id\) \|\|/);
 });
 
 // 칩 툴팁은 "이름 + 못 쓰는 이유"를 말해야 한다. 칩 본문은 @id뿐이라 설치되지

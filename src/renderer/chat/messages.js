@@ -513,8 +513,7 @@ function renderMessage(message) {
       (message.agentMeta?.model && message.agentMeta.model !== "default"
         ? message.agentMeta.model
         : null);
-    // 쉽게 설명은 방 권한과 상관없이 대화만으로 돈다. 저자가 그 차례를 맡을 수 없으면(CLI 모드 Gemini) 까닭을 보인다.
-    const simplifyBlock = roomPermissionBlock(message.author, "chat");
+    const simplifyBlock = chatOnlyBlock(message.author);
     const simplifyAuthorUsable = Boolean(
       simplifyAuthor && simplifyAuthor.available && simplifyAuthor.enabled !== false && simplifyModel && !simplifyBlock
     );
@@ -538,7 +537,7 @@ function renderMessage(message) {
         (message.agentMeta?.model && message.agentMeta.model !== "default"
           ? message.agentMeta.model
           : null);
-      const simplifyBlock = roomPermissionBlock(message.author, "chat");
+      const simplifyBlock = chatOnlyBlock(message.author);
       if (!target || !target.available || target.enabled === false || !targetModel || simplifyBlock) {
         flashNotice(simplifyBlock?.reason || "원문 작성 에이전트나 실제 모델 정보를 확인할 수 없어 쉽게 설명을 실행할 수 없습니다.");
         return;

@@ -24,9 +24,9 @@
     return Boolean(marker) && marker[0] === openMarker[0] && marker.length >= openMarker.length && prefix.length <= openPrefix.length;
   }
 
-  // 코드 펜스 안의 줄(여닫는 줄 포함)을 같은 길이의 fill 글자로 가리고 줄바꿈은 그대로 둡니다.
+  // 코드 펜스 안의 줄(여닫는 줄 포함)과 `인라인 코드`를 같은 길이의 fill 글자로 가리고 줄바꿈은 그대로 둡니다.
   // 메인의 멘션 호출·제어 줄 판정이 화면(tokenizeBlocks)과 같은 펜스 규칙을 쓰게 하는 함수입니다.
-  function maskFences(text, fill) {
+  function maskCode(text, fill) {
     let open = null;
     return String(text || "").split(/(\r?\n)/).map((part, index) => {
       if (index % 2) return part;
@@ -35,7 +35,8 @@
       if (opening) open = opening;
       else if (open && closesFence(part, open)) open = null;
       return fenced ? fill.repeat(part.length) : part;
-    }).join("");
+    }).join("")
+      .replace(/`[^`\r\n]*`/g, (match) => fill.repeat(match.length));
   }
 
   // 파이프 표: 앞뒤 | 는 있어도 없어도 되고, 셀은 | 로 나눕니다.
@@ -270,7 +271,8 @@
     return blocks;
   }
 
-  const api = { maskFences, tokenizeBlocks, tokenizeInline, tokenizeMentions };
+  // depth는 하위 목록을 읽는 재귀만 넘긴다. 밖에서는 글만 받는다.
+  const api = { maskCode, tokenizeBlocks: (text) => tokenizeBlocks(text), tokenizeInline, tokenizeMentions };
   if (typeof module !== "undefined" && module.exports) {
     module.exports = api;
   } else {

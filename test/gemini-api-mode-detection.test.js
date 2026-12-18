@@ -153,7 +153,7 @@ test("토글은 앞서 시작한 탐지가 끝나길 기다린 뒤 지금 모드
   assert.equal(svc.getRecord("agy").connection, undefined);
 });
 
-// P 검수 지적 4: 대체 레코드가 agy 정의의 권한 표(CLI 모드, 대화만 미지원)를 실으면 API 모드인데도 대화만 방에서
+// 대체 레코드가 agy 정의의 권한 표(CLI 모드, 대화만 미지원)를 실으면 API 모드인데도 대화만 방에서
 // "API 모드에서만"이라고 말하게 된다.
 test("API 레코드를 만들다 던져도 대체 레코드는 API 모드 권한 표를 싣는다", async () => {
   const provider = { isEnabled: () => true, record: async () => { throw new Error("깨짐"); } };

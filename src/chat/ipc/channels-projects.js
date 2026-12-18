@@ -228,7 +228,7 @@ function registerProjectChannels(ctx) {
     ctx.wrap(async ({ sessionId }) => {
       ctx.requireSession(sessionId);
       // 실행을 멈추고 방을 치우기 전에 막는다. 저장소가 거절해도 그 정리는 이미 끝나 버린다.
-      if (ctx.store.readOnly || ctx.store.readMeta(sessionId)?.readOnly) {
+      if (ctx.store.isSessionReadOnly(sessionId)) {
         throw new Error("이 대화는 더 새로운 버전의 Agora가 만든 것이라 읽기 전용입니다. 지울 수 없습니다.");
       }
       const room = ctx.rooms.get(sessionId);

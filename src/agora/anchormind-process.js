@@ -6,7 +6,7 @@
 // 끄는 때는 유휴 30분(끄기 전에 밀린 정리를 먼저 한다), 앱 종료(동기, 정리 없음), 설정이 다른 폴더를 가리킬 때의 켜기 앞뿐이다.
 // 방은 앱이 켜져 있는 동안 닫히지 않는다.
 const { spawn: defaultSpawn, spawnSync: defaultSpawnSync } = require("node:child_process");
-const { killTree, useSynchronousTreeKill } = require("../chat/chat-agent-runner");
+const { killTree, useSynchronousTreeKill } = require("../chat/process-tree");
 
 const IDLE_MS = 30 * 60 * 1000;
 const POLL_MS = 1000;

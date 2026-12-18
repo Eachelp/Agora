@@ -151,7 +151,8 @@ function agentUnavailableShort(agent) {
   if (agent.enabled === false) return "세션에서 꺼짐";
   // API 모드 참여자(gemini-api.js)는 설치할 CLI가 없다. 방이 막은 참가자는 설치돼 있으니 방 때문이라고 말한다.
   if (!agent.available) {
-    if (roomPermissionBlock(agent.id)) return "API 모드에서만";
+    const block = roomPermissionBlock(agent.id);
+    if (block) return block.reasonShort;
     return agent.connection === "api-key" ? "키 없음" : "CLI 없음";
   }
   return "";

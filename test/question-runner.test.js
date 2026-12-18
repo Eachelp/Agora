@@ -8,29 +8,14 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { EventEmitter } = require("node:events");
-const { PassThrough } = require("node:stream");
 const { runAgentProcess } = require("../src/chat/chat-agent-runner");
 const { persistRunMetrics } = require("../src/chat/chat-run-metrics-store");
 const { buildRunMetrics } = require("../src/chat/chat-run-metrics");
+const { fakeChild } = require("./process-tree-helpers.cjs");
 
 const SLOW_CHILD = "setTimeout(() => process.stdout.write('끝'), 800)";
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const flush = () => new Promise((resolve) => setImmediate(resolve));
-
-// pid가 없는 가짜 자식. 시간 초과로 끌 때 실제 taskkill·process.kill에 닿지 않고 child.kill만 불린다.
-function fakeChild() {
-  const child = new EventEmitter();
-  Object.assign(child, { exitCode: null, signalCode: null, killed: false });
-  child.kill = () => {
-    child.killed = true;
-    return true;
-  };
-  child.stdin = new PassThrough();
-  child.stdout = new PassThrough();
-  child.stderr = new PassThrough();
-  return child;
-}
 
 function runSlow(options = {}) {
   return runAgentProcess({
