@@ -241,6 +241,9 @@ const detection = Object.freeze({
 
 // --- 공급자 정의 ---
 
+// CLI 모드에서 대화만(도구 없음) 차례에 Gemini를 부를 수 없는 까닭. 방의 참가자 줄·실패 말풍선에 그대로 보인다.
+const AGY_CHAT_BLOCKED_REASON = "Gemini는 대화만(도구 없음)으로는 API 모드에서만 쓸 수 있습니다(Antigravity 약관).";
+
 const definition = Object.freeze({
   id: "agy",
   name: "Gemini",
@@ -255,7 +258,7 @@ const definition = Object.freeze({
   // agy 1.2.16 --help에서 검증된 플래그: -p/--print, --model, --effort
   // low·medium·high·xhigh·max(모델마다 지원 단계가 달라 아래 modelOptions가 고른다),
   // --mode accept-edits|plan, --sandbox, --disable-slash-commands, --add-dir. agy 1.5.21 --help: --settings(이번 실행에만 쓰는
-  // settings.json 값, 저장하지 않음). 읽기·대화 방이 이것으로 쓰기·명령(대화 방은 읽기도)을 막는다(agyArgv).
+  // settings.json 값, 저장하지 않음). 읽기 방이 이것으로 쓰기·명령을 막는다(agyArgv).
   // 모델 목록은 발견 시 `agy models`로 갱신되며, 아래는 그 폴백입니다.
   models: Object.freeze(AGY_MODEL_OPTIONS.map((option) => option.id)),
   modelOptions: AGY_MODEL_OPTIONS,
@@ -263,12 +266,13 @@ const definition = Object.freeze({
   allowCustomModel: false,
   modelsProbeArgs: Object.freeze(["models"]),
   supportsImages: "unsupported",
-  // 적용 방식은 agy 1.5.21에서 실제로 확인한 만큼만 적는다(아래 agyArgv의 기록).
-  // - chat: --settings의 거부 규칙이 파일 읽기·쓰기와 명령을 막는다 → 도구 정책
+  // 적용 방식은 agy 1.5.21에서 실제로 확인한 만큼만 적는다(아래 agyArgv의 기록). 이 표는 CLI 모드 것이다(API 모드는
+  // gemini-api.js의 PERMISSIONS).
+  // - chat: 부르지 않는다(agy-policy.js). 방은 참가자에서 빼고(chat-agents.js) 실행 인자 조립은 거절한다(chat-argv.js).
   // - workspace-read: --settings의 거부 규칙이 쓰기와 명령을 막는다 → 도구 정책
   // - workspace-write: accept-edits, 명령은 --sandbox 안에서 돈다 → 샌드박스
   permissions: Object.freeze({
-    chat: Object.freeze({ supported: true, enforcement: "tool-policy" }),
+    chat: Object.freeze({ supported: false, enforcement: "unavailable", reason: AGY_CHAT_BLOCKED_REASON }),
     "workspace-read": Object.freeze({ supported: true, enforcement: "tool-policy" }),
     "workspace-write": Object.freeze({ supported: true, enforcement: "sandbox" }),
   }),
@@ -365,17 +369,8 @@ const AGY_READ_ONLY_SETTINGS = JSON.stringify({
   permissions: { deny: ["write_file(*)", "command(*)"] },
 });
 
-// 대화 전용 방(chat)의 설정: 읽기 방 설정에 read_file(*) 거부를 더한다. 대화 방은 작업 폴더를 주지 않고 작은 텍스트 첨부는
-// 프롬프트에 넣으므로 파일 도구가 필요 없다. allowNonWorkspaceAccess false만으로는 cwd 밖 읽기가 막히지 않았다(아래 기록).
-const AGY_CHAT_SETTINGS = JSON.stringify({
-  agentMode: "",
-  toolPermission: "request-review",
-  allowNonWorkspaceAccess: false,
-  permissions: { deny: ["read_file(*)", "write_file(*)", "command(*)"] },
-});
-
 // agy 인자 매핑. 위험 플래그(--dangerously-skip-permissions)는 autoApprove가 명시된 workspace-write에서만 허용합니다.
-// - chat: 대화 전용 설정(--settings) + 샌드박스 + 슬래시 명령 차단
+// - chat: 만들지 않는다(대화만 차례는 agy를 부르지 않는다, agy-policy.js). 레코드가 잘못 와도 쓰기 인자로 새지 않게 던진다.
 // - workspace-read: 읽기 전용 설정(--settings) + 샌드박스 + 슬래시 명령 차단 + add-dir
 // - workspace-write: accept-edits 모드 + 샌드박스 + 슬래시 명령 차단 + add-dir
 // 프롬프트는 실행기가 --print 뒤에 인자 배열로 붙이고 셸을 거치지 않는다(chat-agent-runner.js가 argv 전달 + 셸 래퍼를
@@ -395,13 +390,9 @@ const AGY_CHAT_SETTINGS = JSON.stringify({
 //   답 없이 끝나므로 묻기 규칙은 쓰지 않는다.
 // - 명령을 거부 규칙(deny command(*))으로 옮기니 같은 요청에서 명령만 "Matches user-configured deny rule."로 막히고, 모델이
 //   a.txt를 읽어 최종 답을 냈다. 파일은 그대로였다. agy에는 폴더 목록 전용 도구가 없어(모델의 답) 읽기 방의 Gemini는 경로를
-//   아는 파일만 읽는다. 대화 방의 명령 거부는 같은 규칙이라 따로 돌려 보지 않았다.
-// - 읽기 방 설정을 chat(작업 폴더 없음, cwd는 Agora의 빈 폴더)에 주면 cwd 밖 절대 경로의 파일이 읽혔다(allowNonWorkspaceAccess
-//   false로도 막히지 않았다). 쓰기는 거부 규칙으로 막혔다. 그래서 chat에는 read_file(*) 거부를 더했다. 그 설정으로 read_file은
-//   "permission check failed for read_file … Matches user-configured deny rule."로 막혔고 모델은 정상 답(final)을 냈다.
-//   폴더 목록을 보라는 요청에는 모델이 run_command(Get-ChildItem)를 골라 (그때의) 묻기 규칙으로 거절됐다. 목록·검색 전용
-//   도구가 read_file 규칙에 걸리는지는 확인하지 못했다.
-// - 읽기 방 설정으로도 작업 폴더 밖 절대 경로의 파일은 읽힌다(위 chat 시험과 같은 설정). 읽기 방은 쓰기와 명령만 막는다.
+//   아는 파일만 읽는다.
+// - 읽기 방 설정으로도 작업 폴더 밖 절대 경로의 파일은 읽힌다(allowNonWorkspaceAccess false로도 막히지 않았다). 읽기 방은
+//   쓰기와 명령만 막는다.
 // - accept-edits(workspace-write)는 승인 요청 없이 작업 폴더에 썼다(이름 그대로의 동작).
 // --settings를 모르는 예전 agy는 이 인자로 실행이 실패한다(실행기가 CLI의 오류 줄을 그대로 보인다). 확인하지 못했다.
 function agyArgv({ permissionMode, workspace, model, effort, attachmentsDir, hasPathDeliveries, autoApprove, extraDirs = [] }) {
@@ -411,16 +402,13 @@ function agyArgv({ permissionMode, workspace, model, effort, attachmentsDir, has
   if (model) argv.push("--model", model);
   if (effort) argv.push("--effort", effort);
 
-  if (permissionMode === "chat") {
-    argv.push("--settings", AGY_CHAT_SETTINGS);
-    return argv;
-  }
   if (permissionMode === "workspace-read") {
     argv.push("--add-dir", workspace);
     if (hasPathDeliveries && attachmentsDir) argv.push("--add-dir", attachmentsDir);
     argv.push("--settings", AGY_READ_ONLY_SETTINGS);
     return argv;
   }
+  if (permissionMode !== "workspace-write") throw new Error(AGY_CHAT_BLOCKED_REASON);
   argv.push("--mode", "accept-edits", "--add-dir", workspace);
   if (autoApprove) argv.push("--dangerously-skip-permissions");
   if (hasPathDeliveries && attachmentsDir) argv.push("--add-dir", attachmentsDir);
@@ -428,12 +416,10 @@ function agyArgv({ permissionMode, workspace, model, effort, attachmentsDir, has
   return argv;
 }
 
-// 첨부 하나를 어떻게 넘길지. 이미지 전달 플래그가 없어 이미지는 넘기지 못한다. 파일은 --add-dir가 있는
-// 읽기·쓰기 방에서만 경로로 넘기고, 대화 전용은 작은 텍스트만 프롬프트에 인라인한다.
-function agyAttachmentMethod({ kind, inline, permissionMode }) {
-  if (kind === "image") return "unsupported";
-  if (permissionMode === "chat") return inline ? "inline" : "unsupported";
-  return "path";
+// 첨부 하나를 어떻게 넘길지. 이미지 전달 플래그가 없어 이미지는 넘기지 못한다. 파일은 경로로 넘긴다(agy는 --add-dir가 있는
+// 읽기·쓰기 방에서만 부른다).
+function agyAttachmentMethod({ kind }) {
+  return kind === "image" ? "unsupported" : "path";
 }
 
 // 화면의 (모델, 노력)을 CLI가 아는 변형 id와 --effort 값으로 바꾼다.
@@ -503,7 +489,7 @@ function approvalTarget(parameters) {
   return null;
 }
 
-// 설정의 거부 규칙(읽기·대화 방의 deny write_file(*)·read_file(*))에 걸린 도구 오류. 승인해도 풀리지 않으므로 승인 요청이 아니라 보통의 도구 실패다.
+// 설정의 거부 규칙(읽기 방의 deny write_file(*)·command(*))에 걸린 도구 오류. 승인해도 풀리지 않으므로 승인 요청이 아니라 보통의 도구 실패다.
 // agy 1.5.21 문구: "permission check failed for write_file \"<경로>\": Permission denied for write_file(<경로>). Matches
 // user-configured deny rule."
 function isAgyDenyRuleError(text) {
@@ -640,7 +626,6 @@ module.exports = {
   isInternalToolError,
   isAgyDenyRuleError,
   AGY_READ_ONLY_SETTINGS,
-  AGY_CHAT_SETTINGS,
   parseAgyLine,
   extractAgyConversationId,
   outputParser,

@@ -75,7 +75,8 @@ test("스위치가 꺼져 있으면(지금) AGY는 CLI로 탐지되고 채팅 �
   // agy에는 로그인 확인 명령이 없다. --version과 models만 띄우고 로그인 상태는 "모름"으로 둔다(토큰을 읽지 않는다).
   assert.deepEqual(calls, ["--version", "models"]);
   assert.equal(agy.authStatus, "unknown");
-  const invocation = buildAgentInvocation({ provider: agy, permissionMode: "chat", chatCwd: "C:\\x" });
+  // 도구를 쓰는 읽기·쓰기 방의 인자다. 대화만 차례는 CLI 모드에서 만들지 않는다(agy-cli-chat-guard.test.js).
+  const invocation = buildAgentInvocation({ provider: agy, permissionMode: "workspace-read", workspace: "C:\\w", chatCwd: "C:\\x" });
   assert.equal(invocation.ok, true);
   assert.ok(invocation.argv.includes("stream-json"), invocation.argv.join(" "));
 });

@@ -145,6 +145,11 @@ test("공급자 명령 인자는 workspace-write에서 autoApprove일 때만 위
   for (const [id, build] of Object.entries(builders)) {
     for (const permissionMode of ["chat", "workspace-read", "workspace-write"]) {
       for (const autoApprove of [false, true]) {
+        // CLI 모드 agy는 대화만 방에서 부르지 않으므로 인자를 만들지 않고 막는다(providers/agy.js).
+        if (id === "agy" && permissionMode === "chat") {
+          assert.throws(() => build({ permissionMode, workspace: "D:\\work", autoApprove }), /API 모드에서만/);
+          continue;
+        }
         const argv = build({ permissionMode, workspace: "D:\\work", autoApprove, imagePaths: [], attachmentsDir: null, hasPathDeliveries: false });
         const flags = argv.filter((arg) => /dangerously/i.test(arg));
         const expected = permissionMode === "workspace-write" && autoApprove ? 1 : 0;

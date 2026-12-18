@@ -87,7 +87,8 @@ test("main.js는 키 저장·지우기·상태와 전체 지우기를 Gemini 공
   assert.match(wipe, /await geminiApi\.clearKey\(\);/);
   assert.match(wipe, /await chatFeature\.refreshApiProvider\(\);/);
   assert.match(main, /credentials: \{ read: readCredential, write: writeCredential, delete: deleteCredential \}/);
-  assert.match(main, /getMode: \(\) => readSettings\(\)\.geminiApiMode === true/);
+  // 값 그대로 넘긴다. 없으면 켜짐(기본 API 모드)으로 읽는 것은 gemini-api.js다.
+  assert.match(main, /getMode: \(\) => readSettings\(\)\.geminiApiMode,/);
   assert.match(preload, /GEMINI_KEY: "settings:gemini-key"/);
   assert.match(html, /<input id="gemini-key-input" type="password"/);
   assert.match(html, /<script src="\.\/settings-gemini-key\.js"><\/script>\s*<script src="\.\/settings\.js"><\/script>/);

@@ -6,7 +6,7 @@
 // A. 화면 캡처: 실제 chat.html·settings.html을 실제 preload로 띄우고, 메인 쪽은 가짜 IPC(scripts/smoke-fixtures.js)로 답한다.
 //    폭 1000·560으로 찍는다.
 // B. 실제 켜기: src/main.js를 그대로 격리한 userData·AGORA_HOME으로 켜서 채팅 창이 실리면 찍고 끝낸다. userData의
-//    settings.json에는 geminiApiMode: true를 넣는다(없으면 탐지가 agy를 띄운다). 자격 증명 저장소는 빈 가짜로 바꿔
+//    settings.json에는 geminiApiMode: true를 넣는다(값이 없어도 API 모드지만, 기본값이 바뀌어도 agy를 띄우지 않게 직접 적는다). 자격 증명 저장소는 빈 가짜로 바꿔
 //    실제 키를 읽거나 Google을 부르지 않는다. --agora-home·--user-data로 폴더를
 //    줄 수 있고(실제 자료의 사본), 주지 않으면 AGORA_SMOKE_RUN_DIR나 임시 폴더 아래에 새로 만든다.
 // 창은 화면에 띄우지 않는다. 렌더러 콘솔 오류·로드 실패·처리되지 않은 예외·빈 캡처·60초 초과는 실패(종료 코드 1)다.
@@ -175,7 +175,7 @@ function runFake() {
 
   app.whenReady().then(async () => {
     const { createFixtures } = require("./smoke-fixtures");
-    const { handlers, liveEvents } = await createFixtures();
+    const { handlers, liveEvents, cliModeEvents } = await createFixtures();
     // preload에 적힌 채널은 모두 답한다. 고정 자료가 없는 채널은 { ok: true }.
     const channels = new Set();
     for (const file of ["chat-preload.js", "settings-preload.js"]) {
@@ -221,6 +221,16 @@ function runFake() {
     for (const [channel, payload] of liveEvents) chat.webContents.send(channel, payload);
     await until(() => js(chat, "!!document.querySelector('.message.is-live')"), "실행 중 표시");
     await shoot(chat, "chat-live", "chatScroll.scrollTop = chatScroll.scrollHeight");
+    // Gemini 팝오버에서 API 모드를 끄려 할 때의 알림, 그리고 끈 뒤(CLI 모드) 이 대화만 방에서 Gemini가 빠진 모습.
+    // 폭마다 다시 돌므로 블록으로 감싼다(최상위 const는 두 번째에 이미 선언됐다고 던진다).
+    const geminiPopover = "agentChips.querySelector('[data-agent-id=\"agy\"]').click();"
+      + "const apiField = [...popover.querySelectorAll('.popover-field')].find((field) => field.firstChild.textContent === 'API 모드');";
+    await shoot(chat, "chat-gemini-off-notice", "{" + geminiPopover
+      + "const toggle = apiField.querySelector('input'); toggle.checked = false; toggle.dispatchEvent(new Event('change')); }");
+    await js(chat, "[...popover.querySelectorAll('button')].find((button) => button.textContent === 'CLI 모드로 바꾸기').click()");
+    for (const [channel, payload] of cliModeEvents) chat.webContents.send(channel, payload);
+    await until(() => js(chat, "agentChips.querySelector('[data-agent-id=\"agy\"]').classList.contains('is-unavailable')"), "CLI 모드 참가자");
+    await shoot(chat, "chat-gemini-cli-mode", "{" + geminiPopover + "}");
     chat.destroy();
 
     // 설정: 일반·계정·한도 탭.

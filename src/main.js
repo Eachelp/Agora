@@ -119,10 +119,10 @@ let isQuitting = false;
 // prepareAgent 콜백은 나중(실제 에이전트 실행 시점)에만 호출되므로, accountSwitching이
 // 뒤에서 할당돼도 안전합니다. (순환 초기화: chatFeature ↔ accountSwitching)
 let accountSwitching = null;
-// Gemini(@agy)의 API 모드. 켜짐 여부는 settings.json의 geminiApiMode, 키는 OS 자격 증명 저장소(Agora 항목 → 없으면 아틀리에 항목).
+// Gemini(@agy)의 API 모드. 켜짐 여부는 settings.json의 geminiApiMode(없으면 켜짐, gemini-api.js), 키는 OS 자격 증명 저장소(Agora 항목 → 없으면 아틀리에 항목).
 const geminiApi = createGeminiApiProvider({
   credentials: { read: readCredential, write: writeCredential, delete: deleteCredential },
-  getMode: () => readSettings().geminiApiMode === true,
+  getMode: () => readSettings().geminiApiMode,
   setMode: (enabled) => writeSettings({ geminiApiMode: enabled === true }),
 });
 // AnchorMind 기억 애드온. onStatus는 만드는 동안 불리지 않으므로 chatFeature보다 먼저 만들어도 된다(위 accountSwitching과 같은 순환 초기화).

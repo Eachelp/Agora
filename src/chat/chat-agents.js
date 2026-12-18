@@ -62,23 +62,25 @@ function migrateEffortVariant(record, config) {
   };
 }
 
-// capability record + 세션 설정 → 채팅방 참가자.
+// capability record + 세션 설정 + 방 권한 → 채팅방 참가자.
 // commandPath/needsShell 같은 실행 정보는 여기서 제거되어 방/renderer로 가지 않습니다.
-function roomAgentFromCapability(record, config = {}) {
+function roomAgentFromCapability(record, config = {}, permissionMode) {
   const migrated = migrateEffortVariant(record, config);
   const model = resolvedModel(record, migrated.model);
   // 확실히 로그아웃된 것만 뺀다. 확인할 수 없는(unknown) CLI는 지금처럼 부른다.
   const signedOut = record.authStatus === "unauthenticated";
+  // 방 권한을 지원하지 않는 참가자(CLI 모드 Gemini의 대화만, providers/agy.js)도 빼고 까닭을 싣는다.
+  const unsupported = record.permissions?.[permissionMode]?.supported === false ? record.permissions[permissionMode] : null;
   return {
     id: record.id,
     name: record.name,
     color: record.color,
     aliases: [...(record.aliases || [record.id])],
-    available: isAvailableStatus(record.status) && !signedOut,
+    available: isAvailableStatus(record.status) && !signedOut && !unsupported,
     // "cli" | "api-key". 부를 수 없을 때 "CLI 없음"과 "키 없음" 중 무엇을 말할지 화면이 고른다.
     connection: connectionOf(record),
     enabled: config.enabled !== false,
-    reason: record.reason || (signedOut && record.authReason) || "",
+    reason: record.reason || (signedOut && record.authReason) || unsupported?.reason || "",
     version: record.version || "",
     model,
     effort: resolvedEffort(record, model, migrated.effort),
@@ -86,9 +88,9 @@ function roomAgentFromCapability(record, config = {}) {
   };
 }
 
-function roomAgentsFromCapabilities(records, sessionAgents = {}) {
+function roomAgentsFromCapabilities(records, sessionAgents = {}, permissionMode) {
   return (records || []).map((record) =>
-    roomAgentFromCapability(record, sessionAgents[record.id] || {})
+    roomAgentFromCapability(record, sessionAgents[record.id] || {}, permissionMode)
   );
 }
 

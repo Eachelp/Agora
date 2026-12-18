@@ -248,7 +248,12 @@ function openAgentPopover(anchor, agentId) {
 
     const status = document.createElement("p");
     status.className = "popover-status";
-    if (provider.status === "cli") {
+    // 설치는 됐지만 이 방에서는 부르지 않는 경우(CLI 모드 Gemini의 대화만 방)는 그 까닭이 먼저다.
+    const roomBlock = roomPermissionBlock(agentId);
+    if (roomBlock) {
+      status.classList.add("is-warning");
+      status.textContent = roomBlock.reason;
+    } else if (provider.status === "cli") {
       status.textContent = `CLI 확인됨 · ${provider.version || ""}`;
     } else if (provider.status === "api") {
       status.textContent = "API 키 확인됨 · 읽기 전용(파일 수정은 Claude·Codex)";
@@ -415,15 +420,41 @@ function openAgentPopover(anchor, agentId) {
 
 // Gemini 팝오버의 "API 모드" 토글. 바꾸면 main이 설정을 저장하고 다시 탐지해 모든 방의 참가자와 화면을 갱신한다.
 // 답하는 중이면 main이 거절하고 까닭을 알린다(call이 알림을 띄운다). 끝나면 새 상태로 팝오버를 다시 연다.
+// 끌 때(API → CLI)는 같은 패널 안에서 한 번 알리고 확인받는다(도구 자동 승인과 같은 방식, confirm 창은 쓰지 않는다).
 function makeApiModeField(agentId, provider) {
   const toggle = document.createElement("input");
   toggle.type = "checkbox";
   toggle.checked = Boolean(provider.apiMode?.enabled);
-  toggle.title = "켜면 API 키로 Gemini API를 부릅니다(대화와 읽기만). 끄면 AGY CLI 방식입니다.";
-  toggle.addEventListener("change", async () => {
+  toggle.title = "켜면 API 키로 Gemini API를 부릅니다(대화와 읽기만). 끄면 AGY CLI 방식입니다(읽기·쓰기 방에서만).";
+  const notice = document.createElement("div");
+  notice.hidden = true;
+  const noticeText = document.createElement("p");
+  noticeText.className = "popover-hint";
+  noticeText.textContent = "CLI 모드에서는 읽기·쓰기 방에서만 참여하고, 대화만 방에서는 부를 수 없습니다. Antigravity 약관에 어긋나게 쓰면 구글 계정이 정지될 수 있습니다.";
+  const noticeActions = document.createElement("div");
+  noticeActions.className = "popover-actions";
+  const cancel = document.createElement("button");
+  cancel.type = "button";
+  cancel.textContent = "취소";
+  const confirm = document.createElement("button");
+  confirm.type = "button";
+  confirm.textContent = "CLI 모드로 바꾸기";
+  noticeActions.append(cancel, confirm);
+  notice.append(noticeText, noticeActions);
+  cancel.addEventListener("click", () => {
+    notice.hidden = true;
+    toggle.focus();
+  });
+  confirm.addEventListener("click", () => save(false));
+  toggle.addEventListener("change", () => {
     const enabled = toggle.checked;
     // 저장이 끝나기 전까지 체크는 지금 설정을 나타낸다.
     toggle.checked = !enabled;
+    if (enabled) return save(true);
+    notice.hidden = false;
+  });
+  async function save(enabled) {
+    notice.hidden = true;
     toggle.disabled = true;
     const result = await call(window.chatApi.setGeminiApiMode(enabled));
     toggle.disabled = false;
@@ -435,8 +466,10 @@ function makeApiModeField(agentId, provider) {
     // 칩은 참가자 알림(onAgents)으로 다시 그려졌을 수 있다. 지금 있는 칩을 찾아 새 목록으로 다시 연다.
     const chip = agentChips.querySelector(`[data-agent-id="${agentId}"]`);
     if (chip && !popover.hidden) openAgentPopover(chip, agentId);
-  });
-  return makeField("API 모드", toggle);
+  }
+  const box = document.createElement("div");
+  box.append(makeField("API 모드", toggle), notice);
+  return box;
 }
 
 // API 모드인데 키가 없을 때: 한 줄 안내와 [키 입력](설정 > 계정의 Gemini API 키 줄을 연다).

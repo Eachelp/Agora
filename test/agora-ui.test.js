@@ -726,14 +726,14 @@ test("도구 실행 권한 요청 중에만 입력칸이 잠기고, 끝나면 �
 
 // 멘션 자동완성의 회색 항목은 "사용 불가"가 아니라 **왜** 못 쓰는지를 말해야 한다.
 // 실제 mentionTargets()를 스텁 위에서 돌린다.
-function loadMentionTargets({ agents }) {
+function loadMentionTargets({ agents, providers = [], sessionMeta = null }) {
   const vm = require("node:vm");
   const body = rendererSection("function agentUnavailableReason(agent) {", "function closeMentionPopup(");
   const context = {
-    agents,
+    agents, providers, sessionMeta,
   };
   vm.createContext(context);
-  vm.runInContext(body, context);
+  vm.runInContext(rendererDeclarations("providerById", "roomPermissionBlock") + body, context);
   return context.mentionTargets();
 }
 
@@ -768,6 +768,26 @@ test("부를 수 없는 멘션 대상에는 이유가 붙는다", () => {
   assert.match(none.find((t) => t.alias === "모두").reason, /쓸 수 있는 참가자가 없음/);
 });
 
+
+// 항목 P-2: CLI 모드 Gemini는 대화만 방에서 빠진다. 설치는 돼 있으니 "CLI 없음"이 아니라 방 때문이라고 말해야 한다.
+test("대화만 방의 CLI 모드 Gemini는 멘션 목록에 'API 모드에서만'으로, 팝오버 상태 줄에는 까닭 문장으로 보인다", () => {
+  const { definition } = require("../src/providers/agy");
+  const { PERMISSIONS } = require("../src/providers/gemini-api");
+  const reason = definition.permissions.chat.reason;
+  const agents = [{ id: "agy", name: "Gemini", aliases: ["gemini"], color: "#000", available: false, enabled: true, connection: "cli", reason }];
+  const cli = [{ id: "agy", status: "cli", available: true, permissions: definition.permissions }];
+  const chatRoom = loadMentionTargets({ agents, providers: cli, sessionMeta: { permissionMode: "chat" } });
+  assert.equal(chatRoom[0].reasonShort, "API 모드에서만");
+  assert.match(chatRoom[0].reason, /API 모드에서만 쓸 수 있습니다/);
+  // 설치가 안 된 CLI는 그대로 "CLI 없음", API 모드(대화만 지원)는 방 때문에 빠지지 않는다.
+  const absent = loadMentionTargets({ agents, providers: [{ id: "agy", status: "absent", available: false, permissions: definition.permissions }], sessionMeta: { permissionMode: "workspace-read" } });
+  assert.equal(absent[0].reasonShort, "CLI 없음");
+  const api = loadMentionTargets({ agents: [{ ...agents[0], connection: "api-key", reason: "" }], providers: [{ id: "agy", status: "absent", available: false, permissions: PERMISSIONS }], sessionMeta: { permissionMode: "chat" } });
+  assert.equal(api[0].reasonShort, "키 없음");
+  // 팝오버 상태 줄은 방이 막은 까닭을 "CLI 확인됨"보다 먼저 적는다.
+  const popoverCode = rendererSection("function openAgentPopover(", "function makeApiModeField(");
+  assert.match(popoverCode, /const roomBlock = roomPermissionBlock\(agentId\);\s*if \(roomBlock\) \{[^}]*status\.textContent = roomBlock\.reason;[^}]*\} else if \(provider\.status === "cli"\)/);
+});
 
 // 칩 툴팁은 "이름 + 못 쓰는 이유"를 말해야 한다. 칩 본문은 @id뿐이라 설치되지
 // 않았거나 꺼진 참가자의 사정이 툴팁 말고는 드러날 자리가 없다.

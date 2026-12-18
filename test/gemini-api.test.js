@@ -208,6 +208,43 @@ test("API 모드는 Gemini(agy) 정의에만 켜지고 앱 설정을 따른다",
   assert.equal(provider.modeEnabled(), true);
 });
 
+// 기본은 API 모드다(사용자 결정 2026-12-18). main.js는 settings.json의 geminiApiMode를 그대로 넘긴다.
+test("API 모드는 설정 값이 없으면 켜지고, 직접 끈(false) 사용자만 CLI 모드다", (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "agora-api-default-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const { readSettingsFile, writeSettingsFile } = require("../src/settings-file");
+  const modeFor = (file) => createGeminiApiProvider({ getMode: () => readSettingsFile(file).geminiApiMode });
+
+  const fresh = modeFor(path.join(dir, "new", "settings.json"));
+  assert.equal(fresh.modeEnabled(), true, "새 프로필(설정 파일 없음)");
+  assert.equal(fresh.isEnabled("agy"), true);
+
+  const old = path.join(dir, "old.json");
+  writeSettingsFile(old, { fontSize: 15 });
+  assert.equal(modeFor(old).modeEnabled(), true, "기존 프로필(값 없음)");
+
+  const off = path.join(dir, "off.json");
+  writeSettingsFile(off, { fontSize: 15, geminiApiMode: false });
+  assert.equal(modeFor(off).modeEnabled(), false, "기존 프로필(false)");
+  assert.equal(modeFor(off).isEnabled("agy"), false);
+
+  const on = path.join(dir, "on.json");
+  writeSettingsFile(on, { geminiApiMode: true });
+  assert.equal(modeFor(on).modeEnabled(), true);
+});
+
+// 사용자 문서가 바뀐 기본값(API 모드)과 CLI 모드의 한계(읽기·쓰기 방에서만, 대화만 방 불가, 약관·계정 정지 위험)를 말한다.
+test("사용 안내·설치 가이드는 API 모드가 기본이고 CLI 모드는 읽기·쓰기 방에서만 쓴다고 말한다", () => {
+  const root = path.join(__dirname, "..");
+  for (const file of ["사용-안내.md", "설치-가이드.md"]) {
+    const text = fs.readFileSync(path.join(root, file), "utf8");
+    assert.match(text, /기본으로 \*\*API 모드\*\*/, file);
+    assert.match(text, /CLI 모드[^\n]*읽기·쓰기 방에서만[^\n]*대화만[^\n]*부를 수 없습니다/, file);
+    assert.match(text, /Antigravity 약관[^\n]*계정이 정지될 수 있습니다/, file);
+    assert.doesNotMatch(text, /Gemini는 기본으로 Antigravity `agy` CLI/, file);
+  }
+});
+
 test("대화 전용에서는 도구를 보내지 않는다", async () => {
   const bodies = [];
   const turn = runGeminiTurn({

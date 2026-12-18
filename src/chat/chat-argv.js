@@ -176,11 +176,12 @@ function buildAgentInvocation(input = {}) {
     return { ok: false, error: "채팅 전용 작업 디렉터리가 없습니다." };
   }
 
+  // 모든 CLI 실행이 지나는 권한 관문. 지원하지 않는 권한(CLI 모드 Gemini의 대화만, providers/agy.js)은 인자를 만들기 전에 거절한다.
   const permissionInfo = provider.permissions?.[permissionMode];
   if (!permissionInfo || !permissionInfo.supported) {
     return {
       ok: false,
-      error: `${provider.name}는 "${permissionMode}" 권한 모드를 지원하지 않습니다.`,
+      error: permissionInfo?.reason || `${provider.name}는 "${permissionMode}" 권한 모드를 지원하지 않습니다.`,
     };
   }
 

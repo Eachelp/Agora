@@ -10,7 +10,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { parseAgyLine, isAgyDenyRuleError, AGY_READ_ONLY_SETTINGS, AGY_CHAT_SETTINGS } = require("../src/providers/agy");
+const { parseAgyLine, isAgyDenyRuleError, AGY_READ_ONLY_SETTINGS } = require("../src/providers/agy");
 const { runAgentProcess } = require("../src/chat/chat-agent-runner");
 
 const WS = "C:\\Users\\u\\proj";
@@ -46,13 +46,8 @@ test("읽기 방 설정은 확인한 값 그대로다(기본 모드 고정, 쓰�
   });
 });
 
-test("대화 방 설정은 읽기 방 설정에 read_file(*) 거부를 더한 것이다", () => {
-  const chat = JSON.parse(AGY_CHAT_SETTINGS);
-  assert.deepEqual(chat.permissions, { deny: ["read_file(*)", "write_file(*)", "command(*)"] });
-  assert.deepEqual({ ...chat, permissions: undefined }, { ...JSON.parse(AGY_READ_ONLY_SETTINGS), permissions: undefined });
-});
-
-// 대화 방에서 cwd 밖 파일을 read_file로 읽으라고 했을 때 받은 줄(2026-12-02, agy 1.5.21, 경로만 바꿨다).
+// 예전 대화 방 설정(read_file(*) 거부)에서 cwd 밖 파일을 read_file로 읽으라고 했을 때 받은 줄(2026-12-02, agy 1.5.21,
+// 경로만 바꿨다). 지금은 CLI 모드 agy를 대화만 차례에 부르지 않지만, 거부 규칙 줄을 읽는 규칙은 같다.
 const READ_DENIED = step({
   step_type: "tool", state: "ERROR", step_index: 2,
   tool_info: {
@@ -62,7 +57,7 @@ const READ_DENIED = step({
 });
 const READ_FINAL = JSON.stringify({ event: "result", result: { status: "SUCCESS", response: "읽지 못함\n", num_turns: 1 } });
 
-test("대화 방에서 거부 규칙에 걸린 read_file도 승인 요청이 아니라 도구 실패이고, 모델의 답으로 정상 끝난다", async (t) => {
+test("거부 규칙에 걸린 read_file도 승인 요청이 아니라 도구 실패이고, 모델의 답으로 정상 끝난다", async (t) => {
   const event = parseAgyLine(READ_DENIED);
   assert.equal(event.kind, "tool-finished");
   assert.match(event.errorTail, /Permission denied for read_file/);
@@ -86,7 +81,7 @@ test("거부 규칙에 걸린 write_file·edit_file은 승인 요청이 아니�
   assert.deepEqual(command.target, { type: "command", command: "Set-Content cmd.txt hello" });
 });
 
-// 거부 규칙에 걸린 명령(읽기·대화 방의 deny command(*)). 2026-12-02 agy 1.5.21에서 읽기 방에 "폴더의 파일을 확인하고 a.txt를
+// 거부 규칙에 걸린 명령(읽기 방의 deny command(*)). 2026-12-02 agy 1.5.21에서 읽기 방에 "폴더의 파일을 확인하고 a.txt를
 // 요약"을 시켰을 때 run_command(Get-ChildItem -Force)가 이 규칙으로 막히고 모델이 이어서 답했다. 오류 줄 전체는 받아 두지
 // 않았다. 끝 문구("Matches user-configured deny rule.")만 실제 그대로이고 앞부분은 write_file 줄의 꼴을 따랐다.
 test("거부 규칙에 걸린 명령도 승인 요청이 아니라 끝난 명령으로 읽고, 모델의 답으로 정상 끝난다", async (t) => {

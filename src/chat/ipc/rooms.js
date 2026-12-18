@@ -40,16 +40,18 @@ function publicMeta(meta) {
 function createRooms(ctx) {
   function buildRoomAgents(meta) {
     const records = ctx.ensureCapabilityService();
+    // 방 권한을 지원하지 않는 참가자는 빠진다(chat-agents.js). 권한을 바꾸면 refreshRoomAgents로 다시 만든다.
+    const permissionMode = meta?.permissionMode || "chat";
     // 탐지된 레코드 전부가 참가자다(API 모드 Gemini도 agy 자리에 있다). getRecords가 없는 탐지 서비스(시험의 가짜)는 defs를 돈다.
     if (typeof records.getRecords === "function") {
-      return roomAgentsFromCapabilities(records.getRecords(), meta?.agents || {});
+      return roomAgentsFromCapabilities(records.getRecords(), meta?.agents || {}, permissionMode);
     }
     const discovered = [];
     for (const def of records.defs) {
       const record = records.getRecord(def.id);
       if (record) discovered.push(record);
     }
-    return roomAgentsFromCapabilities(discovered, meta?.agents || {});
+    return roomAgentsFromCapabilities(discovered, meta?.agents || {}, permissionMode);
   }
 
   function projectForSession(meta) {

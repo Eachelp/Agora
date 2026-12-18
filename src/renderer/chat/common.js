@@ -13,6 +13,13 @@ function providerById(id) {
   return providers.find((provider) => provider.id === id) || null;
 }
 
+// 이 방 권한으로는 부를 수 없는 공급자면 그 권한 정보({ supported: false, reason })를 준다.
+// CLI 모드 Gemini의 대화만 방이 그렇다(providers/agy.js). 설치·키 문제가 아니라 방 때문이라고 말할 때 쓴다.
+function roomPermissionBlock(agentId) {
+  const info = providerById(agentId)?.permissions?.[sessionMeta?.permissionMode || "chat"];
+  return info?.supported === false ? info : null;
+}
+
 function modelOptionsForProvider(provider, includeDefault = false) {
   const raw = provider.modelOptions || (provider.models || []).map((id) => ({ id, label: id }));
   const options = raw

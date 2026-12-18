@@ -1,86 +1,47 @@
 "use strict";
 
-// F161 — 프로젝트 역할(기록 담당)에 접히기 전 AGY 변형 id가 저장돼 있으면, 방의 다른 모델 기준 노력이 함께 실려
+// F161 — 접히기 전 AGY 변형 id가 방 참가자를 거치지 않는 저장값(지휘 모델 등)으로 실리면, 방의 다른 모델 기준 노력이 함께 실려
 // '--model gemini-3.8-flash-high --effort medium'처럼 서로 다른 단계가 나갔다. 변형 id가 담은 노력을 따라야 한다.
+// 처음에는 기록 담당 차례로 재현했지만, 기록 차례는 대화만(chat)으로 돌고 CLI 모드 agy는 대화만 차례를 부르지 않는다
+// (providers/agy.js). 그래서 고친 자리(실행 직전, ipc/run-agent.js)를 CLI가 실제로 도는 읽기 방에서 직접 본다.
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const os = require("node:os");
-const path = require("node:path");
-const { createChatFeature } = require("../src/chat/chat-ipc");
+const { createRunAgent } = require("../src/chat/ipc/run-agent");
+const { definition: agyDefinition } = require("../src/providers/agy");
 
-const permissions = {
-  chat: { supported: true, enforcement: "sandbox" },
-  "workspace-read": { supported: true, enforcement: "sandbox" },
-  "workspace-write": { supported: true, enforcement: "sandbox" },
-};
 const flash = (version) => ({
   id: `gemini-${version}-flash`,
   label: `Gemini ${version} Flash`,
   efforts: ["low", "medium", "high"],
   effortModels: Object.fromEntries(["low", "medium", "high"].map((effort) => [effort, `gemini-${version}-flash-${effort}`])),
 });
-function rec(id, extra = {}) {
-  return {
-    id, name: id, color: "#333", aliases: [id], status: "cli", reason: "", commandPath: `C:\fake\${id}.exe`,
-    needsShell: false, version: "1.0.0", models: ["default"],
-    modelOptions: [{ id: "default", label: "default", efforts: [] }], efforts: [], allowCustomModel: false,
-    supportsImages: false, permissions, guiInstalled: false, authStatus: "authenticated", authReason: "",
-    installUrl: null, loginCommand: null, ...extra,
-  };
-}
+const agyRecord = {
+  id: "agy", name: "agy", color: "#333", aliases: ["agy"], status: "cli", reason: "", commandPath: "C:\\fake\\agy.exe",
+  needsShell: false, version: "1.0.0", models: ["gemini-3.7-flash", "gemini-3.8-flash"],
+  modelOptions: [flash("3.7"), flash("3.8")], efforts: ["low", "medium", "high"], allowCustomModel: false,
+  supportsImages: false, permissions: agyDefinition.permissions, guiInstalled: false, authStatus: "authenticated", authReason: "",
+  installUrl: null, loginCommand: null,
+};
 
-test("F161: 변형 id로 저장된 기록 담당은 변형이 정한 노력으로 실행되고, 방의 다른 노력과 섞이지 않는다", async (t) => {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "agora-b6-agy-")));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  const records = [
-    rec("claude"),
-    rec("agy", {
-      models: ["gemini-3.7-flash", "gemini-3.8-flash"],
-      modelOptions: [flash("3.7"), flash("3.8")],
-      efforts: ["low", "medium", "high"],
-    }),
-  ];
+test("F161: 변형 id로 실린 저장값은 변형이 정한 노력으로 실행되고, 방의 다른 노력과 섞이지 않는다", async () => {
   const argvs = [];
-  const handlers = new Map();
-  const feature = createChatFeature({
-    electron: {
-      ipcMain: { handle: (channel, handler) => handlers.set(channel, handler), on() {} },
-      dialog: { async showOpenDialog() { return { canceled: true, filePaths: [] }; } },
-      BrowserWindow: class {}, shell: {},
-    },
-    storeRoot: root,
-    capabilities: {
-      defs: records.map((record) => ({ id: record.id })),
-      getRecord: (id) => records.find((record) => record.id === id) || null,
-      discover: async () => records,
-    },
+  const run = createRunAgent({
+    options: {},
+    ensureCapabilityService: () => ({ getRecord: (id) => (id === "agy" ? agyRecord : null) }),
+    store: { readMeta: () => ({ permissionMode: "workspace-read", workspace: "C:\\ws", agents: {} }), attachmentsDir: () => "C:\\none", runtimeChatDir: () => "C:\\none" },
+    canonicalWorkspaceForMeta: (meta) => meta.workspace,
+    resolveHardOutputLimit: () => null,
     harnessAdapter: {
       runTurn: ({ invocation }) => {
-        const isRecord = invocation.prompt.includes("토론 기록자");
-        if (isRecord) argvs.push(invocation.argv);
-        return { promise: Promise.resolve({ ok: true, text: isRecord ? "기록" : "의견 [[CODEPET_DISCUSSION:CONCLUDE]]" }), cancel: () => {} };
+        argvs.push(invocation.argv);
+        return { promise: Promise.resolve({ ok: true, text: "네" }), cancel() {} };
       },
     },
-  });
-  t.after(() => feature.shutdown());
-  feature.registerIpcHandlers();
-  const invoke = (channel, input = {}) => handlers.get(channel)({}, input);
+  }).makeRunAgent("s1");
 
-  const created = await invoke("chat:projects:create", { name: "변형" });
-  const file = path.join(root, "projects", `${created.activeProjectId}.json`);
-  fs.writeFileSync(file, JSON.stringify({
-    ...JSON.parse(fs.readFileSync(file, "utf8")),
-    defaultRoles: { recorder: { agentId: "agy", model: "gemini-3.8-flash-high" } },
-  }), "utf8");
-  const sessionId = (await invoke("chat:state")).activeSessionId;
-  await invoke("chat:send", { sessionId, text: "@claude 주제" });
-  await new Promise((resolve) => setTimeout(resolve, 100));
-  await invoke("chat:discussion:start", { sessionId, agentIds: ["claude", "agy"], turnBudget: 3 });
-  const start = Date.now();
-  while (argvs.length === 0 && Date.now() - start < 4000) await new Promise((resolve) => setTimeout(resolve, 20));
-
-  assert.equal(argvs.length, 1, "기록 호출이 있어야 한다");
+  const result = await run({ agent: { id: "agy", model: "gemini-3.8-flash-high", effort: "medium" }, prompt: "안녕", runId: 1, attachments: [] }).promise;
+  assert.equal(result.ok, true, result.error);
+  assert.equal(argvs.length, 1);
   const argv = argvs[0];
   assert.equal(argv[argv.indexOf("--model") + 1], "gemini-3.8-flash-high");
   assert.equal(argv[argv.indexOf("--effort") + 1], "high", "모델 변형의 노력(high)과 같은 단계가 나가야 한다");

@@ -197,12 +197,12 @@ test("세션에 저장된 다른 모드의 모델은 방 참가자에서 지금 
 });
 
 // 실행 직전(makeRunAgent)의 정리: 지휘 모델·기록 담당 설정처럼 방 참가자를 거치지 않고 덧씌우는 값도 지금 모드로 풀린다.
-function runAgentFor(svc, { harness = [], fetchBodies = [] } = {}) {
+function runAgentFor(svc, { harness = [], fetchBodies = [], room = { permissionMode: "chat" } } = {}) {
   const ctx = {
     options: {},
     ensureCapabilityService: () => svc,
-    store: { readMeta: () => ({ permissionMode: "chat", agents: {} }), attachmentsDir: () => "/none", runtimeChatDir: () => "/none" },
-    canonicalWorkspaceForMeta: () => null,
+    store: { readMeta: () => ({ ...room, agents: {} }), attachmentsDir: () => "/none", runtimeChatDir: () => "/none" },
+    canonicalWorkspaceForMeta: (meta) => meta.workspace || null,
     resolveHardOutputLimit: () => null,
     geminiApi: { readKey: async () => "AIzaTest" },
     harnessAdapter: {
@@ -227,7 +227,8 @@ test("실행 직전에 다른 모드의 모델 값을 지금 모드로 풀어, A
   };
   t.after(() => { globalThis.fetch = original; });
   const harness = [];
-  const run = runAgentFor(svc, { harness });
+  const room = { permissionMode: "chat" };
+  const run = runAgentFor(svc, { harness, room });
 
   // API 모드 + CLI에서 고른 변형 id(지휘 모델로 저장된 값 등).
   const apiResult = await run({ agent: { id: "agy", model: "gpt-oss-120b-medium", effort: "high" }, prompt: "안녕", runId: 1, attachments: [] }).promise;
@@ -235,7 +236,8 @@ test("실행 직전에 다른 모드의 모델 값을 지금 모드로 풀어, A
   assert.match(urls[0], /\/gemini-3\.8-flash:generateContent$/);
   assert.equal(harness.length, 0, "API 모드는 프로세스를 띄우지 않는다");
 
-  // CLI 모드 + API에서 고른 모델 id.
+  // CLI 모드 + API에서 고른 모델 id. CLI 모드 agy는 대화만 방에서 부르지 않으므로 읽기 방에서 돌린다.
+  Object.assign(room, { permissionMode: "workspace-read", workspace: "/ws" });
   mode.on = false;
   await svc.refreshProvider("agy", { force: true });
   await run({ agent: { id: "agy", model: "gemini-4-argon", effort: "low" }, prompt: "안녕", runId: 2, attachments: [] }).promise;

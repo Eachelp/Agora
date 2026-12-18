@@ -846,11 +846,13 @@ test("claude 검증된 모델/노력 옵션이 노출된다", async () => {
   assert.deepEqual(codex.efforts, ["default", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"]);
   const agy = records.find((record) => record.id === "agy");
   assert.equal(agy.permissions["workspace-write"].supported, true);
-  // 적용 방식은 agy 1.5.21에서 확인한 만큼만 적는다(providers/agy.js). 대화·읽기 방은 --settings의 규칙이 막는다.
+  // 적용 방식은 agy 1.5.21에서 확인한 만큼만 적는다(providers/agy.js). 읽기 방은 --settings의 규칙이 막고,
+  // 대화만 방은 CLI 모드에서 부르지 않는다(API 모드에서만).
   assert.deepEqual(
     Object.fromEntries(Object.entries(agy.permissions).map(([mode, info]) => [mode, info.enforcement])),
-    { chat: "tool-policy", "workspace-read": "tool-policy", "workspace-write": "sandbox" }
+    { chat: "unavailable", "workspace-read": "tool-policy", "workspace-write": "sandbox" }
   );
+  assert.equal(agy.permissions.chat.supported, false);
   assert.ok(agy.efforts.includes("high"));
   // 같은 모델의 노력 변형(high/medium/low)은 한 줄로 접히고 단계는 노력 선택이 맡습니다.
   const geminiFlash = agy.modelOptions.find((option) => option.id === "gemini-3.6-flash");

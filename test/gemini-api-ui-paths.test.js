@@ -141,6 +141,7 @@ function fakeElement(tag) {
     append(...nodes) { element.children.push(...nodes); },
     setAttribute(name, value) { element.attributes[name] = value; },
     addEventListener(type, handler) { element[`on${type}`] = handler; },
+    focus() {},
   };
   return element;
 }
@@ -222,7 +223,7 @@ test("팝오버의 API 모드 토글은 저장을 요청하고, 키가 없을 �
   };
   vm.createContext(context);
   vm.runInContext(rendererDeclarations("makeApiModeField", "makeApiKeyActions"), context);
-  const field = context.makeApiModeField("agy", { id: "agy", apiMode: { enabled: false } });
+  const field = context.makeApiModeField("agy", { id: "agy", apiMode: { enabled: false } }).children[0];
   assert.equal(field.label, "API 모드");
   assert.equal(field.control.checked, false);
   field.control.checked = true;
@@ -237,6 +238,51 @@ test("팝오버의 API 모드 토글은 저장을 요청하고, 키가 없을 �
   // 토글은 참여 토글처럼 '부를 수 있을 때만'으로 막지 않는다. 일시 중지·키 없음에서 빠져나오는 길이다.
   const popoverCode = rendererSection("function openAgentPopover(", "async function configureAgent(");
   assert.match(popoverCode, /if \(provider\.apiMode\) root\.append\(makeApiModeField\(agentId, provider\)\);/);
+});
+
+// 항목 P-3: API 모드에서 CLI 모드로 바꿀 때 한 번 짧게 알린다. 켜기는 바로 저장하고, 끄기는 같은 패널 안의 확인을 거친다.
+test("API 모드를 끌 때는 CLI 모드에서 되는 방·안 되는 방과 약관·계정 정지 위험을 한 번 알리고, 확인해야 바꾼다", async () => {
+  const requests = [];
+  const context = {
+    document: { createElement: fakeElement },
+    makeField: (label, control) => ({ label, control }),
+    call: (promise) => promise,
+    window: { chatApi: {
+      setGeminiApiMode: async (enabled) => { requests.push(enabled); return { ok: true, providers: [{ id: "agy", apiMode: { enabled } }], diagnostics: [] }; },
+    } },
+    renderHeader() {}, renderDoctor() {},
+    doctorBackdrop: { hidden: true }, popover: { hidden: true }, agentChips: { querySelector: () => null },
+    providers: [], diagnostics: [],
+  };
+  vm.createContext(context);
+  vm.runInContext(rendererDeclarations("makeApiModeField"), context);
+  const box = context.makeApiModeField("agy", { id: "agy", apiMode: { enabled: true } });
+  const [field, notice] = box.children;
+  assert.equal(field.control.checked, true);
+  assert.equal(notice.hidden, true, "처음에는 알림이 없다");
+  const [text, actions] = notice.children;
+  const [cancel, confirm] = actions.children;
+
+  field.control.checked = false;
+  await field.control.onchange();
+  assert.deepEqual(requests, [], "끄기는 확인 전에는 저장하지 않는다");
+  assert.equal(field.control.checked, true, "확인 전까지 체크는 지금 설정(켜짐)이다");
+  assert.equal(notice.hidden, false);
+  assert.match(text.textContent, /읽기·쓰기 방/);
+  assert.match(text.textContent, /대화만/);
+  assert.match(text.textContent, /Antigravity 약관/);
+  assert.match(text.textContent, /정지/);
+  assert.ok(text.textContent.length <= 140, "짧게 알린다: " + text.textContent.length);
+
+  cancel.onclick();
+  assert.equal(notice.hidden, true);
+  assert.deepEqual(requests, [], "취소하면 바꾸지 않는다");
+
+  field.control.checked = false;
+  await field.control.onchange();
+  await confirm.onclick();
+  assert.deepEqual(requests, [false], "확인하면 CLI 모드로 저장한다");
+  assert.equal(notice.hidden, true);
 });
 
 test("일시 중지 팝오버는 까닭을 한 번만 적는다", () => {

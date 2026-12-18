@@ -139,9 +139,10 @@ test("붙이지 않는 경우: 셸 래퍼(.cmd)·AGY·알 수 없는 통로·질
       assert.deepEqual(result.argv, plain(id).argv, "잘못된 정보는 argv를 바꾸지 않는다");
     }
   }
-  const agy = build("agy", { permissionMode: "chat", userQuestion: QUESTION });
+  // CLI 모드 agy는 대화만 방에서 부르지 않으므로(providers/agy.js) 읽기 방에서 본다.
+  const agy = build("agy", { permissionMode: "workspace-read", userQuestion: QUESTION });
   assert.equal(agy.questionToolAttached, false);
-  assert.deepEqual(agy.argv, plain("agy").argv);
+  assert.deepEqual(agy.argv, build("agy", { permissionMode: "workspace-read" }).argv);
   assert.equal(agy.argv.some((arg) => /mcp|agora_user_question/i.test(arg)), false);
 });
 

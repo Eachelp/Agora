@@ -59,11 +59,8 @@ function provider(id, overrides = {}) {
       "workspace-read": { supported: true, enforcement: "sandbox" },
       "workspace-write": { supported: true, enforcement: "sandbox" },
     },
-    agy: {
-      chat: { supported: true, enforcement: "sandbox" },
-      "workspace-read": { supported: true, enforcement: "sandbox" },
-      "workspace-write": { supported: true, enforcement: "sandbox" },
-    },
+    // CLI 모드 agy는 대화만 차례를 지원하지 않는다(정의 그대로).
+    agy: require("../src/providers/agy").definition.permissions,
   }[id];
   return { id, name: id, status: "cli", permissions, ...overrides };
 }
@@ -182,6 +179,10 @@ test("어떤 조합에서도 위험 플래그는 생성되지 않는다", () => 
         model: "x",
         effort: "high",
       });
+      if (id === "agy" && permissionMode === "chat") {
+        assert.equal(result.ok, false, "CLI 모드 agy는 대화만 인자를 만들지 않는다");
+        continue;
+      }
       assert.equal(result.ok, true);
       for (const arg of result.argv) {
         assert.ok(!/dangerously|bypass|full-access|full-auto/i.test(arg), `${id}/${permissionMode}: ${arg}`);
@@ -226,28 +227,6 @@ test("agy: cli 상태가 아니면 실행 불가", () => {
   assert.equal(absent.ok, false);
 });
 
-test("agy chat 모드: 대화 전용 설정(--settings) + sandbox + 슬래시 명령 차단", () => {
-  const result = build("agy", { model: "gemini-3.1-pro-high", effort: "high" });
-  assert.equal(result.ok, true);
-  assert.equal(result.cwd, CHAT_CWD);
-  const argv = result.argv;
-  assert.ok(!argv.includes("-p"));
-  assert.equal(result.promptTransport, "argv");
-  assert.ok(argv.includes("--sandbox"));
-  assert.ok(argv.includes("--disable-slash-commands"));
-  // agy 1.5.21에서 읽기·쓰기가 거부 규칙으로 막히고 명령은 묻기 규칙으로 거절되는 것을 확인한 인자 그대로다(providers/agy.js).
-  assert.deepEqual(argv, [
-    "--sandbox", "--disable-slash-commands", "--output-format", "stream-json", "--print-timeout", "10h",
-    "--model", "gemini-3.1-pro-high", "--effort", "high",
-    "--settings",
-    "{\"agentMode\":\"\",\"toolPermission\":\"request-review\",\"allowNonWorkspaceAccess\":false,\"permissions\":{\"deny\":[\"read_file(*)\",\"write_file(*)\",\"command(*)\"]}}",
-  ]);
-  assert.ok(!argv.includes("--mode") && !argv.includes("--add-dir"));
-  assert.equal(argv[argv.indexOf("--model") + 1], "gemini-3.1-pro-high");
-  assert.equal(argv[argv.indexOf("--effort") + 1], "high");
-  assert.equal(result.enforcement, "sandbox");
-});
-
 test("agy Claude/GPT 고정 모델에는 --effort를 붙이지 않는다", () => {
   const agy = provider("agy", {
     modelOptions: [
@@ -262,6 +241,8 @@ test("agy Claude/GPT 고정 모델에는 --effort를 붙이지 않는다", () =>
     const result = buildAgentInvocation({
       provider: agy,
       chatCwd: CHAT_CWD,
+      permissionMode: "workspace-read",
+      workspace: WORKSPACE,
       model,
       effort: "medium",
     });
@@ -271,6 +252,8 @@ test("agy Claude/GPT 고정 모델에는 --effort를 붙이지 않는다", () =>
   const gemini = buildAgentInvocation({
     provider: agy,
     chatCwd: CHAT_CWD,
+    permissionMode: "workspace-read",
+    workspace: WORKSPACE,
     model: "gemini-3.6-flash-high",
     effort: "high",
   });
@@ -298,12 +281,9 @@ test("agy workspace 모드 매핑: read는 읽기 전용 설정(--settings), wri
   assert.ok(!write.argv.some((arg) => /dangerously/.test(arg)));
 });
 
-test("agy 첨부 전달: 이미지는 항상 불가, 파일은 workspace 모드에서만 경로", () => {
+test("agy 첨부 전달: 이미지는 항상 불가, 파일은 경로(agy는 읽기·쓰기 방에서만 부른다)", () => {
   const image = { id: "a1", name: "shot.png", mime: "image/png", size: 100, path: "C:\\p\\a1.png", kind: "image" };
   const doc = { id: "a2", name: "big.bin", mime: "application/octet-stream", size: 500000, path: "C:\\p\\a2.bin", kind: "binary" };
-
-  const chat = build("agy", { attachments: [image, doc] });
-  assert.deepEqual(chat.deliveries.map((d) => d.method), ["unsupported", "unsupported"]);
 
   const ws = build("agy", {
     permissionMode: "workspace-read",
@@ -388,7 +368,8 @@ test("AGY 접힌 gemini 모델은 노력에 맞는 변형 id로 호출된다", (
   const call = (model, effort) => buildAgentInvocation({
     provider: { ...provider("agy"), modelOptions },
     chatCwd: CHAT_CWD,
-    permissionMode: "chat",
+    permissionMode: "workspace-read",
+    workspace: WORKSPACE,
     model,
     effort,
   });
@@ -425,7 +406,8 @@ test("AGY 접힌 Neon 모델은 xhigh를 고르면 -xhigh 변형 id와 --effort 
   const call = (model, effort) => buildAgentInvocation({
     provider: { ...provider("agy"), modelOptions },
     chatCwd: CHAT_CWD,
-    permissionMode: "chat",
+    permissionMode: "workspace-read",
+    workspace: WORKSPACE,
     model,
     effort,
   });
@@ -459,7 +441,8 @@ test("AGY 접힌 Claude 5.5 모델은 고른 노력의 변형 id로 호출되고
   const call = (model, effort) => buildAgentInvocation({
     provider: { ...provider("agy"), modelOptions },
     chatCwd: CHAT_CWD,
-    permissionMode: "chat",
+    permissionMode: "workspace-read",
+    workspace: WORKSPACE,
     model,
     effort,
   });
@@ -501,12 +484,14 @@ test("승인한 폴더는 쓰기 권한에서만 --add-dir로 더 열고, 위험
 
 test("만든 명령 인자에 권한 우회 값이 들어가면 안전 검사가 실행 전에 막는다", () => {
   // 모델·노력 이름은 허용 문자 검사를 지나도, 인자 자리에서 권한 우회 값이 되면 던진다(fail-closed).
+  // CLI 모드 agy는 대화만을 부르지 않으므로 읽기 방에서 본다.
+  const room = { permissionMode: "workspace-read", workspace: WORKSPACE };
   for (const id of ["claude", "codex", "agy"]) {
-    assert.throws(() => build(id, { model: "bypassPermissions" }), /금지된/, id);
+    assert.throws(() => build(id, { ...room, model: "bypassPermissions" }), /금지된/, id);
   }
   // 노력이 --effort 값 자리에 놓이는 공급자도 같다(Codex는 -c 설정값 안에 들어가 우회 값이 아니다).
   for (const id of ["claude", "agy"]) {
-    assert.throws(() => build(id, { effort: "dangerouslyHigh" }), /금지된/, id);
+    assert.throws(() => build(id, { ...room, effort: "dangerouslyHigh" }), /금지된/, id);
   }
 });
 

@@ -38,11 +38,7 @@ function agyRecord() {
     efforts: ["default", "low", "medium", "high"],
     allowCustomModel: false,
     supportsImages: "unsupported",
-    permissions: {
-      chat: { supported: true, enforcement: "sandbox" },
-      "workspace-read": { supported: true, enforcement: "sandbox" },
-      "workspace-write": { supported: true, enforcement: "sandbox" },
-    },
+    permissions: require("../src/providers/agy").definition.permissions,
     guiInstalled: false,
     authStatus: "authenticated",
     authReason: "",
@@ -78,6 +74,7 @@ function startApp(root) {
   });
   feature.registerIpcHandlers();
   return {
+    root,
     runs,
     invoke: (channel, input = {}) => handlers.get(channel)({}, input),
     quit: () => feature.shutdown(),
@@ -97,8 +94,14 @@ const agyReplies = (state) => (state.session?.messages || [])
 
 // 모델·노력을 고르고 한 번 돌려, 화면이 읽는 참가자 설정과 CLI에 넘긴 인자를 돌려준다.
 async function runWith(app, patch) {
-  const before = await app.invoke("chat:state");
-  const sessionId = before.activeSessionId;
+  // CLI 모드 agy는 대화만 방에서 부르지 않는다(providers/agy.js). 작업 폴더를 연결한 읽기 방에서 돌린다.
+  if (!app.sessionId) {
+    const workspace = fs.mkdtempSync(path.join(app.root, "ws-"));
+    app.sessionId = (await app.invoke("chat:projects:create", { name: "노력", workspace })).session.meta.id;
+    assert.equal((await app.invoke("chat:permission:set", { sessionId: app.sessionId, mode: "workspace-read" })).ok, true);
+  }
+  const sessionId = app.sessionId;
+  const before = await app.invoke("chat:state", { sessionId });
   const configured = await app.invoke("chat:agent:configure", { sessionId, agentId: "agy", patch });
   assert.equal(configured.ok, true);
   const shown = (await app.invoke("chat:state")).session.agents.find((agent) => agent.id === "agy");

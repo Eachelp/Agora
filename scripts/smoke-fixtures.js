@@ -1,6 +1,8 @@
 "use strict";
 // scripts/smoke.js의 화면 캡처(가짜 IPC)가 쓰는 고정 자료. 프로젝트 3개, 방 5개, 여러 종류의 메시지, 참가자 3명.
 // 공급자 목록은 실제 탐지 코드(createCapabilityService)를 가짜 실행기로 돌려 만든다. 실행 파일을 찾거나 띄우지 않는다.
+// Gemini는 기본값인 API 모드다(설정 값 없음, gemini-api.js). 가짜 키·가짜 모델 목록으로 만들고 Google을 부르지 않는다.
+// 방 참가자는 실제 코드(roomAgentsFromCapabilities)로 만든다. API 모드를 끈 뒤의 화면(CLI 모드, 대화만 방)도 같은 길로 만든다.
 // 시각은 고정값이라 다시 찍어도 같은 화면이 나온다(시간대는 이 PC의 것).
 const path = require("node:path");
 
@@ -9,14 +11,29 @@ const { createCapabilityService, toPublicProviders } = require(path.join(SRC, "p
 const { toDiagnostics } = require(path.join(SRC, "providers", "provider-diagnostics"));
 const { normalizeFontSize, normalizeUiTheme } = require(path.join(SRC, "appearance-settings"));
 const { AGY_SELF_MANAGED_HINT } = require(path.join(SRC, "antigravity-account-switcher"));
+const { createGeminiApiProvider } = require(path.join(SRC, "providers", "gemini-api"));
+const { roomAgentsFromCapabilities } = require(path.join(SRC, "chat", "chat-agents"));
 
 const T0 = Date.parse("2026-12-18T09:00:00+09:00");
 const at = (minutes) => T0 + minutes * 60000;
 const ROOM = "smoke-room-1";
 const WORKSPACE = "D:\\Work\\agora-dev";
 
+// 가짜 키와 가짜 모델 목록. 모드는 설정 값이 없을 때(undefined)이거나 사용자가 끈 뒤(false)다.
+function geminiApi(mode) {
+  const models = [
+    { name: "models/gemini-3.8-flash", displayName: "Gemini 3.8 Flash", supportedGenerationMethods: ["generateContent"], thinking: true },
+  ];
+  return createGeminiApiProvider({
+    credentials: { read: async () => "AIzaSmokeKey" },
+    fetch: async () => ({ ok: true, status: 200, text: async () => JSON.stringify({ models }) }),
+    getMode: () => mode,
+  });
+}
+
 // 세 CLI가 모두 깔려 있고 로그인된 것처럼 답하는 가짜 실행기로 실제 탐지를 돌린다.
-async function providerRecords() {
+async function providerRecords(mode) {
+  const apiMode = geminiApi(mode);
   const bin = "C:\\smoke\\bin";
   const files = new Set(["claude", "codex", "agy"].map((name) => path.win32.join(bin, `${name}.exe`)));
   const service = createCapabilityService({
@@ -36,9 +53,18 @@ async function providerRecords() {
       stderr: "",
     }),
     cache: { get: () => null, set: () => {} },
+    apiMode,
   });
-  return service.discover();
+  const records = await service.discover();
+  // main이 화면에 보내는 모양(ipc/providers.js): Gemini에는 API 모드 토글의 지금 값을 싣는다.
+  const providers = toPublicProviders(records).map((provider) =>
+    (provider.id === apiMode.providerId ? { ...provider, apiMode: { enabled: apiMode.modeEnabled() } } : provider));
+  return { records, payload: { providers, diagnostics: toDiagnostics(records) } };
 }
+
+const roomAgents = (records) => roomAgentsFromCapabilities(records, {}, "chat").map((agent) => ({
+  ...agent, awaitingUser: false, awaitingQuestion: null, awaitingOptions: [], awaitingMulti: false,
+}));
 
 const CLAUDE_REPLY = [
   "## 렌더링 점검 결과",
@@ -138,20 +164,18 @@ const settings = {
       accountsNote: "표시할 계정 정보가 없습니다. 로그인 여부는 agy에서 확인하세요." },
   ],
   usage,
-  geminiKey: { source: "none" },
+  geminiKey: { source: "agora" },
   anchorMind: { enabled: false, folder: "", startCommand: "", stopCommand: "",
     status: { enabled: false, state: "off", reason: null, serverVersion: null, versionWarning: null, deprecationWarning: null } },
 };
 
 // 채널 이름 → 처리기. 여기 없는 채널은 smoke.js가 { ok: true }로 답한다.
 async function createFixtures() {
-  const records = await providerRecords();
-  const providerPayload = { providers: toPublicProviders(records), diagnostics: toDiagnostics(records) };
-  const agents = records.map((record) => ({
-    id: record.id, name: record.name, color: record.color, aliases: record.aliases, available: true, connection: "cli",
-    enabled: true, reason: "", model: "default", effort: "default", version: record.version || "", autoApprove: false,
-    awaitingUser: false, awaitingQuestion: null, awaitingOptions: [], awaitingMulti: false,
-  }));
+  const { records, payload: providerPayload } = await providerRecords(undefined);
+  const agents = roomAgents(records);
+  // API 모드를 끈 뒤(CLI 모드): 이 방은 대화만이라 Gemini가 빠진다.
+  const cli = await providerRecords(false);
+  const cliAgents = roomAgents(cli.records);
   const awaiting = { awaitingUser: true, awaitingQuestion: "어느 브랜치에 올릴까요?", awaitingOptions: ["stage/1.6.1", "main"] };
   const state = {
     error: null,
@@ -192,6 +216,7 @@ async function createFixtures() {
   const handlers = {
     "chat:state": () => ({ ok: true, ...state }),
     "chat:providers:refresh": () => ({ ok: true, ...providerPayload }),
+    "chat:gemini-api-mode:set": () => ({ ok: true, ...cli.payload }),
     "chat:appearance:get": () => ({ ok: true, appearance }),
     "chat:usage": () => ({ ok: true, data: usage }),
     "chat:anchormind:status": () => ({ ok: true, status: settings.anchorMind.status }),
@@ -199,7 +224,9 @@ async function createFixtures() {
     "settings:usage": () => ({ ok: true, data: settings }),
     "settings:fonts": () => ({ ok: true, data: ["Malgun Gothic", "Segoe UI"] }),
   };
-  return { handlers, liveEvents, appearance };
+  // API 모드를 끈 뒤 main이 밀어 주는 참가자 목록.
+  const cliModeEvents = [["chat:agents", { sessionId: ROOM, agents: cliAgents }]];
+  return { handlers, liveEvents, cliModeEvents, appearance };
 }
 
 module.exports = { createFixtures };

@@ -1,10 +1,10 @@
 "use strict";
 // Gemini(@agy)의 "API 모드": AI Studio API 키로 Gemini REST API를 직접 부른다. 키, 모델 목록, 사고 단계, 탐지 레코드.
 //
-// Gemini는 기본으로 Antigravity CLI(agy)를 사용자의 Antigravity 로그인으로 부른다(약관이 바뀌어 다시 허용됐다,
-// 2026-12-02 확인, agy-policy.js). API 모드는 그 대신 쓰는 선택지다. 사용자가 참여자 Gemini의 팝오버에서 API 모드를 켜면
-// 탐지 서비스가 agy 정의 자리에 이 모듈의 레코드를 둔다(provider-capabilities.js의 apiMode). 그동안 agy 실행 파일은
-// 한 번도 띄우지 않는다(사용량 조회도). 모드를 끄면 AGY CLI 탐지로 돌아간다.
+// Gemini의 기본은 이 API 모드다(사용자 결정 2026-12-18). API 모드인 동안 탐지 서비스가 agy 정의 자리에 이 모듈의 레코드를
+// 둔다(provider-capabilities.js의 apiMode). 그동안 agy 실행 파일은 한 번도 띄우지 않는다(사용량 조회도). 참여자 Gemini의
+// 팝오버에서 API 모드를 끄면 Antigravity CLI(agy)를 사용자의 Antigravity 로그인으로 부르는 CLI 모드가 된다. CLI 모드는
+// 도구를 쓰는 읽기·쓰기 방에서만 부른다(대화만 방은 막는다, agy-policy.js).
 //
 // 키를 읽는 순서: Agora가 저장한 키(AGORA_CREDENTIAL_TARGET) → 없으면 아틀리에(AIG/atelier)가 저장한 키(사용자 결정, 2026-11-30).
 // Agora는 자기 항목에만 쓰고 지운다. 아틀리에 항목은 다른 앱 것이라 읽기만 한다. 키 값은 로그·대화·설정 파일·화면 응답에 남기지 않는다.
@@ -176,10 +176,12 @@ async function listModelsWithTimeout(key, fetchImpl) {
 }
 
 // credentials: { read(target), write(target, value, username), delete(target) }. 호출자가 넣는다(main.js는 credential-store).
-// getMode·setMode: API 모드 켜짐 여부를 앱 설정에 읽고 쓴다(main.js의 settings.json geminiApiMode).
+// getMode·setMode: API 모드 켜짐 여부를 앱 설정에 읽고 쓴다(main.js의 settings.json geminiApiMode). 기본은 API 모드라서
+// 값이 없으면(새 프로필, 값을 저장한 적 없는 기존 프로필) 켜짐이고, 직접 끈 false만 꺼짐(AGY CLI 모드)이다.
 function createGeminiApiProvider({
   credentials = null, fetch: fetchImpl = globalThis.fetch, now = Date.now, getMode = () => false, setMode = () => {},
 } = {}) {
+  const modeOn = () => getMode() !== false;
   let cached = null;
   // 마지막으로 모델 목록을 받은 레코드. 조회가 잠깐 실패해도(서버 오류·오프라인) 이 목록으로 계속 부를 수 있게 둔다.
   // 키를 저장하거나 지울 때만 버린다(invalidate는 다시 탐지할 때마다 불리므로 여기서 버리지 않는다).
@@ -292,8 +294,8 @@ function createGeminiApiProvider({
   return {
     providerId: API_MODE_PROVIDER_ID,
     // 탐지 서비스가 정의마다 묻는다: 이 정의를 지금 API로 부르는가.
-    isEnabled: (providerId) => providerId === API_MODE_PROVIDER_ID && Boolean(getMode()),
-    modeEnabled: () => Boolean(getMode()),
+    isEnabled: (providerId) => providerId === API_MODE_PROVIDER_ID && modeOn(),
+    modeEnabled: modeOn,
     setModeEnabled: (enabled) => setMode(Boolean(enabled)),
     record,
     readKey,
