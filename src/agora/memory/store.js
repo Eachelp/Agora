@@ -88,6 +88,13 @@ function cleanSource(source) {
 
 const refused = (code) => ({ action: "refused", code });
 
+// 레코드와 그 조상(supersedes 사슬, 새것부터). 깨진 로그의 고리는 한 번만 센다.
+function chainOf(state, record) {
+  const chain = [];
+  for (let r = record; r && !chain.includes(r); r = state.records.get(r.supersedes)) chain.push(r);
+  return chain;
+}
+
 function createMemoryStore({ dir, now = Date.now }) {
   const scopes = new Map();
   const logFile = (scope) => path.join(dir, `${scope}.jsonl`);
@@ -106,7 +113,8 @@ function createMemoryStore({ dir, now = Date.now }) {
       state.activeTexts.delete(key);
       for (const r of state.records.values()) if (r.status === "active" && textKey(r.text) === key) state.activeTexts.set(key, r.id);
     }
-    if (status === "deleted") state.deletedTexts.add(key);
+    // 지운 기억의 옛 판(대체 조상)의 글도 지운 글이다. 아니면 에이전트가 대화 기록에서 사용자가 고쳐 쓴 처음 글을 다시 남긴다(2.5).
+    if (status === "deleted") for (const r of chainOf(state, view)) state.deletedTexts.add(textKey(r.text));
     return view;
   }
 
@@ -171,10 +179,8 @@ function createMemoryStore({ dir, now = Date.now }) {
     get: (scope, id) => load(scope).records.get(id) || null,
     find: (scope, prefix) => (prefix ? store.list(scope).filter((r) => r.status === "active" && r.id.startsWith(prefix)) : []),
     history(scope, id) {
-      const { records } = load(scope);
-      const chain = [];
-      for (let r = records.get(id); r && !chain.includes(r); r = records.get(r.supersedes)) chain.push(r);
-      return chain;
+      const state = load(scope);
+      return chainOf(state, state.records.get(id));
     },
     usage(scope, id) {
       const [count, lastUsedAt] = load(scope).uses.get(id) || [0, 0];
@@ -239,8 +245,7 @@ function createMemoryStore({ dir, now = Date.now }) {
       if (state.readOnly) return 0;
       const doomed = new Set();
       for (const r of state.records.values()) {
-        if (r.status !== "deleted") continue;
-        for (let x = r; x && !doomed.has(x.id); x = state.records.get(x.supersedes)) doomed.add(x.id);
+        if (r.status === "deleted") for (const x of chainOf(state, r)) doomed.add(x.id);
       }
       if (!doomed.size) return 0;
       // 찢긴 줄과 2.2에서 건너뛴 줄도 이때 떨어진다. import 줄은 남아 지운 들여온 기억이 다시 들어오지 않는다.

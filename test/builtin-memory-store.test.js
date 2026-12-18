@@ -153,6 +153,24 @@ test("지운 글은 사용자 말고는 다시 남기지 못하고, 완전히 �
   store.markDeleted(scope, mine.record.id);
   assert.equal(store.purge(scope), 2);
   assert.equal(store.add(scope, input("회의록은 노션에 올린다")).action, "added");
+
+  // 지운 기억의 옛 판(대체 조상)의 글도 지운 글이다. 사용자가 고쳐 쓴 기억을 지웠을 때, 에이전트가 대화 기록에서 처음 글을 다시 남기지 못한다(2.5).
+  const dir = makeDir();
+  const edited = open(dir);
+  const first = edited.add(scope, input("배포는 금요일에 한다")).record;
+  const second = edited.replace(scope, first.id, input("배포는 금요일 오후에 한다", { trust: "user" })).record;
+  const live = edited.add(scope, input("배포는 금요일 오후에만 한다")).record;
+  edited.markDeleted(scope, second.id);
+  for (const reader of [edited, open(dir)]) {
+    assert.deepEqual(reader.add(scope, input("배포는 금요일에 한다")), refused("deleted"));
+    assert.deepEqual(reader.add(scope, input("배포는 금요일에 한다", { trust: "grounded" })), refused("deleted"));
+    assert.deepEqual(reader.replace(scope, live.id, input("배포는 금요일에 한다", { trust: "grounded" })), refused("deleted"));
+  }
+  // 사용자가 직접 다시 넣는 것은 받는다. 완전히 지우면 지운 기억과 조상이 함께 빠져 풀린다.
+  assert.equal(open(dir).add(scope, input("배포는 금요일에 한다", { trust: "user" })).action, "added");
+  const purged = open(dir);
+  assert.equal(purged.purge(scope), 2);
+  assert.equal(purged.add(scope, input("배포는 금요일 오후에 한다")).action, "added");
 });
 
 test("낮은 등급은 높은 등급을 대체하지 못한다", () => {
