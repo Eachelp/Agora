@@ -101,6 +101,78 @@ test("index.json이 깨지면 메타에서 재구축한다", () => {
   assert.deepEqual(ids, [a.id, b.id].sort());
 });
 
+// 만들기·지우기 도중 앱이 끝나거나 색인 저장이 실패하면, 읽을 수는 있지만 세션 폴더와 어긋난 index.json이 남는다.
+test("index.json이 세션 폴더와 어긋나면 다시 만들되, 폴더는 건드리지 않고 메타를 못 읽는 방도 목록에 남긴다", () => {
+  const store = makeStore();
+  const a = store.createSession({ title: "A" });
+  const b = store.createSession({ title: "B" });
+  const c = store.createSession({ title: "C" });
+  const d = store.createSession({ title: "D" });
+  // B: 폴더와 메타는 온전한데 색인에서 빠졌다. D: 색인에는 있는데 폴더가 없다. C: 색인에는 있고 메타가 깨졌다.
+  const index = JSON.parse(fs.readFileSync(store.indexPath(), "utf8"));
+  index.sessions = index.sessions.filter((entry) => entry.id !== b.id);
+  fs.writeFileSync(store.indexPath(), JSON.stringify(index), "utf8");
+  fs.writeFileSync(store.metaPath(c.id), "{broken", "utf8");
+  fs.rmSync(store.sessionDir(d.id), { recursive: true, force: true });
+
+  const reloaded = new ChatStore({ root: store.root }).init();
+  const ids = reloaded.listSessions().map((entry) => entry.id).sort();
+  assert.deepEqual(ids, [a.id, b.id, c.id].sort());
+  assert.equal(reloaded.listSessions().find((entry) => entry.id === b.id).title, "B");
+  const saved = JSON.parse(fs.readFileSync(store.indexPath(), "utf8"));
+  assert.deepEqual(saved.sessions.map((entry) => entry.id).sort(), ids);
+  for (const id of [a.id, b.id, c.id]) assert.ok(fs.existsSync(store.sessionDir(id)), id);
+  assert.equal(fs.readFileSync(store.metaPath(c.id), "utf8"), "{broken");
+});
+
+// Windows·macOS는 대소문자를 가리지 않아, 앱 밖(사용자·동기화 도구·백업 복원)에서 폴더 이름의 대소문자만 바뀌어도 그 방은 그대로 열린다.
+test("세션 폴더 이름의 대소문자만 바뀐 방은 색인을 다시 만들 때도 목록에서 빠지지 않는다", (t) => {
+  const store = makeStore();
+  const a = store.createSession({ title: "A" });
+  const b = store.createSession({ title: "B" });
+  const c = store.createSession({ title: "C" });
+  fs.renameSync(store.sessionDir(b.id), store.sessionDir(b.id.toUpperCase()));
+  if (!fs.existsSync(store.sessionDir(b.id))) {
+    t.skip("대소문자를 가리는 파일 시스템에서는 이름이 바뀐 폴더를 그 방으로 열 수 없다");
+    return;
+  }
+  const all = [a.id, b.id, c.id].sort();
+  const listed = () => new ChatStore({ root: store.root }).init().listSessions().map((entry) => entry.id).sort();
+  const saved = () => JSON.parse(fs.readFileSync(store.indexPath(), "utf8"));
+
+  // 어긋난 곳이 없으니 색인을 그대로 쓴다.
+  assert.deepEqual(listed(), all);
+  assert.deepEqual(saved().sessions.map((entry) => entry.id).sort(), all);
+
+  // 다른 까닭(C가 빠지고 null 항목이 끼었다)으로 다시 만들어도 B는 남는다.
+  const index = saved();
+  index.sessions = [...index.sessions.filter((entry) => entry.id !== c.id), null];
+  fs.writeFileSync(store.indexPath(), JSON.stringify(index), "utf8");
+  assert.deepEqual(listed(), all);
+  assert.deepEqual(saved().sessions.map((entry) => entry.id).sort(), all);
+  assert.deepEqual(listed(), all);
+});
+
+test("세션 폴더 목록을 읽지 못하면 읽어 둔 index.json을 그대로 쓴다", () => {
+  const store = makeStore();
+  const a = store.createSession({ title: "A" });
+  const before = fs.readFileSync(store.indexPath(), "utf8");
+  const readdirSync = fs.readdirSync;
+  fs.readdirSync = function patched(target, ...rest) {
+    if (path.resolve(String(target)) === path.resolve(store.sessionsRoot())) {
+      throw Object.assign(new Error("EPERM: operation not permitted, scandir"), { code: "EPERM" });
+    }
+    return readdirSync.call(fs, target, ...rest);
+  };
+  try {
+    const reloaded = new ChatStore({ root: store.root }).init();
+    assert.deepEqual(reloaded.listSessions().map((entry) => entry.id), [a.id]);
+  } finally {
+    fs.readdirSync = readdirSync;
+  }
+  assert.equal(fs.readFileSync(store.indexPath(), "utf8"), before);
+});
+
 test("더 새로운 스키마의 저장소는 읽기 전용으로 열린다", () => {
   const root = makeRoot();
   const store = makeStore({ root });
@@ -129,6 +201,18 @@ test("더 새로운 스키마의 세션 메타는 세션 단위로 읽기 전용
   const read = store.readMeta(meta.id);
   assert.equal(read.readOnly, true);
   assert.equal(store.appendEvent(meta.id, { kind: "message", message: { text: "x" } }), null);
+});
+
+test("더 새로운 스키마의 세션은 휴지통으로 옮기지 않는다", () => {
+  const store = makeStore();
+  const meta = store.createSession({ title: "future-session" });
+  const raw = JSON.parse(fs.readFileSync(store.metaPath(meta.id), "utf8"));
+  fs.writeFileSync(store.metaPath(meta.id), JSON.stringify({ ...raw, schemaVersion: STORE_SCHEMA_VERSION + 1 }), "utf8");
+
+  assert.equal(store.deleteSession(meta.id), false);
+  assert.ok(fs.existsSync(store.metaPath(meta.id)));
+  assert.equal(fs.existsSync(path.join(store.trashRoot(), meta.id)), false);
+  assert.equal(store.hasSession(meta.id), true);
 });
 
 test("소프트 삭제는 trash로 이동하고 복원할 수 있다", () => {

@@ -177,7 +177,7 @@ function createAttachmentHelpers(ctx) {
         currentSessionBytes: sessionBytes,
       });
       if (result.ok) {
-        sessionBytes += result.attachment.size;
+        sessionBytes += result.addedBytes;
         pending.set(result.attachment.id, result.attachment);
         attachments.push(publicAttachment(result.attachment));
       } else {

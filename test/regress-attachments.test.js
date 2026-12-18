@@ -5,6 +5,8 @@ const os = require("node:os");
 const path = require("node:path");
 
 const { createChatFeature } = require("../src/chat/chat-ipc");
+const { ChatStore } = require("../src/chat/chat-store");
+const { MAX_SESSION_BYTES } = require("../src/chat/chat-attachments");
 
 // 실제 createChatFeature IPC 핸들러를 쓰고 electron과 CLI 실행기만 가짜로 바꿉니다.
 function rec(id) {
@@ -108,6 +110,26 @@ test("F64: 보낸 적 없는 보류 첨부를 ×로 지우면 사본도 지워�
   assert.equal(fs.existsSync(copy), true);
   await app.invoke("chat:attachments:remove", { sessionId, attachmentId: id });
   assert.equal(fs.existsSync(copy), false);
+});
+
+// 같은 파일을 다시 붙이면 사본을 새로 쓰지 않으므로, 한 번에 여러 개를 붙일 때도 방 용량에 다시 더하지 않는다.
+test("이미 저장된 첨부를 다른 파일과 함께 다시 붙여도 방 용량을 두 번 세지 않는다", async (t) => {
+  const root = mkRoot(t);
+  const a = path.join(root, "a.txt");
+  const b = path.join(root, "b.txt");
+  fs.writeFileSync(a, "aaaa");
+  fs.writeFileSync(b, "bbbbbbbb");
+  const app = startApp(root);
+  t.after(() => app.quit());
+  const sessionId = (await app.invoke("chat:state")).activeSessionId;
+  assert.equal((await app.invoke("chat:attachments:add-dropped", { sessionId, paths: [a] })).attachments.length, 1);
+  // 방에 남은 용량이 b 크기(8바이트)만큼뿐인 상태를 만든다. a는 이미 저장돼 그 안에 들어 있다.
+  const original = ChatStore.prototype.sessionAttachmentsSize;
+  ChatStore.prototype.sessionAttachmentsSize = () => MAX_SESSION_BYTES - 8;
+  t.after(() => { ChatStore.prototype.sessionAttachmentsSize = original; });
+  const added = await app.invoke("chat:attachments:add-dropped", { sessionId, paths: [a, b] });
+  assert.deepEqual(added.errors, []);
+  assert.equal(added.attachments.length, 2);
 });
 
 // F159: 인라인 첨부 인코딩. codex는 '대화만' 모드에서 작은 텍스트를 프롬프트에 그대로 싣는다.

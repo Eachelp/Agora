@@ -62,8 +62,11 @@ function normalizeAgyQuota(data) {
   const bucketIdOf = (bucket) => String(bucket?.bucketId || bucket?.id || "");
 
   const parseBucket = (group, bucket) => {
-    const remaining = Number(bucket.remainingFraction ?? bucket.remaining_fraction);
-    if (!Number.isFinite(remaining)) return null;
+    // Number("")·Number(false)·Number([])는 0이라 빈 값이 "100% 사용"으로 보인다. 수와 빈칸이 아닌 문자열만 받고,
+    // 앞 키가 빈 값이면 뒤 키를 쓴다.
+    const toNumber = (raw) => (typeof raw === "number" || (typeof raw === "string" && raw.trim()) ? Number(raw) : Number.NaN);
+    const remaining = [bucket.remainingFraction, bucket.remaining_fraction].map(toNumber).find(Number.isFinite);
+    if (remaining === undefined) return null;
     const bucketName = bucket.displayName || bucket.name || bucket.window || "";
     // 구간은 화면용 문구(displayName·name)보다 기계용 필드(window: "weekly", id: "gemini-weekly")로
     // 먼저 가립니다. 문구는 Google이 언제든 바꿀 수 있습니다.

@@ -167,6 +167,31 @@ test("AGY 그룹 이름이 바뀌어 gemini를 못 찾으면 전체를 그대로
   );
 });
 
+// Number("")·Number(false)·Number([])는 0이라, 그대로 두면 빈 값이 "100% 사용"으로 보인다.
+test("AGY 남은 비율이 빈 값이거나 수가 아니면 그 칸을 만들지 않는다", () => {
+  for (const key of ["remainingFraction", "remaining_fraction"]) {
+    for (const value of ["", "   ", false, true, []]) {
+      assert.deepEqual(
+        normalizeAgyQuota({
+          groups: [{ displayName: "모델", buckets: [{ displayName: "주간", remainingFraction: 0.25 }, { displayName: "5시간", [key]: value }] }],
+        }),
+        [{ label: "주간", usedPercent: 75, resetText: "" }],
+        `${key}: ${JSON.stringify(value)}`
+      );
+    }
+  }
+  // 숫자 문자열은 계속 받는다.
+  assert.deepEqual(
+    normalizeAgyQuota({ groups: [{ displayName: "모델", buckets: [{ displayName: "주간", remaining_fraction: "0.4" }] }] }),
+    [{ label: "주간", usedPercent: 60, resetText: "" }]
+  );
+  // 앞 키가 빈 값이면 뒤 키의 값을 쓴다.
+  assert.deepEqual(
+    normalizeAgyQuota({ groups: [{ displayName: "모델", buckets: [{ displayName: "주간", remainingFraction: "", remaining_fraction: 0.3 }] }] }),
+    [{ label: "주간", usedPercent: 70, resetText: "" }]
+  );
+});
+
 test("구간을 하나도 분류하지 못하면 원래 목록을 잃지 않는다", () => {
   assert.deepEqual(
     normalizeAgyQuota({

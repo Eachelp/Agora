@@ -124,13 +124,6 @@ function importAttachment({
       error: `파일이 너무 큽니다. (최대 ${Math.floor(maxFileBytes / 1024 / 1024)}MiB)`,
     };
   }
-  if (currentSessionBytes + stat.size > maxSessionBytes) {
-    return {
-      ok: false,
-      error: `세션 첨부 용량 한도를 초과합니다. (최대 ${Math.floor(maxSessionBytes / 1024 / 1024)}MiB)`,
-    };
-  }
-
   const extension = path.extname(sourcePath).toLowerCase();
   if (DANGEROUS_EXTENSIONS.has(extension)) {
     return { ok: false, error: "실행 파일 형식은 첨부할 수 없습니다." };
@@ -151,14 +144,23 @@ function importAttachment({
   const id = hash.slice(0, 16);
   const fileName = `${id}.${safeCopyExtension(extension, kind, mime)}`;
   const targetPath = path.join(attachmentsDir, fileName);
+  let addedBytes = 0;
 
   try {
     fsApi.mkdirSync(attachmentsDir, { recursive: true });
     if (!fsApi.existsSync(targetPath)) {
+      // 이미 저장된 같은 사본을 다시 쓰는 경우는 세션 용량을 더 쓰지 않으므로 새로 쓸 때만 검사합니다.
+      if (currentSessionBytes + stat.size > maxSessionBytes) {
+        return {
+          ok: false,
+          error: `세션 첨부 용량 한도를 초과합니다. (최대 ${Math.floor(maxSessionBytes / 1024 / 1024)}MiB)`,
+        };
+      }
       // 임시 파일에 쓴 뒤 rename: 복사 도중 종료돼도 깨진 첨부가 남지 않습니다.
       const tmpPath = `${targetPath}.${process.pid}.tmp`;
       fsApi.writeFileSync(tmpPath, content);
       fsApi.renameSync(tmpPath, targetPath);
+      addedBytes = stat.size;
     }
   } catch {
     return { ok: false, error: "첨부 파일을 저장하지 못했습니다." };
@@ -166,6 +168,7 @@ function importAttachment({
 
   return {
     ok: true,
+    addedBytes,
     attachment: {
       id,
       name: sanitizeDisplayName(sourcePath),

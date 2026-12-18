@@ -265,31 +265,51 @@ class ChatStore {
 
   loadIndex() {
     const index = readJsonSafe(this.indexPath());
-    if (
+    const valid =
       index &&
       typeof index === "object" &&
       Array.isArray(index.sessions) &&
-      Number(index.schemaVersion) <= STORE_SCHEMA_VERSION
-    ) {
+      Number(index.schemaVersion) <= STORE_SCHEMA_VERSION;
+    let folders = null;
+    try {
+      folders = fs.readdirSync(this.sessionsRoot());
+    } catch {
+      // 폴더 목록을 못 읽으면 어긋났는지 알 수 없으니 읽어 둔 색인을 그대로 쓴다.
+    }
+    if (valid && (!folders || this.indexMatchesFolders(index.sessions, folders))) {
       this.index = index;
       return;
     }
-    this.rebuildIndex();
+    this.rebuildIndex(valid ? index.sessions : [], folders || []);
   }
 
-  // index.json은 캐시일 뿐이라, 없거나 깨졌으면 메타 파일에서 다시 만듭니다.
-  rebuildIndex() {
+  // 만들기·지우기 도중 앱이 끝나거나 색인 저장이 실패하면 index.json이 세션 폴더와 어긋난다.
+  // 폴더가 없는 항목이나, 색인에 없는데 메타가 온전한 폴더가 있으면 어긋난 것이다.
+  indexMatchesFolders(sessions, folders) {
+    const listed = new Set(folders);
+    const indexed = new Set(sessions.map((entry) => entry?.id));
+    return (
+      [...indexed].every((id) => listed.has(id) || this.hasSessionFolder(id)) &&
+      folders.every((id) => indexed.has(id) || !this.readMeta(id))
+    );
+  }
+
+  // 폴더가 있는지는 폴더 목록과 견주지 않고 파일 시스템에 묻는다. Windows·macOS는 대소문자를 가리지 않아
+  // 앱 밖에서 이름의 대소문자만 바뀐 폴더도 그 방으로 열린다. sessions 바로 아래 폴더 이름이 아닌 id는 거른다.
+  hasSessionFolder(id) {
+    return typeof id === "string" && path.dirname(this.sessionDir(id)) === this.sessionsRoot() && fs.existsSync(this.sessionDir(id));
+  }
+
+  // index.json은 캐시일 뿐이라, 없거나 깨졌거나 세션 폴더와 어긋나면 메타 파일에서 다시 만듭니다.
+  // 메타를 읽지 못했거나 폴더 이름의 대소문자만 바뀐 방은, 폴더가 남아 있는 한 옛 색인 항목을 그대로 둡니다
+  // (그 방이 목록에서 사라지지 않게).
+  rebuildIndex(previous, folders) {
+    const kept = new Map(previous.filter((entry) => this.hasSessionFolder(entry?.id)).map((entry) => [entry.id, entry]));
     const sessions = [];
-    let ids = [];
-    try {
-      ids = fs.readdirSync(this.sessionsRoot());
-    } catch {
-      ids = [];
-    }
-    for (const id of ids) {
+    for (const id of new Set([...folders, ...kept.keys()])) {
       const meta = readJsonSafe(this.metaPath(id));
-      if (!meta || meta.id !== id) continue;
-      sessions.push(this.indexEntryFrom(meta));
+      if (meta && meta.id === id) sessions.push(this.indexEntryFrom(meta));
+      else if (kept.has(id)) sessions.push(kept.get(id));
     }
     this.index = { schemaVersion: STORE_SCHEMA_VERSION, sessions };
     this.persistIndex();
@@ -504,7 +524,7 @@ class ChatStore {
   }
 
   deleteSession(id) {
-    if (this.readOnly) return false;
+    if (this.readOnly || this.readMeta(id)?.readOnly) return false;
     const source = this.sessionDir(id);
     if (!fs.existsSync(source)) {
       this.index.sessions = this.index.sessions.filter((entry) => entry.id !== id);

@@ -111,6 +111,28 @@ test("파일/세션 용량 한도", () => {
   assert.equal(MAX_FILE_BYTES, 20 * 1024 * 1024);
 });
 
+test("이미 저장된 같은 파일을 다시 붙이면 세션 용량을 더 쓰지 않는다", () => {
+  const { source, attachments } = makeDirs();
+  const filePath = path.join(source, "note.txt");
+  fs.writeFileSync(filePath, "hello world");
+
+  const first = importAttachment({ sourcePath: filePath, attachmentsDir: attachments });
+  assert.equal(first.ok, true);
+
+  // 이 사본까지 세어 세션이 꽉 찬 상태에서 같은 파일을 다시 붙인다.
+  const again = importAttachment({
+    sourcePath: filePath,
+    attachmentsDir: attachments,
+    currentSessionBytes: 205,
+    maxSessionBytes: 205,
+  });
+  assert.equal(again.ok, true, again.error);
+  assert.equal(again.attachment.id, first.attachment.id);
+  assert.equal(first.addedBytes, 11);
+  assert.equal(again.addedBytes, 0);
+  assert.equal(fs.readdirSync(attachments).length, 1);
+});
+
 test("디렉터리는 첨부할 수 없다", () => {
   const { source, attachments } = makeDirs();
   const result = importAttachment({ sourcePath: source, attachmentsDir: attachments });

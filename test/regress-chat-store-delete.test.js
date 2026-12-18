@@ -256,6 +256,34 @@ test("F140: 삭제가 끝내 실패하면 세션은 그대로 남고 오류가 �
   }
 });
 
+// 더 새로운 버전이 만든 대화(세션 메타의 schemaVersion이 더 높음)나 읽기 전용 저장소의 대화는 지우지 않고 이유를 보인다.
+test("읽기 전용 대화를 지우려 하면 휴지통으로 옮기지 않고 오류를 돌려준다", async () => {
+  for (const scope of ["session", "store"]) {
+    const root = tempRoot();
+    try {
+      const store = new ChatStore({ root }).init();
+      const sessionId = store.createSession({}).id;
+      const bump = (file) => {
+        const raw = JSON.parse(fs.readFileSync(file, "utf8"));
+        fs.writeFileSync(file, JSON.stringify({ ...raw, schemaVersion: raw.schemaVersion + 1 }));
+      };
+      bump(scope === "session" ? store.metaPath(sessionId) : store.configPath());
+      const feature = makeFeature(root);
+      await feature.invoke("chat:state");
+      const deleted = await feature.invoke("chat:sessions:delete", { sessionId });
+      assert.equal(deleted.ok, false, scope);
+      assert.match(deleted.error, /읽기 전용/, scope);
+      assert.equal(fs.existsSync(path.join(root, "sessions", sessionId, "meta.json")), true, scope);
+      assert.equal(fs.existsSync(path.join(root, "trash", sessionId)), false, scope);
+      const selected = await feature.invoke("chat:sessions:select", { sessionId });
+      assert.equal(selected.ok, true, scope);
+      assert.equal(selected.sessions.some((e) => e.id === sessionId), true, scope);
+    } finally {
+      cleanup(root);
+    }
+  }
+});
+
 // R3: 실패한 첫 rmSync 뒤 속성을 풀 때 폴더에 0o666을 주면 POSIX에서 x(탐색) 비트가 사라져 다시 실패한다.
 // Windows에는 이 권한 모델이 없어 재현되지 않는다. 그래서 win32(와 root)에서는 건너뛰며,
 // 이 머신(Windows)에서는 실행해 보지 못했다 — POSIX 빌드에서 처음 검증된다.
