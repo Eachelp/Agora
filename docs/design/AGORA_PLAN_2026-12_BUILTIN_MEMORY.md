@@ -83,6 +83,8 @@
 
 범위 상태(레코드 Map, 읽기 전용 여부, 들여온 entryId 집합, 쓰임)를 처음 읽을 때 한 번 만든다. 이 프로세스가 쓸 때마다 함께 고친다. 파일을 다시 읽지는 않는다. 쓰는 프로세스가 앱 하나뿐이어서다(단일 인스턴스).
 
+읽기는 파일도 폴더도 만들지 않는다. 없는 범위는 빈 범위로 읽고, 폴더는 첫 쓰기 때 만든다. 그래서 내장을 쓰지 않는 프로젝트에서 기억 탭을 열어도 `memory/builtin`에 아무것도 생기지 않는다(통과 기준 4의 시험).
+
 ### 2.5 지우기와 완전히 지우기
 
 - `markDeleted`는 표시만 한다(명세). 지운 기억은 싣지도 보이지도 않는다. 화면에는 건수만 나온다.
@@ -134,7 +136,7 @@
 | `removeScope(scope)` | 없음 | 2.6 |
 | `isReadOnly(scope)` | 불 | 2.2 |
 
-- `input`은 `{ type, text, trust, source, pinned? }`다.
+- `input`은 `{ type, text, trust, source, pinned?, createdAt? }`다. `createdAt`은 없으면 `now()`이고, 들여오기(10절)만 원래 시각을 넘긴다. `updatedAt`은 늘 `now()`다.
 - `refused`의 `code`는 `read_only`, `empty`, `not_found`, `not_active`, `lower_trust` 중 하나다. 판정으로 거절할 때만 `refused`를 돌려준다. 디스크 쓰기 실패는 던진다. 부르는 쪽(2-C)이 잡는다.
 
 **add**
@@ -163,7 +165,7 @@
 다른 뜻 쌍이 같은 뜻 쌍보다 높게 나오기도 한다. 어떤 문턱으로도 둘을 가를 수 없다. 대체 칸(4.1)과 화면 고치기가 남은 몫을 맡는다.
 
 **cleanText와 chunkText**
-- `cleanText(value, limit = 300)`: `redactSensitiveText` → 공백·제어 문자를 한 칸으로 → 다듬기 → 넘치면 앞 299자 + "…"이다. 300은 명세 레코드 글 길이이고, CodePet `store.js:31` `MAX_TEXT`와 같다. `source.quote`는 같은 함수를 200자로 거친다.
+- `cleanText(value, limit = 300)`: `redactSensitiveText` → 공백·제어 문자를 한 칸으로 → 다듬기 → 넘치면 앞 299자 + "…"이다. 300은 명세 레코드 글 길이이고, CodePet `store.js:31` `MAX_TEXT`와 같다. `source.quote`는 같은 함수를 200자로 거친다. 200은 CodePet 출처 칸 길이(`store.js:33` `MAX_SOURCE_FIELD_LENGTH`)다.
 - `chunkText(value, limit = 300)`: 가리기와 공백 접기는 같다. 그다음 `limit` 안의 마지막 문장 끝(`.`·`!`·`?`·`。` 뒤 공백)에서 자르고, 없으면 마지막 공백에서, 그것도 없으면 그 자리에서 자른다. 조각 배열을 돌려준다. 기록 담당 요약(5.4)과 들여오기(10절)에 쓴다.
 
 ### 3.2 weight.js
@@ -223,7 +225,7 @@ REMEMBER: <유형> | <내용>[ | 근거: <사용자 말>][ | 범위: 개인][ | 
 - 뒤 칸은 있어도 없어도 되고 순서도 자유다.
 - `splitRememberFields`는 내용의 오른쪽 끝부터 `/\s*\|\s*(근거|범위|대체)\s*:\s*([^|]*?)\s*$/`를 되풀이해 뗀다. 이름마다 한 번만 떼고, 맞지 않으면 멈춘다. 남은 앞부분이 글이다.
 - `범위`는 값이 `개인`일 때만 `personal: true`다. 다른 값이면 그 칸을 무시한다.
-- `대체`는 `#?[0-9a-f]{4,36}`일 때만 받는다. 다른 값이면 무시한다.
+- `대체`는 값에서 앞의 `#`를 떼고 소문자로 접은 앞 8자가 `[0-9a-f]{8}`일 때만 받고, 그 8자를 `replaces`로 쓴다. 8은 프롬프트가 보여 주는 id 길이다(8.2). 다른 값이면 무시한다.
 - 근거 안에 `|`가 있으면 거기서 잘린다. 그러면 인용이 사용자 말과 맞지 않아 `agent` 등급이 될 뿐이다.
 
 ### 4.2 AnchorMind 쪽이 깨지지 않는 근거
@@ -328,7 +330,7 @@ v1.6.1 안내문은 639자다. 늘어난 27자로 근거·범위·대체 세 칸
 - **정확(exact):** `words.has(t)`, 또는 t가 한글만 3자 이상이고 `squashed`가 t를 품는다. 3자 이상 한글 부분 일치는 CodePet `store.js:969`다.
 - **연결(linked):** 정확이 아니면서, t의 2-gram 중 `ceil(2·|g|/3)`개 이상이 `grams`에 있다.
   - 2/3인 이유: 1/2이면 "리스트"가 "테스트"와 연결된다(2-gram "스트" 하나). 부록 A에서는 문턱 아래라 결과가 같았지만, 연상 칸이 이런 우연한 연결로 차는 것을 막는다.
-- 점수 `s = exact + 0.5 × linked`.
+- 점수 `s = exact + 0.5 × linked`. 연결은 같은 낱말이 아니라 비슷한 낱말이라 절반으로 센다. 그래서 짧은 질문(T = 1)에서도 연결 하나만으로는 문턱을 넘지 못하고, 연결 둘이거나 정확 하나가 있어야 넘는다.
 - **문턱 T:** 질의 낱말 수 q가 3 이하면 1, 4 이상이면 2. 고정하지 않은 기억은 `s ≥ T`일 때만 후보가 된다(명세 "관련 없는 질문에는 싣지 않는다").
   - 짧은 질문은 낱말 하나만 맞아도 주제가 같다.
   - 긴 질문은 낱말 하나쯤 우연히 겹친다.
@@ -421,18 +423,22 @@ floor   = trust가 user면 0.35, 아니면 0
 - 일화 시계(`:52-69`, `:88-90`)를 들이지 않는다. 미완 작업 판정과 묶인 장치다(명세 "빌드·배포·git 낱말에 묶인 CodePet 규칙은 들이지 않는다").
 - 잠듦을 따로 저장하지 않는다. CodePet은 `archivedAt`을 쓰고 수면 정리 때 옮긴다(`:97-105`). 여기서는 읽을 때마다 계산한다. 잠든 기억이 `recall`로 실리면 `lastUsedAt`이 지금이 되어 저절로 깨어난다(명세 "다시 쓰이면 깨어난다").
 
-**잠드는 날** (쓰임 0, 만든 뒤 손대지 않음)
+`clarity`는 반올림하지 않는다. CodePet은 소수 셋째 자리에서 반올림하지만(`:94`), 그러면 문턱 근처에서 잠드는 날이 하루씩 흔들린다.
+
+**잠드는 날** (쓰임 0, 만든 뒤 손대지 않음. `age`가 정수 d일일 때 `clarity < 0.12`가 되는 첫 d. 괄호는 실수 해)
 
 | 유형 | user | grounded | agent |
 |---|---|---|---|
-| preference | 안 잠듦 | 508일 | 418일 |
-| decision | 안 잠듦 | 321일 | 260일 |
-| procedure | 안 잠듦 | 225일 | 180일 |
-| fact | 안 잠듦 | 132일 | 102일 |
-| error | 안 잠듦 | 59일 | 44일 |
-| summary | 안 잠듦 | 125일 | 95일 |
+| preference | 안 잠듦 | 509일 (508.40) | 418일 (417.95) |
+| decision | 안 잠듦 | 321일 (320.69) | 261일 (260.39) |
+| procedure | 안 잠듦 | 226일 (225.23) | 181일 (180.00) |
+| fact | 안 잠듦 | 133일 (132.18) | 103일 (102.03) |
+| error | 안 잠듦 | 59일 (58.86) | 44일 (43.78) |
+| summary | 안 잠듦 | 126일 (125.25) | 96일 (95.10) |
 
-`user` 등급은 0.35 × 중요도가 가장 작은 error에서도 0.19라 0.12 아래로 내려가지 않는다. 쓰임 3회면 반감기가 3배가 되어 날수도 3배다.
+- `user` 등급은 0.35 × 중요도가 가장 작은 error에서도 0.1925라 0.12 아래로 내려가지 않는다.
+- 쓰임 3회면 반감기가 3배가 되어 날수도 3배다.
+- 시험은 칸마다 d−1일에 깨어 있고 d일에 잠든 것을 본다. procedure/agent만은 180일에 정확히 0.12라 부동소수 계산 순서에 따라 갈리므로 179일과 181일을 본다.
 
 ## 8. 프롬프트
 
@@ -445,7 +451,7 @@ floor   = trust가 user면 0.35, 아니면 0
 | 끔 | 규칙 → 맥락 → 결정·작업. 기억 블록·안내문·누적 요약이 없다 |
 
 - 내장·끔에서 누적 요약이 없는 것은 `roomMeta`(`rooms.js:74`)가 `memoryContext`를 방식이 `anchormind`일 때만 채우기 때문이다. `chat-prompt.js:278-297`은 고치지 않는다. 그래서 내장 블록이 결정·작업 바로 뒤에 온다(명세 순서).
-- 내장 블록과 안내문을 빼는 조건은 AnchorMind와 같다(`chat-prompt.js:301`, `:308`). 쉽게 설명 차례, 결론 종합·기록 담당 차례에서는 뺀다.
+- 내장 블록과 안내문을 빼는 조건은 AnchorMind와 같다(`chat-prompt.js:300`, `:308`). 쉽게 설명 차례, 결론 종합·기록 담당 차례에서는 뺀다.
 
 ### 8.2 블록 모양
 
@@ -548,6 +554,7 @@ AnchorMind 블록 상한 2,500자(`anchormind-client.js:22`, AGY 명령줄 24,57
   - entryId로 세는 이유: AnchorMind로 바꿨다가 내장으로 돌아온 프로젝트에서, 그사이 Memory Bank에 덧붙은 항목만 들여오게 하려는 것이다.
   - import 줄은 완전히 지우기에서도 남는다(2.5). 그래서 사용자가 지운 들여온 기억이 다시 들어오지 않는다.
 - **언제.** `builtinScopeOf(projectId)`가 이 프로세스에서 그 프로젝트로 처음 불릴 때 한 번이다. 내장 recall·저장·기억 탭 목록이 모두 이 함수를 지난다. 원래 `.md`는 `memory-store.js`의 `read()`로 읽기만 하고 지우거나 고치지 않는다(명세).
+- **방식 조건.** 들여오기는 그때 `memoryModeOf(projectId) === "builtin"`일 때만 한다. AnchorMind·끔 프로젝트에서 기억 탭을 열면 목록만 읽고, 들여오지도 파일을 만들지도 않는다(2.4). 정해진 것 2("서로 옮기지 않는다")와 통과 기준 4의 시험을 지키려는 것이다. 이 조건으로 건너뛴 프로젝트는 이 프로세스에서 "들여옴"으로 치지 않는다. 그래서 나중에 내장으로 바꾸면 그때 들여온다.
 - **미분류.** 프로젝트 범위가 없으므로 들여오지 않는다. 요약은 개인 범위에 들어갈 등급이 아니다.
 
 2-E가 지우는 코드는 없다. AnchorMind 프로젝트가 Memory Bank 읽기·덧붙이기를 v1.6.1대로 계속 쓰기 때문이다(12.4). 2-E가 고칠 문서는 `사용-안내.md`, `docs/README.md` 현재 지원 범위 표의 "프로젝트 기록" 줄, Memory Bank 주입을 현재 동작으로 적은 설계 문서(`AGORA_PROPOSAL_2026-10-23_ANCHORMIND_ADDON.md`, `AGORA_PLAN_2026-10-23_ANCHORMIND_ADDON.md`)의 머리 안내다.
@@ -658,7 +665,7 @@ AnchorMind 블록 상한 2,500자(`anchormind-client.js:22`, AGY 명령줄 24,57
 | 1 `REMEMBER:` 줄이 화면에서 빠지고 저장, 등급 다름 | `builtin-memory-ipc`: "내장 프로젝트에서 답 끝 REMEMBER 줄은 말풍선에서 빠지고, 근거 있는 줄은 사용자 발언·없는 줄은 AI 추정으로 저장된다", `builtin-memory-intake` 근거 시험 |
 | 2 관련 질문엔 실리고 무관 질문엔 안 실림 | `builtin-memory-ipc`: "관련 질문의 프롬프트에는 그 기억이 실리고 무관 질문에는 기억 블록이 없다", `builtin-memory-select` 부록 A 시험 |
 | 3 고치기·고정·지우기가 다음 턴에 반영 | `builtin-memory-ipc`: "chat:memories:update·delete 뒤 다음 사용자 메시지의 프롬프트가 바뀐 글·고정·빠짐을 보인다" |
-| 4 AnchorMind 프로젝트의 프롬프트·저장 경로가 v1.6.1과 같다 | `test/anchormind-{prompt,room,ipc,client,process}.test.js`와 `test/fixtures/question-golden.json`을 **고치지 않고** 통과, `builtin-memory-ipc`: "AnchorMind 프로젝트는 누적 요약·AnchorMind 블록·v1.6.1 안내문이 그대로이고 memory/builtin에 파일이 생기지 않는다" |
+| 4 AnchorMind 프로젝트의 프롬프트·저장 경로가 v1.6.1과 같다 | `test/anchormind-{prompt,room,ipc,client,process}.test.js`와 `test/fixtures/question-golden.json`을 **고치지 않고** 통과, `builtin-memory-ipc`: "AnchorMind 프로젝트는 누적 요약·AnchorMind 블록·v1.6.1 안내문이 그대로이고, 기억 탭 목록을 불러도 memory/builtin에 파일이 생기지 않는다" |
 | 5 끔·전체 스위치 꺼짐이면 블록·안내문 없음 | `builtin-memory-ipc`: "기억 방식 끔과 내장 전역 꺼짐에서 프롬프트에 기억 블록·REMEMBER 안내문·누적 요약이 없다" |
 | 6 Memory Bank 들여오기, 원본 그대로, 두 번 안 함 | `builtin-memory-import` 전부, `builtin-memory-ipc`: "내장 프로젝트의 첫 recall이 .md를 들여오고 다시 열어도 늘지 않는다" |
 | 7 비밀값 가려 저장 | `builtin-memory-store` 가리기 시험, `builtin-memory-ipc`: "REMEMBER 줄의 토큰은 가려서 저장된다" |
