@@ -56,13 +56,12 @@ function score(records, query) {
       const q = query[i];
       const bit = 1 << i;
       // 부분 문자열이면 2-gram이 모두 들어 있으므로, 2-gram으로 먼저 걸러 includes를 덜 부른다.
-      if (f.words.has(q.term) || (q.hangulOnly && q.grams.every((g) => f.grams.has(g)) && f.squashed.includes(q.term))) {
+      if (f.words.has(q.term) || (q.hangulOnly && hasAll(f.grams, q.grams) && f.squashed.includes(q.term))) {
         exact |= bit;
         if (q.common) common |= bit;
-      } else if (q.hangulStart) {
+      } else {
         // 질의 쪽에 조사·어미 목록이 못 뗀 꼴(배포에는→배포에, 배포할)을 잡는다. 기억 쪽 앞머리는 보지 않는다.
-        for (let n = q.term.length - 1; n >= 2; n--) {
-          const head = q.term.slice(0, n);
+        for (const head of q.heads) {
           if (!f.words.has(head)) continue;
           prefix |= bit;
           if (COMMON_TERMS.has(head)) common |= bit;
@@ -71,20 +70,24 @@ function score(records, query) {
       }
       if ((exact | prefix) & bit) counts[i] += 1;
     }
-    if (exact | prefix) hits.push({ record, exact, matched: exact | prefix, common });
+    if (exact | prefix) hits.push({ record, exact, matched: exact | prefix, common, s: 0 });
   }
   // 범위의 active N건 가운데 max(2, 3%)건보다 많은 레코드에서 맞는 낱말도 흔한 낱말이다.
   const crowd = Math.max(2, 0.03 * records.length);
   const scored = [];
   for (const hit of hits) {
-    let s = 0;
     for (let i = 0; i < query.length; i++) {
       const bit = 1 << i;
-      if (hit.matched & bit) s += hit.common & bit || counts[i] > crowd ? COMMON_WEIGHT : 1;
+      if (hit.matched & bit) hit.s += hit.common & bit || counts[i] > crowd ? COMMON_WEIGHT : 1;
     }
-    if (s >= MATCH_THRESHOLD) scored.push({ ...hit, s });
+    if (hit.s >= MATCH_THRESHOLD) scored.push(hit);
   }
   return scored;
+}
+
+function hasAll(set, items) {
+  for (const item of items) if (!set.has(item)) return false;
+  return true;
 }
 
 // 한 범위를 6.4의 순서로 채운다. 건수·글자(text 길이) 예산을 넘는 항목은 건너뛰고 다음 항목을 본다.
@@ -107,13 +110,15 @@ function pickScope(store, scope, query, now, maxCount, maxChars) {
   };
 
   for (const record of active.filter((r) => r.pinned).sort((a, b) => b.updatedAt - a.updatedAt)) add(record, "pinned");
-  const candidates = score(active, query)
-    .filter((hit) => !hit.record.pinned)
-    .map((hit) => {
-      const usage = store.usage(scope, hit.record.id);
-      return { ...hit, dormant: isDormant(hit.record, usage, now), rank: hit.s * (0.5 + clarity(hit.record, usage, now)) };
-    })
-    .sort((a, b) => b.rank - a.rank || b.record.createdAt - a.record.createdAt);
+  const candidates = [];
+  for (const hit of score(active, query)) {
+    if (hit.record.pinned) continue;
+    const usage = store.usage(scope, hit.record.id);
+    hit.dormant = isDormant(hit.record, usage, now);
+    hit.rank = hit.s * (0.5 + clarity(hit.record, usage, now));
+    candidates.push(hit);
+  }
+  candidates.sort((a, b) => b.rank - a.rank || b.record.createdAt - a.record.createdAt);
   const awake = candidates.filter((c) => !c.dormant);
   // 지침 후보는 문턱을 넘은 깨어 있는 선호·결정 중 사용자가 쓰거나 근거가 있는 것 가운데 순위가 가장 높은 하나다.
   // 그것이 아직 안 들어갔으면 일치 칸이 건수 한 칸을 남겨 둔다.
@@ -135,11 +140,12 @@ function pickScope(store, scope, query, now, maxCount, maxChars) {
 // 이번 턴에 실을 기억을 프로젝트 범위 먼저, 개인 범위 뒤로 돌려준다. projectId가 null이면 개인 범위만 본다
 // (미분류를 null로 바꿔 넘기는 것은 배선이다, 3.6).
 function selectForTurn(store, { projectId, query, now = Date.now() }) {
+  // 질의 낱말마다 2-gram과 앞머리(앞 n자, n = |t|−1 … 2, 한글로 시작할 때만)를 한 번만 만든다.
   const terms = queryTerms(String(query || "").slice(0, QUERY_CHARS)).map((term) => ({
     term,
     grams: bigrams(term),
     hangulOnly: HANGUL_ONLY_3.test(term),
-    hangulStart: HANGUL_START.test(term),
+    heads: HANGUL_START.test(term) ? Array.from({ length: Math.max(0, term.length - 2) }, (_, k) => term.slice(0, term.length - 1 - k)) : [],
     common: COMMON_TERMS.has(term),
   }));
   // 예산은 CodePet chat-ipc.js:498, :504와 같다(명세 시작값).
