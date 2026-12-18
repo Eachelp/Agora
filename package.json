@@ -87,7 +87,6 @@
     "globals": "^17.14.0"
   },
   "allowScripts": {
-    "electron@44.13.3": true,
     "electron-winstaller@5.4.0": true
   }
 }
