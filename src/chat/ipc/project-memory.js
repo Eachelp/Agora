@@ -9,6 +9,7 @@ const { parseRecorderOutput } = require("../../agora/recorder-output");
 const { chunkText, scopeOf } = require("../../agora/memory/store");
 const { selectForTurn, renderMemoryBlock } = require("../../agora/memory/select");
 const { acceptRemembered } = require("../../agora/memory/intake");
+const { importMemoryBank } = require("../../agora/memory/import");
 
 function createProjectMemory(ctx) {
   function refreshMemoryForProject(projectId) {
@@ -51,13 +52,24 @@ function createProjectMemory(ctx) {
     return ctx.options.builtinMemoryOn?.() ? "builtin" : "off";
   }
 
-  // 내장 기억 { store, scope } 또는 null(설계 3.6). 기억 탭(2-D)·들여오기(2-E)도 ctx로 부른다.
-  // 미분류를 걸러 내는 곳은 이 함수 하나다(코어는 미분류를 모른다).
+  // 이 프로세스에서 Memory Bank(.md)를 들여온 프로젝트(설계 10절). 방식 조건으로 건너뛴 프로젝트는 넣지 않아, 내장으로 바꾼 뒤에 들여온다.
+  const bankImported = new Set();
+
+  // 내장 기억 { store, scope } 또는 null(설계 3.6). 기억 탭(2-D)도 ctx로 부른다. 미분류를 걸러 내는 곳은 이 함수 하나다(코어는 미분류를 모른다).
   function builtinScopeOf(projectId, which = "project") {
     const store = ctx.ensureBuiltinMemory();
     if (!store) return null;
     if (which === "user") return { store, scope: "user" };
     const scope = projectId !== UNCATEGORIZED_PROJECT_ID && ctx.ensureProjectStore()?.hasProject(projectId) ? scopeOf(projectId) : null;
+    if (scope && !bankImported.has(projectId) && memoryModeOf(projectId) === "builtin") {
+      // 내장 프로젝트에서 처음 풀 때 한 번 들여온다. 던져도 다시 하지 않고(턴마다 같은 경고가 쌓이지 않게) 내장 기억을 막지 않는다.
+      bankImported.add(projectId);
+      try {
+        importMemoryBank(store, { projectId, markdown: ctx.ensureMemoryStore()?.read(projectId) || "", file: `${projectId}.md` });
+      } catch (error) {
+        console.warn("[agora] Memory Bank 들여오기 실패:", error?.message || error);
+      }
+    }
     return scope ? { store, scope } : null;
   }
 
