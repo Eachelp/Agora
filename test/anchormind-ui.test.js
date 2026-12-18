@@ -1,6 +1,7 @@
 "use strict";
 
-// 기억 애드온 화면(채팅 창): 기억하기, 방 머리줄, 프로젝트 설정 스위치, 프로젝트 기록의 AnchorMind 탭.
+// 기억 애드온 화면(채팅 창): AnchorMind 기억하기 팝오버, 방 머리줄, 프로젝트 설정 스위치, 프로젝트 기록의 AnchorMind 탭.
+// 기억하기 단추가 보이는 조건(is-memory)과 내장 팝오버는 builtin-memory-ui.test.js가 본다.
 // chat.js의 실제 함수를 격리된 컨텍스트에서 돌리고 DOM·IPC만 대체한다. Google 호출은 없다.
 const test = require("node:test");
 const assert = require("node:assert/strict");
@@ -54,7 +55,7 @@ test("기억하기: 오류가 아닌 AI 답과 사용자 말에 있고, 고른 �
     section("function makeCopyButton(", "// 같은 시스템 알림이 연달아 오면"),
     REMEMBER(),
   ], {
-    activeSessionId: "room-a", sessionMeta: { id: "room-a" }, agentById: () => null, chatOnlyBlock: () => null, formatTime: () => "12:00",
+    activeSessionId: "room-a", sessionMeta: { id: "room-a" }, activeProjectEntry: () => ({ id: "p", memoryMode: "anchormind" }), agentById: () => null, chatOnlyBlock: () => null, formatTime: () => "12:00",
     renderTextWithMentions: (bubble, text) => { bubble.textContent = text; },
     renderAgentMessageContent: (bubble, message) => { bubble.textContent = message.text; },
     renderFailedMessage: (bubble, message) => { bubble.textContent = message.text; },
@@ -101,8 +102,7 @@ test("기억하기: 오류가 아닌 AI 답과 사용자 말에 있고, 고른 �
   assert.deepEqual(plain(ui.notices.at(-1)), { text: "AnchorMind에 기억했습니다.", isError: false });
 });
 
-test("방 머리줄: 앱 전체 스위치와 이 프로젝트의 스위치가 모두 켜졌을 때만 상태를 보이고 기억하기 표시를 켠다", async () => {
-  const messageList = new UiNode("ol");
+test("방 머리줄: 앱 전체 스위치와 이 프로젝트의 스위치가 모두 켜졌을 때만 AnchorMind 상태를 보인다", async () => {
   const statusEl = new UiNode("span");
   let project = { id: "p", anchorMindEnabled: true };
   let push = null;
@@ -110,13 +110,13 @@ test("방 머리줄: 앱 전체 스위치와 이 프로젝트의 스위치가 �
     rendererDeclarations("anchorMindStatus", "ANCHORMIND_STATE_LABELS", "renderAnchorMindStatus"),
     section("window.chatApi.onAnchorMindStatus?.(", 'approvalApprove.addEventListener("click"'),
   ], {
-    messageList, anchorMindStatusEl: statusEl, activeProjectEntry: () => project,
+    anchorMindStatusEl: statusEl, activeProjectEntry: () => project,
     window: { chatApi: {
       anchorMindStatus: async () => ({ ok: true, status: { enabled: true, state: "starting" } }),
       onAnchorMindStatus: (handler) => { push = handler; },
     } },
   });
-  const shown = () => !statusEl.hidden && messageList.classList.contains("is-anchormind");
+  const shown = () => !statusEl.hidden;
   ui.renderAnchorMindStatus(); // 상태를 아직 모를 때의 첫 그림은 던지지 않고 숨는다
   assert.equal(statusEl.hidden, true);
   assert.equal(statusEl.textContent, "기억 · 꺼짐");
@@ -128,7 +128,6 @@ test("방 머리줄: 앱 전체 스위치와 이 프로젝트의 스위치가 �
   assert.equal(statusEl.textContent, "기억 · 연결됨");
   push({ enabled: false, state: "off" }); // 앱 전체 스위치가 꺼지면 프로젝트 스위치가 켜져 있어도 숨는다
   assert.equal(statusEl.hidden, true);
-  assert.equal(messageList.classList.contains("is-anchormind"), false);
   push({ enabled: true, state: "error" });
   assert.equal(statusEl.textContent, "기억 · 오류");
   assert.equal(shown(), true);
@@ -136,7 +135,6 @@ test("방 머리줄: 앱 전체 스위치와 이 프로젝트의 스위치가 �
   project = { id: "p" }; // 이 프로젝트에서 기억을 끔
   ui.renderAnchorMindStatus();
   assert.equal(statusEl.hidden, true);
-  assert.equal(messageList.classList.contains("is-anchormind"), false);
   assert.match(section("function renderHeader()", "const orchestrator = sessionMeta?.orchestrator"), /renderAnchorMindStatus\(\);/);
 });
 
@@ -218,7 +216,7 @@ const ITEMS = [
 ];
 
 test("AnchorMind 탭: 앱 전체와 프로젝트에서 모두 기억을 켰을 때만 맨 뒤에 생기고, 고를 때 그 프로젝트의 목록을 읽는다", async () => {
-  const base = ["메모리", "결정", "작업"];
+  const base = ["개요·규칙", "기억", "결정", "작업"];
   assert.deepEqual(loadWorkflow({ ...ON, anchorMindEnabled: false }).tabs(), base);
   assert.deepEqual(loadWorkflow(ON, { status: { enabled: false } }).tabs(), base, "앱 전체 스위치가 꺼져 있으면 없다");
   assert.deepEqual(loadWorkflow(ON, { status: null }).tabs(), base, "상태를 아직 모르면 없다");
@@ -240,7 +238,7 @@ test("AnchorMind 탭: 앱 전체와 프로젝트에서 모두 기억을 켰을 �
   view.ui.anchorMindStatus = { enabled: false };
   view.ui.refreshWorkflowPopover({ getBoundingClientRect: () => ({}) });
   const active = view.ui.popover.byClass("workflow-tab-button").filter((tab) => tab.classList.contains("is-active"));
-  assert.deepEqual(active.map((tab) => tab.textContent), ["메모리"]);
+  assert.deepEqual(active.map((tab) => tab.textContent), ["개요·규칙"]);
 
   const lastPanel = (v) => v.ui.popover.byClass("workflow-tab-panel").at(-1).textContent;
   const empty = loadWorkflow(ON, { items: [] });
@@ -293,7 +291,8 @@ test("AnchorMind 탭: 고치기는 카드 안에서 유형·내용을 바꿔 한
 });
 
 test("기억 애드온 화면 연결: 꺼 두면 숨기는 CSS 규칙과 버튼 클래스, 기억하기 팝오버 변형, 설정 창이 찾는 id가 서로 맞는다", () => {
-  assert.match(read("src/chat.css"), /\.message-list:not\(\.is-anchormind\) \.message-remember-button,\s*\.message-list:not\(\.is-anchormind\) \.message\.is-user \.message-actions \{\s*display: none;/);
+  assert.match(read("src/chat.css"), /\.message-list:not\(\.is-memory\) \.message-remember-button,\s*\.message-list:not\(\.is-memory\) \.message\.is-user \.message-actions \{\s*display: none;/);
+  assert.doesNotMatch(source + read("src/chat.css"), /is-anchormind/, "단추가 보이는 조건은 is-memory 하나다(builtin-memory-ui 시험)");
   assert.match(source, /rememberBtn\.className = "message-remember-button"/);
   assert.match(source, /const POPOVER_VARIANTS = \[[^\]]*"is-remember"/);
   const settingsHtml = read("src/settings.html");

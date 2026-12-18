@@ -573,10 +573,10 @@ textarea:focus-visible {
   justify-self: end;
 }
 
-/* 기억하기는 앱 전체와 이 프로젝트에서 모두 AnchorMind 기억을 켰을 때만 보인다. 메시지는 다시 그리지 않으므로 목록의 is-anchormind 표시로
+/* 기억하기는 이 프로젝트의 기억 방식이 끔이 아닐 때만 보인다. 메시지는 다시 그리지 않으므로 목록의 is-memory 표시로
    켜고 끄고, 기억하기만 있는 사용자 말의 동작 줄은 줄째 숨겨 꺼져 있을 때 빈 줄이 간격을 만들지 않게 한다. */
-.message-list:not(.is-anchormind) .message-remember-button,
-.message-list:not(.is-anchormind) .message.is-user .message-actions {
+.message-list:not(.is-memory) .message-remember-button,
+.message-list:not(.is-memory) .message.is-user .message-actions {
   display: none;
 }
 
@@ -3216,6 +3216,34 @@ textarea:focus-visible {
   gap: 6px;
   margin-top: 6px;
 }
+
+/* 내장 기억 화면 시작 */
+.memory-scope {
+  display: flex;
+  gap: 6px;
+}
+
+.memory-list,
+.memory-dormant-list {
+  display: grid;
+  gap: 6px;
+}
+
+.memory-dormant > summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 0.85em;
+}
+
+.memory-dormant-list {
+  margin-top: 6px;
+}
+
+.memory-detail {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+/* 내장 기억 화면 끝 */
 
 .project-move-option {
   display: block;

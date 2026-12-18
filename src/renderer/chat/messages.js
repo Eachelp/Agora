@@ -559,16 +559,16 @@ function renderMessage(message) {
     body.append(actions);
   }
 
-  // 기억하기. 오류 메시지는 기억할 내용이 아니라 뺀다. 앱 전체와 이 프로젝트에서 기억을 모두 켰을 때만 보인다(목록의 is-anchormind와 CSS).
+  // 기억하기. 오류 메시지는 기억할 내용이 아니라 뺀다. 이 프로젝트의 기억 방식이 끔이 아닐 때만 보인다(목록의 is-memory와 CSS).
   if (message.id && !message.error) {
     const rememberBtn = document.createElement("button");
     rememberBtn.type = "button";
     rememberBtn.className = "message-remember-button";
-    rememberBtn.title = "이 메시지를 다듬어 AnchorMind 기억으로 저장";
+    rememberBtn.title = "이 메시지를 다듬어 기억으로 저장";
     rememberBtn.textContent = "기억하기";
     rememberBtn.addEventListener("click", (event) => {
       event.stopPropagation();
-      openRememberPopover(rememberBtn, message);
+      (activeProjectEntry()?.memoryMode === "anchormind" ? openRememberPopover : openBuiltinRememberPopover)(rememberBtn, message);
     });
     actions.append(rememberBtn);
     // AI 답의 동작 줄은 위에서 붙였고, 사용자 말에는 기억하기만 있는 줄을 여기서 붙인다.

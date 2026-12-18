@@ -125,7 +125,7 @@ test("F12 결정 탭에서 승인해도 보던 탭과 다른 탭의 미저장 �
   view.context.pending({ ok: true });
   await tick();
 
-  assert.equal(view.openTab(), 1, "결정 탭에 머물러야 한다");
+  assert.equal(view.openTab(), 2, "결정 탭(개요·규칙, 기억, 결정 순)에 머물러야 한다");
   assert.equal(view.rules().value, "저장하지 않은 규칙", "다른 탭의 미저장 입력이 사라지면 안 된다");
   assert.equal(view.context.resolves, 1);
 });

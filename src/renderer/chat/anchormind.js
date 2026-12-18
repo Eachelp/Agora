@@ -3,7 +3,6 @@
 
 function renderAnchorMindStatus() {
   const enabled = activeProjectEntry()?.anchorMindEnabled === true && anchorMindStatus?.enabled === true;
-  messageList.classList.toggle("is-anchormind", enabled);
   anchorMindStatusEl.textContent = ANCHORMIND_STATE_LABELS[anchorMindStatus?.state || "off"];
   anchorMindStatusEl.hidden = !enabled;
 }

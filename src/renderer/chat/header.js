@@ -43,6 +43,7 @@ function renderHeader() {
 
   renderProviderHealth();
   renderAnchorMindStatus();
+  renderMemoryButtons();
 
   const discussable = agents.filter((agent) => agent.available && agent.enabled).length >= 2;
   discussionButton.disabled = !discussable;

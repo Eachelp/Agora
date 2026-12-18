@@ -1,4 +1,4 @@
-// 작업 기록 팝오버(프로젝트 기록): 메모리·규칙, 결정, 작업 카드 탭과 기록 담당 설정.
+// 작업 기록 팝오버(프로젝트 기록): 개요·규칙, 기억, 결정, 작업 카드 탭과 기록 담당 설정.
 // chat.html이 chat.js보다 먼저 싣는다. 함수 선언만 있어 싣는 순간 실행되는 코드는 없고, chat.js의 상태를 함께 쓴다.
 
 function workflowAgentLabel(agentId) {
@@ -56,7 +56,8 @@ function openWorkflowPopover(anchor) {
     const tabButtons = {};
     const tabPanels = {};
     const tabDefs = [
-      ["memory", "메모리"],
+      ["memory", "개요·규칙"],
+      ["memories", "기억"],
       ["decisions", "결정"],
       ["tasks", "작업"],
       // AnchorMind 기억은 이 프로젝트와 앱 전체 스위치를 모두 켰을 때만 맨 뒤에 둔다.
@@ -81,6 +82,7 @@ function openWorkflowPopover(anchor) {
         tabButtons[key].classList.toggle("is-active", key === id);
         tabPanels[key].classList.toggle("is-active", key === id);
       }
+      if (id === "memories") loadMemoryPanel(tabPanels.memories, project);
       if (id === "anchormind") loadAnchorMindPanel(tabPanels.anchormind, project.id);
     }
     root.append(tabBar, ...Object.values(tabPanels));
@@ -158,6 +160,7 @@ function openWorkflowPopover(anchor) {
 
     const memorySection = document.createElement("section");
     memorySection.className = "workflow-section";
+    memorySection.hidden = project.memoryMode !== "anchormind"; // 누적 요약(Memory Bank)은 AnchorMind 프로젝트에만 있다(설계 11.1)
     const memoryTitle = document.createElement("strong");
     memoryTitle.append(
       document.createTextNode("누적 요약 "),
@@ -211,7 +214,7 @@ function openWorkflowPopover(anchor) {
       memoryInput,
       memoryActions
     );
-    call(window.chatApi.memoryRead(project.id)).then((result) => {
+    if (!memorySection.hidden) call(window.chatApi.memoryRead(project.id)).then((result) => {
       if (result) memoryPreview.value = result.content || "";
     });
 

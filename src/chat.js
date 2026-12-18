@@ -243,10 +243,10 @@ let revealedSessionId = null;
 // '새 채팅' 줄, Ctrl/⌘+N이 전부 여기로 온다.
 let creatingChat = false;
 
-// --- 헤더 --- 함수: renderer/chat/header.js, anchormind.js
+// --- 헤더 --- 함수: renderer/chat/header.js, anchormind.js, memory.js
 
-// 방 머리줄의 기억 상태. 앱 전체 스위치와 이 프로젝트의 스위치가 모두 켜졌을 때만 보인다(값이 없으면 꺼짐). 기억하기 버튼도
-// 같은 조건인데 메시지는 다시 그리지 않으므로, 목록에 is-anchormind 표시를 달아 CSS가 보이고 숨기게 한다.
+// 방 머리줄의 AnchorMind 기억 상태. 앱 전체 스위치와 이 프로젝트의 스위치가 모두 켜졌을 때만 보인다(값이 없으면 꺼짐).
+// 기억하기 버튼은 방식이 끔이 아닐 때 보이고, 메시지는 다시 그리지 않으므로 목록의 is-memory 표시를 CSS가 본다(memory.js).
 let anchorMindStatus = null;
 const ANCHORMIND_STATE_LABELS = Object.freeze({
   connected: "기억 · 연결됨",
@@ -940,6 +940,7 @@ window.chatApi.onSessionsChanged((payload) => {
   if (payload.sessionsByProject) sessionsByProject = payload.sessionsByProject;
   if (Object.hasOwn(payload, "activeSessionId")) switchActiveSession(payload.activeSessionId);
   renderProjects();
+  renderMemoryButtons();
   const entry = activeSessionEntry();
   if (entry && sessionMeta && entry.title !== sessionMeta.title) {
     sessionMeta = { ...sessionMeta, title: entry.title };
