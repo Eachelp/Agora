@@ -57,6 +57,8 @@ if "%OLDLOCK%"=="%NEWLOCK%" if exist "node_modules\electron\dist\electron.exe" g
 echo [3/3] 패키지 업데이트 중...
 call npm install
 if errorlevel 1 goto :installfail
+rem ---- Electron 42부터 npm install은 실행 파일을 받지 않고 처음 실행할 때 받습니다. 여기서 미리 받아 둡니다(이미 있으면 바로 끝납니다) ----
+node "node_modules\electron\install.js"
 rem ---- npm이 0으로 끝나도 Electron 설치가 조용히 빠질 수 있어 실행 파일을 직접 확인합니다 ----
 if not exist "node_modules\electron\dist\electron.exe" goto :electronfail
 goto :done

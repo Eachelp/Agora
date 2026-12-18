@@ -134,6 +134,8 @@ rem ---- Agora 의존성 설치 ----
 echo Agora 구성요소를 설치합니다. 처음 한 번은 몇 분 걸릴 수 있습니다...
 call npm install
 if errorlevel 1 goto :installfail
+rem ---- Electron 42부터 npm install은 실행 파일을 받지 않고 처음 실행할 때 받습니다. 여기서 미리 받아 둡니다(이미 있으면 바로 끝납니다) ----
+node "node_modules\electron\install.js"
 rem ---- npm이 0으로 끝나도 Electron 설치가 조용히 빠질 수 있어 실행 파일을 직접 확인합니다 ----
 if not exist "node_modules\electron\dist\electron.exe" goto :electronfail
 echo [OK] 구성요소 설치 완료

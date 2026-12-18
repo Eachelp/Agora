@@ -50,13 +50,15 @@ const { registerRoomSettingsChannels } = require("./ipc/channels-room-settings")
 const { createProviderUpdates } = require("./ipc/providers");
 const { createSessionList } = require("./ipc/sessions");
 const { createWorkspacePicker } = require("./ipc/workspace-picker");
+const { rememberLastDirectory } = require("./dialog-directory");
 
 // 채팅 기능 전체(저장소·세션·프로바이더 실행·IPC·창)를 묶는 조립 모듈.
 // main.js는 createChatFeature() 한 번과 openWindow()/shutdown()만 호출합니다.
 
 function createChatFeature(options) {
   const { electron, onWindowReady } = options;
-  const { ipcMain, dialog, BrowserWindow, shell } = electron;
+  const { ipcMain, BrowserWindow, shell } = electron;
+  const dialog = rememberLastDirectory(electron.dialog);
   // AnchorMind 기억 애드온의 입구(main.js의 createAnchorMind). 없으면(기존 시험 전부) 기능이 통째로 꺼진다.
   const anchorMind = options.anchorMind;
 

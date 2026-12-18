@@ -79,7 +79,7 @@
     }
   },
   "optionalDependencies": {
-    "electron": "^41.10.7"
+    "electron": "^44.13.3"
   },
   "devDependencies": {
     "electron-builder": "^26.15.3",
@@ -87,7 +87,7 @@
     "globals": "^17.14.0"
   },
   "allowScripts": {
-    "electron@41.10.7": true,
+    "electron@44.13.3": true,
     "electron-winstaller@5.4.0": true
   }
 }

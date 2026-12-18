@@ -47,3 +47,15 @@ test("업데이트 스크립트는 electron.exe가 없으면 최신·lock 무변
   assert.ok(!/(^|\r\n)if "%BEHIND%"=="0" goto :uptodate/.test(update), "무조건 :uptodate로 가는 줄이 남아 있으면 안 됩니다");
   assert.ok(!/(^|\r\n)if "%OLDLOCK%"=="%NEWLOCK%" goto :skipnpm/.test(update), "무조건 :skipnpm으로 가는 줄이 남아 있으면 안 됩니다");
 });
+
+// Electron 42부터 npm install은 실행 파일을 받지 않고 electron을 처음 실행할 때 받는다. 그대로 두면 npm 직후의
+// electron.exe 확인이 늘 실패하므로, 두 스크립트가 npm 뒤·확인 앞에서 직접 받아 둔다(이미 있으면 install.js는 바로 끝난다).
+test("설치·업데이트 스크립트는 npm install 뒤, electron.exe 확인 앞에서 Electron 실행 파일을 받는다", () => {
+  const fetchExe = 'node "node_modules\\electron\\install.js"\r\n';
+  for (const [name, script] of [["설치", setup], ["업데이트", update]]) {
+    const npm = script.indexOf("call npm install\r\n");
+    const fetched = script.indexOf(fetchExe);
+    assert.ok(fetched > npm, `${name}: npm install 뒤에 install.js를 돌려야 합니다`);
+    assert.ok(fetched < script.search(CHECK), `${name}: electron.exe 확인보다 먼저 받아야 합니다`);
+  }
+});
