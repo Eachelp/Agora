@@ -109,9 +109,11 @@ function createMemoryStore({ dir, now = Date.now }) {
     if (state) return state;
     state = { records: new Map(), readOnly: false, imported: new Set(), uses: readUses(usageFile(scope)), activeTexts: new Map(), deletedTexts: new Set() };
     const latest = new Map();
-    for (const event of readJsonlTolerant(logFile(scope)).filter(validEvent)) {
+    for (const event of readJsonlTolerant(logFile(scope))) {
       // 더 새로운 앱이 쓴 로그를 옛 앱이 망가뜨리지 않게, 새 판의 줄이 하나라도 있으면 그 범위는 읽기 전용이다.
-      if (event.v > 1) state.readOnly = true;
+      // 새 판의 레코드 모양은 다를 수 있으므로 모양을 보기 전에 판정한다.
+      if (Number.isInteger(event?.v) && event.v > 1) state.readOnly = true;
+      if (!validEvent(event)) continue;
       if (event.op === "put") latest.set(event.record.id, event.record);
       else if (event.op === "import" && Array.isArray(event.entryIds)) {
         for (const id of event.entryIds) if (typeof id === "string") state.imported.add(id);
