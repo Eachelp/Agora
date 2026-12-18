@@ -513,14 +513,18 @@ function renderMessage(message) {
       (message.agentMeta?.model && message.agentMeta.model !== "default"
         ? message.agentMeta.model
         : null);
+    // 쉽게 설명은 방 권한과 상관없이 대화만으로 돈다. 저자가 그 차례를 맡을 수 없으면(CLI 모드 Gemini) 까닭을 보인다.
+    const simplifyBlock = roomPermissionBlock(message.author, "chat");
     const simplifyAuthorUsable = Boolean(
-      simplifyAuthor && simplifyAuthor.available && simplifyAuthor.enabled !== false && simplifyModel
+      simplifyAuthor && simplifyAuthor.available && simplifyAuthor.enabled !== false && simplifyModel && !simplifyBlock
     );
     simplifyBtn.title = !simplifyModel
       ? "원문 작성 당시 실제 모델을 확인할 수 없어 쉽게 설명을 실행할 수 없습니다"
-      : simplifyAuthorUsable
-        ? "원문을 작성한 에이전트가 같은 모델로 알기 쉽게 다시 설명합니다"
-        : "원문을 작성한 에이전트를 사용할 수 없어 쉽게 설명을 실행할 수 없습니다";
+      : simplifyBlock
+        ? simplifyBlock.reason
+        : simplifyAuthorUsable
+          ? "원문을 작성한 에이전트가 같은 모델로 알기 쉽게 다시 설명합니다"
+          : "원문을 작성한 에이전트를 사용할 수 없어 쉽게 설명을 실행할 수 없습니다";
     if (!simplifyAuthorUsable) {
       simplifyBtn.disabled = true;
       simplifyBtn.classList.add("is-disabled");
@@ -534,8 +538,9 @@ function renderMessage(message) {
         (message.agentMeta?.model && message.agentMeta.model !== "default"
           ? message.agentMeta.model
           : null);
-      if (!target || !target.available || target.enabled === false || !targetModel) {
-        flashNotice("원문 작성 에이전트나 실제 모델 정보를 확인할 수 없어 쉽게 설명을 실행할 수 없습니다.");
+      const simplifyBlock = roomPermissionBlock(message.author, "chat");
+      if (!target || !target.available || target.enabled === false || !targetModel || simplifyBlock) {
+        flashNotice(simplifyBlock?.reason || "원문 작성 에이전트나 실제 모델 정보를 확인할 수 없어 쉽게 설명을 실행할 수 없습니다.");
         return;
       }
       await call(window.chatApi.handoffMessage(sessionMeta?.id, target.id, message.id, "SIMPLIFY_SELF"));

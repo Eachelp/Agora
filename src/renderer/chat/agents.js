@@ -140,6 +140,15 @@ function openHandoffPopover(anchor, messageId, sourceAuthor) {
     intentSimplify.textContent = "쉽게 설명";
     intentSelect.append(intentContinue, intentReview, intentSimplify);
     root.append(makeField("전달 목적", intentSelect));
+    // 쉽게 설명만 방 권한과 상관없이 대화만으로 돈다. 그 차례를 맡을 수 없는 대상이면 고를 수 없게 한다.
+    const syncSimplify = () => {
+      const block = roomPermissionBlock(targetSelect.value, "chat");
+      intentSimplify.disabled = Boolean(block);
+      intentSimplify.textContent = block ? "쉽게 설명 (API 모드에서만)" : "쉽게 설명";
+      if (block && intentSelect.value === "SIMPLIFY") intentSelect.value = "CONTINUE";
+    };
+    targetSelect.addEventListener("change", syncSimplify);
+    syncSimplify();
 
     const actions = document.createElement("div");
     actions.className = "popover-actions";
@@ -171,7 +180,8 @@ function openHandoffPopover(anchor, messageId, sourceAuthor) {
 
 // 토론 결론 종합 팝오버: 사용자가 요약할 에이전트를 선택합니다.
 function openDiscussionSummaryPopover(anchor, discussionMeta) {
-  const availableAgents = agents.filter((agent) => agent.available && agent.enabled !== false);
+  // 결론 종합은 방 권한과 상관없이 대화만으로 돈다.
+  const availableAgents = agents.filter((agent) => agent.available && agent.enabled !== false && !roomPermissionBlock(agent.id, "chat"));
   if (availableAgents.length === 0) {
     flashNotice("사용 가능한 에이전트가 없습니다.");
     return;

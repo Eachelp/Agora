@@ -96,7 +96,10 @@ function createProjectMemory(ctx) {
     const project = ctx.projectForSession(meta);
     if (!room || !project) return { ok: false, error: "토론 프로젝트를 찾을 수 없습니다." };
     // 기록 담당을 정한 프로젝트에서만 기록한다(recordAgent, 없으면 옛 recorder→review 역할).
-    const recorder = resolveRecordTarget(project, room.enabledAgents());
+    // 기록은 방 권한과 상관없이 대화만으로 돈다. 그 차례를 맡을 수 없는 담당(CLI 모드 Gemini)은 쓸 수 없는 담당처럼 건너뛴다.
+    const capabilities = ctx.ensureCapabilityService();
+    const candidates = room.enabledAgents().filter((agent) => capabilities.getRecord(agent.id)?.permissions?.chat?.supported !== false);
+    const recorder = resolveRecordTarget(project, candidates);
     // 기록할 필요가 없거나 할 수 없는 경우는 표식을 남기지 않는다(다시 시도해도 같다).
     if (!recorder) {
       setPendingDiscussionRecord(sessionId, null);

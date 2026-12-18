@@ -5,7 +5,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 
-const { createGeminiApiProvider, ATELIER_CREDENTIAL_TARGET } = require("../src/providers/gemini-api");
+const { createGeminiApiProvider, ATELIER_CREDENTIAL_TARGET, PERMISSIONS } = require("../src/providers/gemini-api");
 const { createCapabilityService, resolveEffortVariant } = require("../src/providers/provider-capabilities");
 const { migrateEffortVariant, resolvedEffort, roomAgentFromCapability } = require("../src/chat/chat-agents");
 const { isFixedAgyModel } = require("../src/providers/agy");
@@ -151,6 +151,18 @@ test("토글은 앞서 시작한 탐지가 끝나길 기다린 뒤 지금 모드
   await svc.refreshProvider("agy", { force: true });
   assert.equal(svc.getRecord("agy").status, "paused");
   assert.equal(svc.getRecord("agy").connection, undefined);
+});
+
+// P 검수 지적 4: 대체 레코드가 agy 정의의 권한 표(CLI 모드, 대화만 미지원)를 실으면 API 모드인데도 대화만 방에서
+// "API 모드에서만"이라고 말하게 된다.
+test("API 레코드를 만들다 던져도 대체 레코드는 API 모드 권한 표를 싣는다", async () => {
+  const provider = { isEnabled: () => true, record: async () => { throw new Error("깨짐"); } };
+  const svc = service({ mode: { on: true }, runner: strictRunner(), provider });
+  await svc.discover();
+  const record = svc.getRecord("agy");
+  assert.equal(record.connection, "api-key");
+  assert.match(record.reason, /Gemini API 상태를 확인하지 못했습니다: 깨짐/);
+  assert.equal(record.permissions, PERMISSIONS);
 });
 
 test("노력 접기 함수는 API 모델 id를 건드리지 않는다", async () => {

@@ -195,7 +195,7 @@ test("읽기 방(대조): CLI 모드 Gemini는 그대로 불리고 읽기 방 �
   assert.deepEqual(JSON.parse(argv[argv.indexOf("--settings") + 1]).permissions, { deny: ["write_file(*)", "command(*)"] });
 });
 
-test("쓰기 방이어도 대화만으로 도는 결론 종합·쉽게 설명·토론 기록은 Gemini를 띄우지 않고 까닭을 보인다", async (t) => {
+test("쓰기 방이어도 대화만으로 도는 결론 종합·쉽게 설명은 Gemini를 띄우지 않고 까닭을 보이고, 기록 담당이 Gemini면 기록을 조용히 건너뛴다", async (t) => {
   const app = await makeApp(t, () => ({ ok: true, text: `의견 ${CONCLUDE}` }));
   const { sessionId, projectId } = await app.room("workspace-write");
   assert.equal((await app.invoke("chat:projects:update", { projectId, patch: { recordAgent: "agy" } })).ok, true);
@@ -203,19 +203,43 @@ test("쓰기 방이어도 대화만으로 도는 결론 종합·쉽게 설명·�
   await waitFor(() => app.runs.length >= 1);
   const started = await app.invoke("chat:discussion:start", { sessionId, agentIds: ["claude", "agy"], turnBudget: 3 });
   assert.equal(started.ok, true, started.error);
-  // 토론 발언은 쓰기 방 인자로 돈다. 끝난 뒤의 토론 기록(기록 담당 agy)은 대화만 차례라 띄우지 않는다.
-  await waitFor(async () => (await app.systemTexts(sessionId)).some((text) => /토론 자동 기록을 만들지 못했습니다/.test(text)));
+  // 토론 발언은 쓰기 방 인자로 돈다. 끝난 뒤의 토론 기록은 대화만 차례라 Gemini가 맡을 수 없으니, 쓸 수 없는 담당처럼
+  // 건너뛴다. 실패 말풍선도 "토론 자동 기록을 만들지 못했습니다" 줄도 남지 않는다.
+  await waitFor(async () => (await app.session(sessionId)).messages.some((message) => message.discussionMeta));
+  await waitFor(async () => (await app.session(sessionId)).turnState.current === null);
+  await settle(150);
+  const messages = (await app.session(sessionId)).messages;
+  const blocked = (list) => list.filter((message) => message.author === "agy" && API_ONLY.test(message.text || message.error || ""));
+  assert.deepEqual(messages.filter((message) => message.authorType === "system" && /토론 자동 기록을 만들지 못했습니다/.test(message.text)), []);
+  assert.deepEqual(blocked(messages), [], "기록 차례의 실패 말풍선을 남기지 않는다");
   const discussionRuns = app.agyRuns().length;
   assert.ok(app.agyRuns().every((run) => run.argv.includes("accept-edits")));
 
-  const messages = (await app.session(sessionId)).messages;
+  // 화면을 거치지 않고 IPC로 바로 맡겨도 실행 관문이 막고 까닭을 보인다.
   const conclusion = messages.find((message) => message.discussionMeta);
   await app.invoke("chat:discussion:summarize", { sessionId, discussionId: conclusion.discussionMeta.discussionId, agentId: "agy" });
   const source = messages.find((message) => message.authorType === "agent" && message.author === "claude");
   await app.invoke("chat:message:handoff", { sessionId, targetAgentId: "agy", messageId: source.id, intent: "SIMPLIFY" });
-  await waitFor(async () => (await app.session(sessionId)).messages
-    .filter((message) => message.author === "agy" && API_ONLY.test(message.text || message.error || "")).length >= 3);
+  await waitFor(async () => blocked((await app.session(sessionId)).messages).length >= 2);
   assert.equal(app.agyRuns().length, discussionRuns, "대화만 차례는 실행기에 닿지 않는다");
+});
+
+test("대화만 방에서 지휘 AI가 Gemini에게 맡기면 방 때문이라는 까닭이 사용자와 지휘 AI에게 보인다", async (t) => {
+  const leadReplies = ["@agy 맡아줘", "@codex @agy 각자 맡아줘"];
+  const app = await makeApp(t, (id) => ({ ok: true, text: id === "claude" ? leadReplies.shift() || "완료" : "완료" }));
+  const sessionId = (await app.invoke("chat:state")).activeSessionId;
+  assert.equal((await app.invoke("chat:orchestrator:set", { sessionId, enabled: true, leadId: "claude" })).ok, true);
+  await app.invoke("chat:send", { sessionId, text: "@claude 맡겨 줘" });
+  await waitFor(async () => (await app.systemTexts(sessionId)).some((text) => /⟦agy⟧을 부를 수 없어 맡기지 못했습니다/.test(text)));
+  const ended = (await app.systemTexts(sessionId)).find((text) => /⟦agy⟧을 부를 수 없어 맡기지 못했습니다/.test(text));
+  assert.match(ended, API_ONLY, "사용자에게 보이는 안내에 방 까닭이 붙는다");
+
+  await app.invoke("chat:send", { sessionId, text: "@claude 다시 나눠 줘" });
+  const leadRuns = () => app.runs.filter((run) => run.id === "claude");
+  await waitFor(() => leadRuns().length >= 3);
+  const block = leadRuns()[2].prompt.split(/=== 작업자 결과\(라운드 \d+\) ===/)[1] || "";
+  assert.match(block, /\[@agy\] 사용할 수 없음\(Gemini는 대화만/, "지휘 AI에게 가는 결과 줄에도 방 까닭이 붙는다");
+  assert.equal(app.agyRuns().length, 0);
 });
 
 test("승인을 기다리는 사이 방을 대화만으로 바꾸면, 승인해도 다시 실행하지 않는다", async (t) => {

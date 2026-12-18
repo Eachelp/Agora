@@ -784,9 +784,101 @@ test("대화만 방의 CLI 모드 Gemini는 멘션 목록에 'API 모드에서�
   assert.equal(absent[0].reasonShort, "CLI 없음");
   const api = loadMentionTargets({ agents: [{ ...agents[0], connection: "api-key", reason: "" }], providers: [{ id: "agy", status: "absent", available: false, permissions: PERMISSIONS }], sessionMeta: { permissionMode: "chat" } });
   assert.equal(api[0].reasonShort, "키 없음");
+  // 대화만 방이어도 설치·로그인 문제가 먼저다. 방 까닭은 그 문제를 고쳐도 남을 때만 말한다.
+  const absentInChat = loadMentionTargets({ agents, providers: [{ id: "agy", status: "absent", available: false, permissions: definition.permissions }], sessionMeta: { permissionMode: "chat" } });
+  assert.equal(absentInChat[0].reasonShort, "CLI 없음");
+  const signedOutInChat = loadMentionTargets({ agents, providers: [{ ...cli[0], authStatus: "unauthenticated" }], sessionMeta: { permissionMode: "chat" } });
+  assert.equal(signedOutInChat[0].reasonShort, "CLI 없음");
   // 팝오버 상태 줄은 방이 막은 까닭을 "CLI 확인됨"보다 먼저 적는다.
   const popoverCode = rendererSection("function openAgentPopover(", "function makeApiModeField(");
   assert.match(popoverCode, /const roomBlock = roomPermissionBlock\(agentId\);\s*if \(roomBlock\) \{[^}]*status\.textContent = roomBlock\.reason;[^}]*\} else if \(provider\.status === "cli"\)/);
+});
+
+// P 검수 지적 1: 결론 종합·쉽게 설명·토론 기록은 방 권한과 상관없이 대화만(chat)으로 돈다. 읽기·쓰기 방에서도
+// CLI 모드 Gemini는 그 차례를 맡을 수 없으니, 고르면 늘 실패하는 대상으로 내놓지 않는다.
+// 다른 AI에게 전달의 "이어서 작업"·"검토 요청"은 방 권한으로 돌므로 Gemini에게 그대로 넘길 수 있다.
+test("읽기·쓰기 방에서도 CLI 모드 Gemini는 결론 종합·쉽게 설명·토론 기록 대상으로 내놓지 않는다", () => {
+  const { definition } = require("../src/providers/agy");
+  const { PERMISSIONS } = require("../src/providers/gemini-api");
+  function element(tag) {
+    const node = {
+      tag, children: [], classList: { add() {} }, listeners: {},
+      append(...items) { this.children.push(...items); },
+      addEventListener(type, handler) { this.listeners[type] = handler; },
+    };
+    if (tag === "select") {
+      // 고른 값이 없으면 쓸 수 있는 첫 항목이 값이다(브라우저의 select와 같다).
+      let chosen = null;
+      Object.defineProperty(node, "value", {
+        get: () => chosen ?? node.children.find((option) => !option.disabled)?.value ?? "",
+        set: (value) => { chosen = value; },
+      });
+    }
+    return node;
+  }
+  const open = (geminiPermissions) => {
+    const roots = [];
+    const context = {
+      document: { createElement: element },
+      openPopover: (anchor, build) => { const root = element("div"); roots.push(root); build(root); },
+      makeField: (label, control) => ({ label, control }),
+      closePopover() {}, flashNotice() {}, call: (value) => value, window: { chatApi: {} },
+      sessionMeta: { id: "s", permissionMode: "workspace-write" },
+      agents: [
+        { id: "agy", name: "Gemini", available: true, enabled: true },
+        { id: "claude", name: "Claude", available: true, enabled: true },
+      ],
+      providers: [
+        { id: "agy", status: "cli", available: true, authStatus: "unknown", permissions: geminiPermissions },
+        { id: "claude", status: "cli", available: true, authStatus: "authenticated", permissions: { chat: { supported: true } } },
+      ],
+    };
+    vm.createContext(context);
+    vm.runInContext(rendererDeclarations("providerById", "roomPermissionBlock", "openHandoffPopover", "openDiscussionSummaryPopover"), context);
+    const field = (label) => roots.at(-1).children.find((child) => child.label === label).control;
+    const summary = () => {
+      context.openDiscussionSummaryPopover({}, { discussionId: "d" });
+      return field("요약자 선택").children.map((option) => option.value);
+    };
+    const handoff = () => {
+      context.openHandoffPopover({}, "m", "codex");
+      const target = field("전달할 에이전트");
+      const intent = field("전달 목적");
+      return { target, intent, simplify: intent.children.find((option) => option.value === "SIMPLIFY") };
+    };
+    return { summary, handoff };
+  };
+
+  const cli = open(definition.permissions);
+  assert.deepEqual(cli.summary(), ["claude"], "결론 종합 대상에서 빠진다");
+  const { target, intent, simplify } = cli.handoff();
+  assert.deepEqual(target.children.map((option) => option.value), ["agy", "claude"], "이어서 작업·검토 요청은 그대로 넘길 수 있다");
+  assert.equal(target.value, "agy");
+  assert.equal(simplify.disabled, true, "Gemini를 고르면 쉽게 설명은 고를 수 없다");
+  assert.match(simplify.textContent, /API 모드에서만/);
+  assert.notEqual(intent.value, "SIMPLIFY");
+  target.value = "claude";
+  target.listeners.change();
+  assert.equal(simplify.disabled, false, "다른 대상으로 바꾸면 다시 고를 수 있다");
+  assert.equal(simplify.textContent, "쉽게 설명");
+  intent.value = "SIMPLIFY";
+  target.value = "agy";
+  target.listeners.change();
+  assert.equal(intent.value, "CONTINUE", "고른 쉽게 설명은 이어서 작업으로 돌린다");
+
+  // API 모드 Gemini(대화만 지원)는 그대로 대상이다.
+  const api = open(PERMISSIONS);
+  assert.deepEqual(api.summary(), ["agy", "claude"]);
+  assert.equal(api.handoff().simplify.disabled, false);
+
+  // 메시지의 [쉽게 설명] 버튼(같은 저자 고정)과 프로젝트의 토론 기록 담당 목록도 같은 기준으로 거른다.
+  const simplifyButton = rendererSection("const simplifyAuthor = agentById(message.author);", "const handoffBtn = document.createElement(");
+  assert.match(simplifyButton, /const simplifyBlock = roomPermissionBlock\(message\.author, "chat"\);/);
+  assert.match(simplifyButton, /simplifyModel && !simplifyBlock/);
+  assert.match(simplifyButton, /simplifyBlock\s*\?\s*simplifyBlock\.reason/);
+  assert.match(simplifyButton, /targetModel \|\| simplifyBlock\) \{\s*flashNotice\(simplifyBlock\?\.reason \|\|/);
+  const recordList = rendererSection('recordOff.textContent = "기록 안 함";', "const recordCurrent =");
+  assert.match(recordList, /if \(!agent\.available \|\| roomPermissionBlock\(agent\.id, "chat"\) \|\|/);
 });
 
 // 칩 툴팁은 "이름 + 못 쓰는 이유"를 말해야 한다. 칩 본문은 @id뿐이라 설치되지

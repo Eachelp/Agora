@@ -42,9 +42,14 @@ function stageEntryFromOutcome(id, outcome) {
   return { id, status: "done", text: String(outcome.text || "") };
 }
 
-function renderStageEntry(entry, limit) {
+// 부를 수 없는 참가자의 까닭(방 권한·설치·로그인, chat-agents.js). 사용자가 꺼 둔 참가자는 까닭이 없다.
+function unavailableReasonOf(agent) {
+  return agent && !agent.available ? agent.reason || "" : "";
+}
+
+function renderStageEntry(entry, limit, reason = "") {
   const id = entry.id;
-  if (entry.status === "unavailable") return [`[@${id}] 사용할 수 없음(비활성화되었거나 설치되지 않음)`];
+  if (entry.status === "unavailable") return [`[@${id}] 사용할 수 없음(${reason || "비활성화되었거나 설치되지 않음"})`];
   if (entry.status === "skipped") return [`[@${id}] 건너뜀(${entry.reason})`];
   if (entry.status === "failed") {
     const lines = [`[@${id}] 실패(${entry.stopReason})`, entry.error.slice(0, 1000)];
@@ -171,7 +176,8 @@ class OrchestrationMethods {
       const workerIds = mentionedIds.filter((id) => available.has(id));
       const unavailableIds = mentionedIds.filter((id) => !available.has(id));
       if (workerIds.length === 0) {
-        this.endOrchestration(`⟦${unavailableIds.join(", ")}⟧을 부를 수 없어 맡기지 못했습니다.`);
+        const reasons = [...new Set(unavailableIds.map((id) => unavailableReasonOf(this.findAgent(id))).filter(Boolean))];
+        this.endOrchestration(`⟦${unavailableIds.join(", ")}⟧을 부를 수 없어 맡기지 못했습니다.${reasons.map((reason) => ` ${reason}`).join("")}`);
         return;
       }
       orch.nudged = false;
@@ -342,7 +348,7 @@ class OrchestrationMethods {
     for (let index = 0; index < upTo; index += 1) {
       if (multi) lines.push(`[${index + 1}단계]`);
       for (const entry of plan.results[index] || []) {
-        lines.push(...renderStageEntry(entry, limit));
+        lines.push(...renderStageEntry(entry, limit, unavailableReasonOf(this.findAgent(entry.id))));
         lines.push("---");
       }
     }

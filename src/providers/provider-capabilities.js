@@ -9,6 +9,8 @@ const claude = require("./claude");
 const codex = require("./codex");
 const agy = require("./agy");
 const { AGY_PAUSED_STATUS, AGY_PAUSED_REASON } = require("./agy-policy");
+// API 모드 대체 레코드의 권한 표. def.permissions는 CLI 모드 표라 대화만을 막는다(agy.js).
+const { PERMISSIONS: GEMINI_API_PERMISSIONS } = require("./gemini-api");
 const { parseClaudeHelpModels } = claude;
 const { probeCodexModelCatalog } = codex;
 const { parseModelListing, probeAgyModelCatalog } = agy;
@@ -270,7 +272,7 @@ function createCapabilityService(options = {}) {
       return {
         id: def.id, name: def.name, color: def.color, aliases: [...def.aliases], status: "absent", reason,
         commandPath: null, needsShell: false, version: null, models: [], modelOptions: [], efforts: [],
-        allowCustomModel: false, supportsImages: false, permissions: def.permissions, guiInstalled: false,
+        allowCustomModel: false, supportsImages: false, permissions: GEMINI_API_PERMISSIONS, guiInstalled: false,
         authStatus: "unauthenticated", authReason: reason, connection: "api-key", installUrl: null, loginCommand: null,
       };
     }
