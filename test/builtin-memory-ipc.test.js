@@ -272,6 +272,21 @@ test("chat:memories:update·delete 뒤 다음 사용자 메시지의 프롬프�
   assert.deepEqual(texts(await app.ask(sessionId, "@claude 배포 일정을 또 알려 줘")), ["배포는 목요일 오후에만 한다"], "고정을 풀면 질문과 맞지 않는 것은 실리지 않는다");
 });
 
+test("분류되지 않음의 기억 탭: 내 기억은 쓰고 읽을 수 있고 프로젝트 기억은 오류이며 파일도 만들지 않는다", async (t) => {
+  const app = makeApp(t);
+  const projectId = UNCATEGORIZED_PROJECT_ID;
+  const bad = await app.invoke("chat:memories:add", { projectId, scope: "project", type: "fact", text: "프로젝트 범위는 없다" });
+  assert.equal(bad.ok, false);
+  assert.match(bad.error, /분류되지 않음/);
+  assert.equal((await app.invoke("chat:memories:list", { projectId, scope: "project" })).ok, false);
+  assert.equal(fs.existsSync(app.dir), false);
+  const added = await app.invoke("chat:memories:add", { projectId, scope: "user", type: "preference", text: "답변은 존댓말로 쓴다" });
+  assert.deepEqual([added.ok, added.action, added.record.pinned], [true, "added", true]);
+  const listed = await app.invoke("chat:memories:list", { projectId, scope: "user" });
+  assert.deepEqual([listed.mode, listed.pinnedCount, listed.records.map((record) => record.text)], ["builtin", 1, ["답변은 존댓말로 쓴다"]]);
+  assert.deepEqual(fs.readdirSync(app.dir).filter((name) => name.endsWith(".jsonl")), ["user.jsonl"]);
+});
+
 test("AnchorMind 프로젝트는 누적 요약·AnchorMind 블록·v1.6.1 안내문이 그대로이고, 기억 탭 목록을 불러도 memory/builtin에 파일이 생기지 않는다. 전역이 꺼지면 내장으로 넘어가지 않고 끔이다", async (t) => {
   const remembered = [];
   const anchorMind = {
