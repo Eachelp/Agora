@@ -219,6 +219,13 @@ function runFake() {
     for (const [channel, payload] of liveEvents) chat.webContents.send(channel, payload);
     await until(() => js(chat, "!!document.querySelector('.message.is-live')"), "실행 중 표시");
     await shoot(chat, "chat-live", "chatScroll.scrollTop = chatScroll.scrollHeight");
+    // [프로젝트 기록]의 기억 탭: 기본 모습, 그리고 자세히와 잠든 기억을 펼치고 맨 아래까지 내린 모습. 팝오버는 창 크기가 바뀌면 닫히므로 폭마다 연다.
+    const memoryTab = "workflowButton.click(); [...popover.querySelectorAll('.workflow-tab-button')].find((tab) => tab.textContent === '기억').click();";
+    await shoot(chat, "memory-tab", "(() => {" + memoryTab + "})()");
+    await shoot(chat, "memory-tab-detail", "(async () => {" + memoryTab + "await new Promise((resolve) => setTimeout(resolve, 200));"
+      + "popover.querySelectorAll('.workflow-card')[1].querySelectorAll('button')[3].click(); popover.querySelector('details').open = true;"
+      + "popover.scrollTop = popover.scrollHeight; })()");
+    await js(chat, "closePopover()");
     // Gemini 팝오버에서 API 모드를 끄려 할 때의 알림, 그리고 끈 뒤(CLI 모드) 이 대화만 방에서 Gemini가 빠진 모습.
     // 폭마다 다시 돌므로 블록으로 감싼다(최상위 const는 두 번째에 이미 선언됐다고 던진다).
     const geminiPopover = "agentChips.querySelector('[data-agent-id=\"agy\"]').click();"

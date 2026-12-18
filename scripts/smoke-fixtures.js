@@ -121,11 +121,34 @@ const messages = [
   { id: "m9", authorType: "user", author: "user", ts: at(8), text: "@agy 위 표를 세 줄로 요약해 줘." },
 ];
 
+// 내장 기억 방식이 켜진 프로젝트(기억하기 단추와 기억 탭이 보인다).
+const memory = { memoryMode: "builtin", builtinMemoryOn: true };
 const projects = [
-  { id: "p-agora", name: "Agora 개선", workspace: WORKSPACE, createdAt: at(-900), updatedAt: at(8) },
-  { id: "p-report", name: "연구 보고서", workspace: null, createdAt: at(-800), updatedAt: at(-60) },
-  { id: "uncategorized", name: "분류되지 않음", workspace: null, createdAt: at(-1000), updatedAt: at(-1000) },
+  { id: "p-agora", name: "Agora 개선", workspace: WORKSPACE, createdAt: at(-900), updatedAt: at(8), ...memory },
+  { id: "p-report", name: "연구 보고서", workspace: null, createdAt: at(-800), updatedAt: at(-60), ...memory },
+  { id: "uncategorized", name: "분류되지 않음", workspace: null, createdAt: at(-1000), updatedAt: at(-1000), ...memory },
 ];
+
+// 기억 탭(chat:memories:list)의 고정 자료: 사용자 등급·사용자 발언 근거·AI 추정·고정·잠든 기억이 하나씩, 출처와 이전 판이 있는 것도 있다.
+const memoryRow = (id, type, trust, text, extra = {}) => ({
+  id, type, trust, text, status: "active", pinned: false, createdAt: at(-60 * 24 * 12), updatedAt: at(-60 * 24 * 12), supersedes: null,
+  source: { sessionId: null, messageId: null, author: "user" }, clarity: 0.82, dormant: false, uses: 0, lastUsedAt: 0, history: [], ...extra,
+});
+const memories = {
+  mode: "builtin", readOnly: false, deletedCount: 2, pinnedCount: 1,
+  records: [
+    memoryRow("mem-1", "preference", "user", "답변은 존댓말로, 결론부터 쓴다.", { pinned: true, uses: 4, clarity: 1 }),
+    memoryRow("mem-2", "decision", "grounded", "배포는 금요일 오후에만 한다. 긴급 수정은 승인을 받은 뒤에 한다.", {
+      uses: 2, source: { sessionId: ROOM, messageId: "m2", author: "claude", quote: "배포는 금요일 오후에만 하자" },
+      history: [{ text: "배포는 목요일 오후에만 한다.", trust: "agent", createdAt: at(-60 * 24 * 20) }],
+    }),
+    memoryRow("mem-3", "fact", "agent", "릴리스 노트는 매주 월요일에 공유 폴더에 올라온다.", { source: { sessionId: null, messageId: null, author: "codex" }, clarity: 0.4 }),
+    memoryRow("mem-4", "procedure", "user", "시험과 앱 띄우기는 격리 도구를 거쳐서만 돌린다.", { uses: 1 }),
+    memoryRow("mem-5", "summary", "agent", "토론 요약: 마크다운 보강은 1단계에 넣고, 표 열 정렬은 디자인 토대와 함께 본다.", {
+      dormant: true, clarity: 0.09, source: { sessionId: null, messageId: null, author: "import", file: "p-agora.md" },
+    }),
+  ],
+};
 
 const room = (id, projectId, title, minutes, extra = {}) => ({ id, projectId, title, updatedAt: at(minutes), status: "idle", ...extra });
 const sessionsByProject = {
@@ -220,6 +243,7 @@ async function createFixtures() {
     "chat:appearance:get": () => ({ ok: true, appearance }),
     "chat:usage": () => ({ ok: true, data: usage }),
     "chat:anchormind:status": () => ({ ok: true, status: settings.anchorMind.status }),
+    "chat:memories:list": () => ({ ok: true, ...memories }),
     "settings:get": () => ({ ok: true, data: settings }),
     "settings:usage": () => ({ ok: true, data: settings }),
     "settings:fonts": () => ({ ok: true, data: ["Malgun Gothic", "Segoe UI"] }),
