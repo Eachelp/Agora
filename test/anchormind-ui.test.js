@@ -166,7 +166,11 @@ test("프로젝트 설정: '기억 방식'은 내장·AnchorMind·끔이고, Anc
   assert.deepEqual(options(open({ id: "p" }, { enabled: false })), WITHOUT, "앱 전체 스위치가 꺼져 있으면 없다");
   assert.deepEqual(options(open({ id: "p" }, null)), WITHOUT, "상태를 아직 모르면 없다");
   assert.deepEqual(options(open({ id: "p" })), [["builtin", "내장"], ["anchormind", "AnchorMind"], ["off", "끔"]]);
-  assert.deepEqual(options(open({ id: "p", memoryMode: "off" }))[0], ["builtin", "내장(설정에서 꺼짐)"], "내장을 골라 두었는데 실효 방식이 끔");
+  // 설정 창의 내장 기억이 꺼져 있으면(builtinMemoryOn) 어느 방식을 골라 두었든 내장 선택지에 그렇게 적는다. 읽기 전용이라 실효 방식이 끔인 것과는 다르다.
+  for (const stored of [{}, { memoryOff: true }, { anchorMindEnabled: true }]) {
+    assert.deepEqual(options(open({ id: "p", builtinMemoryOn: false, ...stored }))[0], ["builtin", "내장(설정에서 꺼짐)"], JSON.stringify(stored));
+  }
+  assert.deepEqual(options(open({ id: "p", builtinMemoryOn: true, memoryMode: "off" }))[0], ["builtin", "내장"]);
 
   assert.deepEqual(await save(open({ id: "p" })), {}, "건드리지 않으면 보내지 않는다");
   assert.deepEqual(await save(open({ id: "p" }), "anchormind"), { anchorMindEnabled: true });

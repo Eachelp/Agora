@@ -169,12 +169,12 @@ function openProjectSettings(anchor, project) {
     const recordInitial = record.value;
 
     // 기억 방식: 내장 / AnchorMind / 끔(설계 11.4). AnchorMind는 앱 전체 스위치를 켰거나 이 프로젝트가 이미 쓰고 있을 때만 두고,
-    // 미분류에는 두지 않는다(서로 관계없는 대화가 섞인다. main도 막는다). 내장을 골라 두었는데 실효 방식이 끔이면 설정 창의 내장 기억이 꺼진 것이다.
+    // 미분류에는 두지 않는다(서로 관계없는 대화가 섞인다. main도 막는다). 설정 창의 내장 기억이 꺼져 있으면 내장 선택지에 그렇게 적는다.
     const memoryInitial = project.memoryOff === true ? "off" : project.anchorMindEnabled === true ? "anchormind" : "builtin";
     const anchorMindOn = anchorMindStatus?.enabled === true;
     const memoryMode = document.createElement("select");
     for (const [value, label] of [
-      ["builtin", memoryInitial === "builtin" && project.memoryMode === "off" ? "내장(설정에서 꺼짐)" : "내장"],
+      ["builtin", project.builtinMemoryOn === false ? "내장(설정에서 꺼짐)" : "내장"],
       ...(project.id !== "uncategorized" && (anchorMindOn || memoryInitial === "anchormind") ? [["anchormind", anchorMindOn ? "AnchorMind" : "AnchorMind(애드온 꺼짐)"]] : []),
       ["off", "끔"],
     ]) {
