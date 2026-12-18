@@ -121,11 +121,11 @@ function pickScope(store, scope, query, now, maxCount, maxChars) {
   candidates.sort((a, b) => b.rank - a.rank || b.record.createdAt - a.record.createdAt);
   const awake = candidates.filter((c) => !c.dormant);
   // 지침 후보는 문턱을 넘은 깨어 있는 선호·결정 중 사용자가 쓰거나 근거가 있는 것 가운데 순위가 가장 높은 하나다.
-  // 그것이 아직 안 들어갔으면 일치 칸이 건수 한 칸을 남겨 둔다.
+  // 그것이 아직 안 들어갔고 글자 예산에도 들면 일치 칸이 건수 한 칸을 남겨 둔다.
   const guide = awake.find((c) => GUIDE_TYPES.has(c.record.type) && c.record.trust !== "agent");
   for (const c of awake) {
     if (!c.exact) continue;
-    if (guide && c !== guide && !has(guide.record) && picked.length === maxCount - 1) continue;
+    if (guide && c !== guide && !has(guide.record) && picked.length === maxCount - 1 && chars + guide.record.text.length <= maxChars) continue;
     add(c.record, "match");
   }
   if (guide) add(guide.record, "guide");

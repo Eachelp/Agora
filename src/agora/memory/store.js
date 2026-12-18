@@ -97,10 +97,16 @@ function createMemoryStore({ dir, now = Date.now }) {
   // 고르기가 이 객체를 키로 특징을 캐시하므로, 바뀐 레코드는 늘 새 객체로 넣는다.
   function remember(state, record, status) {
     const view = Object.freeze({ ...record, status });
+    const key = textKey(view.text);
     state.records.set(view.id, view);
-    if (status === "active") state.activeTexts.set(textKey(view.text), view.id);
-    else if (state.activeTexts.get(textKey(view.text)) === view.id) state.activeTexts.delete(textKey(view.text));
-    if (status === "deleted") state.deletedTexts.add(textKey(view.text));
+    if (status === "active") state.activeTexts.set(key, view.id);
+    else if (state.activeTexts.get(key) === view.id) {
+      // 대체는 다른 active와 같은 글이 될 수 있어(겹침을 보지 않는다) 같은 글의 active가 둘일 수 있다. 남은 것으로 다시 채운다.
+      // ponytail: 이때만 범위를 한 번 훑는다. 지우기·대체가 잦아지면 글 → id 여럿의 표로 바꾼다.
+      state.activeTexts.delete(key);
+      for (const r of state.records.values()) if (r.status === "active" && textKey(r.text) === key) state.activeTexts.set(key, r.id);
+    }
+    if (status === "deleted") state.deletedTexts.add(key);
     return view;
   }
 
@@ -184,9 +190,15 @@ function createMemoryStore({ dir, now = Date.now }) {
       if (!text) return refused("empty");
       const same = state.records.get(state.activeTexts.get(textKey(text)));
       if (same) {
-        if (TRUST_RANK[input.trust] > TRUST_RANK[same.trust]) return { action: "raised", record: store.replace(scope, same.id, input).record };
+        // 손으로 넣는 고정 선호(11.2)가 같은 글을 올리거나 겹쳐도 고정이 빠지지 않게 한다.
+        const pin = (record) => (input.pinned === true && !record.pinned ? store.setPinned(scope, record.id, true) : record);
+        if (TRUST_RANK[input.trust] > TRUST_RANK[same.trust]) {
+          // 남은 같은 글을 올리는 것도 지운 글을 되살리는 일이면 replace가 deleted로 거절한다.
+          const result = store.replace(scope, same.id, input);
+          return result.action === "refused" ? result : { action: "raised", record: pin(result.record) };
+        }
         store.recordUse(scope, [same.id]);
-        return { action: "deduped", record: same };
+        return { action: "deduped", record: pin(same) };
       }
       // 사용자가 지운 글을 에이전트가 대화 기록을 보고 다시 남기지 못하게 한다(CodePet store.js:160-166의 forgotten).
       if (input.trust !== "user" && state.deletedTexts.has(textKey(text))) return refused("deleted");
@@ -203,6 +215,8 @@ function createMemoryStore({ dir, now = Date.now }) {
       if (TRUST_RANK[input.trust] < TRUST_RANK[target.trust]) return refused("lower_trust");
       const text = cleanText(input.text ?? target.text);
       if (!text) return refused("empty");
+      // add의 3과 같다. 없으면 4.1의 대체 칸이 사용자가 지운 글을 되살리는 길이 된다.
+      if (input.trust !== "user" && state.deletedTexts.has(textKey(text))) return refused("deleted");
       // 한 줄이라 쓰는 도중에 꺼져도 "둘 다 active"가 남지 않는다. 옛 레코드는 다시 쓰지 않는다.
       const record = putRecord(scope, state, newRecord({ ...input, type: input.type ?? target.type }, text, { pinned: target.pinned, supersedes: target.id }));
       const previous = remember(state, target, "superseded");

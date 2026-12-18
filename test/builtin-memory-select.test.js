@@ -97,6 +97,8 @@ test("질의 쪽 앞머리(배포에는·배포할)는 맞고 기억 쪽 앞머�
   assert.deepEqual(pick(store, "회의 언제야"), []);
   // 3자 이상 한글은 붙여 쓴 글 속에서도 정확 일치다.
   assert.equal(pick(store, "스모크테스트 언제 돌려?")[0].selectedBy, "match");
+  // 질의는 앞 2,000자만 본다(6.1).
+  assert.deepEqual(pick(store, `${" ".repeat(2000)}배포`), []);
 });
 
 test("고정 → 일치 → 지침 → 연상 → 잠든 기억 순서와 지침 칸 예약", () => {
@@ -120,6 +122,16 @@ test("고정 → 일치 → 지침 → 연상 → 잠든 기억 순서와 지침
   const reserved = build([...matches.map((text) => ({ text })), { text: "답변은 존댓말로 쓴다", type: "preference", trust: "grounded" }]);
   const got = texts(pick(reserved, "배포 금요일 회의 화요일 견적서 부가세 백업 드라이브 로그 크기 토큰 환경변수 존댓말"));
   assert.deepEqual(got, [...matches.slice(1).reverse(), "답변은 존댓말로 쓴다"]);
+  // 지침 후보가 글자 예산에 들지 않으면 칸을 남기지 않는다.
+  const wide = build([...["a", "b", "c", "d", "e", "f"].map((x) => ({ text: pad(`${x}1 ${x}2`, 250) })), { text: pad("g1", 300), type: "preference", trust: "grounded" }]);
+  assert.equal(pick(wide, "a1 a2 b1 b2 c1 c2 d1 d2 e1 e2 f1 f2 g1").length, 6);
+
+  // agent 등급 선호와 잠든 선호는 지침 후보가 아니다.
+  const notGuides = build([
+    { text: "답변은 존댓말로 쓴다", type: "preference" },
+    { text: "결론부터 먼저 쓴다", type: "preference", trust: "grounded", at: NOW - 600 * DAY },
+  ]);
+  assert.deepEqual(pick(notGuides, "존댓말투 결론부터").map((p) => [p.selectedBy, p.record.text]), [["assoc", "답변은 존댓말로 쓴다"]]);
 });
 
 test("건수·글자 예산을 넘는 항목은 건너뛴다", () => {
@@ -136,15 +148,19 @@ test("건수·글자 예산을 넘는 항목은 건너뛴다", () => {
   assert.deepEqual(project.map((p) => p.record.text.split(" ")[0]), ["d1", "c1", "b1", "a1", "e1", "g1"]);
   assert.equal(project.reduce((sum, p) => sum + p.record.text.length, 0), 1500);
   assert.equal(picked.filter((p) => p.scope === "user").length, 4);
+
+  // 고정은 updatedAt 최근 순으로 예산을 먼저 쓰고, 다 채우면 맞는 기억이 실릴 자리가 없다(6.4).
+  const pinnedFull = build([...[3, 1, 6, 2, 7, 5, 4].map((n) => ({ text: `고정 ${n}`, pinned: true, at: NOW - n * DAY })), { text: "m1 맞는 기억" }]);
+  assert.deepEqual(texts(pick(pinnedFull, "m1")), [1, 2, 3, 4, 5, 6].map((n) => `고정 ${n}`));
 });
 
 test("요약은 범위마다 2건까지", () => {
   const store = build([
     { text: "s0 고정한 요약", type: "summary", pinned: true },
-    ...["s1", "s2", "s3", "s4"].map((word) => ({ text: `${word} 토론 요약 조각`, type: "summary" })),
     { text: "f1 사실 하나" },
+    ...["s1", "s2", "s3", "s4"].map((word) => ({ text: `${word} 토론 요약 조각`, type: "summary" })),
   ]);
-  // 고정한 요약은 세지 않는다. 요약은 사실보다 중요도가 낮아 f1 뒤에 온다.
+  // 고정한 요약은 세지 않는다. 점수가 같아도 요약은 사실보다 중요도가 낮아(선명도) 먼저 넣은 f1 뒤에 온다.
   const picked = pick(store, "s0 s1 s2 s3 s4 f1");
   assert.deepEqual(picked.map((p) => [p.selectedBy, p.record.text.split(" ")[0]]), [["pinned", "s0"], ["match", "f1"], ["match", "s4"], ["match", "s3"]]);
 });

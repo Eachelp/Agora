@@ -100,7 +100,8 @@ test("객체가 아니거나 v가 1 이상의 정수가 아닌 줄과 모양이 
 });
 
 test("같은 글은 쓰임만 늘고, 등급이 높으면 올린다", () => {
-  const store = open(makeDir());
+  const dir = makeDir();
+  const store = open(dir);
   const scope = "project-p1";
   const first = store.add(scope, input("배포는 금요일 오후에만 한다."));
   assert.equal(first.action, "added");
@@ -117,6 +118,22 @@ test("같은 글은 쓰임만 늘고, 등급이 높으면 올린다", () => {
   assert.equal(store.add(scope, input("배포는 금요일 오후에만 한다", { trust: "agent" })).action, "deduped");
   assert.equal(store.usage(scope, raised.record.id).count, 2);
   assert.deepEqual(store.add(scope, input(" \n\t ")), refused("empty"));
+
+  // 손으로 넣는 고정 선호(11.2)는 같은 글을 올리거나 겹쳐도 고정으로 남는다.
+  const pinRaise = store.add(scope, input("배포는 금요일 오후에만 한다", { trust: "user", pinned: true }));
+  assert.deepEqual([pinRaise.action, pinRaise.record.pinned], ["raised", true]);
+  const plain = store.add(scope, input("보고서는 표로 쓴다", { trust: "user" })).record;
+  const pinDedupe = store.add(scope, input("보고서는 표로 쓴다", { trust: "user", pinned: true }));
+  assert.deepEqual([pinDedupe.action, pinDedupe.record.id, pinDedupe.record.pinned], ["deduped", plain.id, true]);
+  assert.ok([pinRaise.record.id, plain.id].every((id) => open(dir).get(scope, id).pinned));
+
+  // 대체로 같은 글의 active가 둘이 되어도, 하나를 지우면 남은 것으로 겹침을 판정한다.
+  const older = store.add(scope, input("회의는 화요일이다")).record;
+  const moved = store.add(scope, input("회의는 수요일이다")).record;
+  store.markDeleted(scope, store.replace(scope, moved.id, input("회의는 화요일이다", { trust: "grounded" })).record.id);
+  assert.deepEqual([store.add(scope, input("회의는 화요일이다")).record?.id, open(dir).add(scope, input("회의는 화요일이다")).record?.id], [older.id, older.id]);
+  // 남은 것을 올리는 것도 지운 글을 되살리는 일이라 거절한다.
+  assert.deepEqual(store.add(scope, input("회의는 화요일이다", { trust: "grounded" })), refused("deleted"));
 });
 
 test("지운 글은 사용자 말고는 다시 남기지 못하고, 완전히 지운 뒤에는 풀린다", () => {
@@ -126,8 +143,13 @@ test("지운 글은 사용자 말고는 다시 남기지 못하고, 완전히 �
   store.markDeleted(scope, record.id);
   assert.deepEqual(store.add(scope, input("회의록은 노션에 올린다!")), refused("deleted"));
   assert.deepEqual(store.add(scope, input("회의록은 노션에 올린다", { trust: "grounded" })), refused("deleted"));
+  // 대체(4.1의 대체 칸)로도 되살리지 못한다.
+  const other = store.add(scope, input("회의는 화요일에 연다")).record;
+  assert.deepEqual(store.replace(scope, other.id, input("회의록은 노션에 올린다", { trust: "grounded" })), refused("deleted"));
   const mine = store.add(scope, input("회의록은 노션에 올린다", { trust: "user" }));
   assert.equal(mine.action, "added");
+  // 같은 active 글이 있으면 지운 글 판정보다 겹침 판정이 먼저다.
+  assert.equal(store.add(scope, input("회의록은 노션에 올린다")).action, "deduped");
   store.markDeleted(scope, mine.record.id);
   assert.equal(store.purge(scope), 2);
   assert.equal(store.add(scope, input("회의록은 노션에 올린다")).action, "added");
@@ -146,6 +168,9 @@ test("낮은 등급은 높은 등급을 대체하지 못한다", () => {
   assert.deepEqual(store.replace("user", record.id, input("또 고친다", { trust: "user" })), refused("not_active"));
   store.markDeleted("user", replaced.record.id);
   assert.deepEqual(store.replace("user", replaced.record.id, input("또 고친다", { trust: "user" })), refused("not_active"));
+  // 지운 글로 고쳐 넣는 것은 add의 3처럼 사용자만 한다.
+  const note = store.add("user", input("메모를 남긴다", { trust: "user" })).record;
+  assert.equal(store.replace("user", note.id, input("보고서는 글로 쓴다", { trust: "user" })).action, "replaced");
 });
 
 test("대체는 한 줄이고, 옛 레코드는 읽을 때 superseded가 되며, 고정과 쓰임을 물려받고 이력이 사슬로 남는다", () => {
@@ -155,6 +180,8 @@ test("대체는 한 줄이고, 옛 레코드는 읽을 때 superseded가 되며,
   const old = store.add(scope, input("배포는 금요일에 한다", { pinned: true })).record;
   store.recordUse(scope, [old.id]);
   store.recordUse(scope, [old.id, "없는 id"]);
+  // 마지막 쓴 시각은 recordUse가 부른 now()다. 잠든 기억이 recall로 실린 뒤 깨어나는 것이 이 값에 달렸다(6.5).
+  assert.deepEqual(store.usage(scope, old.id), { count: 2, lastUsedAt: clock });
   const count = logLines(dir, scope).length;
   const { record, previous } = store.replace(scope, old.id, input("배포는 금요일 오후에만 한다", { type: "procedure", trust: "grounded" }));
   assert.equal(logLines(dir, scope).length, count + 1);
@@ -168,6 +195,8 @@ test("대체는 한 줄이고, 옛 레코드는 읽을 때 superseded가 되며,
   assert.deepEqual(store.history(scope, third.id).map((r) => r.id), [third.id, record.id, old.id]);
   // 대체한 새 레코드를 지워도 옛 레코드는 superseded로 남는다.
   store.markDeleted(scope, third.id);
+  // 고정·지우기는 active인 것에만 한다.
+  assert.deepEqual([store.setPinned(scope, old.id, false), store.markDeleted(scope, third.id)], [null, null]);
   const again = open(dir);
   assert.deepEqual(again.history(scope, third.id).map((r) => r.status), ["deleted", "superseded", "superseded"]);
   assert.equal(again.usage(scope, third.id).count, 2);
