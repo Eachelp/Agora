@@ -294,12 +294,15 @@ test("시간 초과면 프로세스 트리를 끝내고, 10분 동안은 새로�
     cwd,
     now: () => clock,
     claudeTimeoutMs: 20,
-    killTreeFn: (child) => killed.push(child),
+    killTreeFn: (child) => { clearInterval(child.alive); killed.push(child); },
     spawnFn: () => {
       const child = new EventEmitter();
       child.stdout = new EventEmitter();
       child.stderr = new EventEmitter();
       child.kill = () => {};
+      // 응답하지 않는 실제 프로세스처럼 끝낼 때까지 이벤트 루프를 붙잡는다.
+      // 시간 초과 타이머는 unref라서, 이것이 없으면 Node 22는 시험이 끝나기 전에 루프를 닫는다.
+      child.alive = setInterval(() => {}, 60_000);
       spawned.push(child);
       return child; // 응답하지 않는다.
     },

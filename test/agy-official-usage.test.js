@@ -64,6 +64,9 @@ function fakeSpawn(reply, { delayMs = 0, onStart = () => {}, onEnd = () => {} } 
     child.stderr = new EventEmitter();
     child.kill = () => {};
     onStart(args);
+    // 답하지 않는 자식은 실제 프로세스처럼 끝낼 때까지 이벤트 루프를 붙잡는다.
+    // 시간 초과 타이머는 unref라서, 이것이 없으면 Node 22는 시험이 끝나기 전에 루프를 닫는다.
+    if (reply === null) child.alive = setInterval(() => {}, 60_000);
     if (reply !== null) {
       setTimeout(() => {
         child.stdout.emit("data", Buffer.from(typeof reply === "function" ? reply(args) : reply));
@@ -271,7 +274,7 @@ test("시간 초과면 프로세스 트리를 끝내고 10분 동안 다시 띄�
   const killed = [];
   const memory = memoryStore();
   const { usage, spawn } = agyService(t, {
-    reply: null, memory, clock: () => clock, agyTimeoutMs: 20, killTreeFn: (child) => killed.push(child),
+    reply: null, memory, clock: () => clock, agyTimeoutMs: 20, killTreeFn: (child) => { clearInterval(child.alive); killed.push(child); },
   });
   await assert.rejects(usage.agy(), /시간 초과/);
   assert.equal(spawn.calls.length, 1);
