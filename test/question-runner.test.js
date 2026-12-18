@@ -1,21 +1,36 @@
 "use strict";
 
 // 질문 도구로 사용자의 답을 기다리는 동안 러너의 실행 시간 제한과 무음 경고가 멈추고, 그 시간이 지표에 따로 남는다.
-// 실제 자식 프로세스(node -e)와 짧은 실시간 타이머로 확인한다(여유를 넉넉히 둔다).
+// 시간 제한이 멈췄다가 다시 걸리는 순서는 가짜 자식과 가짜 시계(mock.timers)로 본다. 실제 자식과 실시간 타이머로 보면
+// 부하가 있을 때 타이머가 늦게 돌아 가끔 실패했다. 나머지는 실제 자식 프로세스(node -e)로 확인한다.
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+const { EventEmitter } = require("node:events");
+const { PassThrough } = require("node:stream");
 const { runAgentProcess } = require("../src/chat/chat-agent-runner");
 const { persistRunMetrics } = require("../src/chat/chat-run-metrics-store");
 const { buildRunMetrics } = require("../src/chat/chat-run-metrics");
 
 const SLOW_CHILD = "setTimeout(() => process.stdout.write('끝'), 800)";
-// 기다림(아래 시험의 1,000ms)이 끝난 뒤에 답을 내는 자식. 시험이 함께 돌아 자식이 늦게 떠도(600ms까지)
-// 시간 제한에 걸리지 않게 여유를 둔다. 예전 값(800ms·제한 500ms)은 여유가 200ms뿐이라 전체 시험 중에 자주 실패했다.
-const WAITED_CHILD = "setTimeout(() => process.stdout.write('끝'), 1300)";
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const flush = () => new Promise((resolve) => setImmediate(resolve));
+
+// pid가 없는 가짜 자식. 시간 초과로 끌 때 실제 taskkill·process.kill에 닿지 않고 child.kill만 불린다.
+function fakeChild() {
+  const child = new EventEmitter();
+  Object.assign(child, { exitCode: null, signalCode: null, killed: false });
+  child.kill = () => {
+    child.killed = true;
+    return true;
+  };
+  child.stdin = new PassThrough();
+  child.stdout = new PassThrough();
+  child.stderr = new PassThrough();
+  return child;
+}
 
 function runSlow(options = {}) {
   return runAgentProcess({
@@ -36,28 +51,38 @@ test("대조: 기다림을 알리지 않으면 짧은 시간 제한에 걸리고
   assert.equal("userWaitingMs" in result.runMetrics, false, "질문을 쓰지 않은 실행의 지표에는 대기 시간 필드가 없다");
 });
 
-test("답을 기다리는 동안은 시간 제한이 멈추고 무음 경고가 나지 않으며, 답이 오면 이어서 끝난다", async () => {
+test("답을 기다리는 동안은 시간 제한이 멈추고 무음 경고가 나지 않으며, 답이 오면 이어서 끝난다", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
+  const child = fakeChild();
   let waiting = false;
   const violations = [];
-  const run = runSlow({
-    argv: ["-e", WAITED_CHILD],
+  const run = runAgentProcess({
+    commandPath: "fake-cli",
+    prompt: "",
+    cwd: os.tmpdir(),
     timeoutMs: 900,
     silenceWarningMs: 100,
+    spawnFn: () => child,
     onEvent: (event) => {
       if (waiting && event.kind === "status" && /분째 응답 없음/.test(event.label)) violations.push(event.label);
     },
   });
-  await sleep(100);
+  t.mock.timers.tick(100);
   waiting = true;
   run.setWaitingUser(true);
-  await sleep(1000); // 총 경과 1,100ms > timeoutMs(900)지만 이 시간은 세지 않는다.
+  t.mock.timers.tick(1000); // 총 경과 1,100ms > timeoutMs(900)지만 이 시간은 세지 않는다.
   waiting = false;
   run.setWaitingUser(false);
+  t.mock.timers.tick(799); // 기다림을 뺀 경과 899ms: 아직 제한 안이다.
+  child.stdout.end("끝");
+  await flush();
+  child.exitCode = 0;
+  child.emit("close", 0);
   const result = await run.promise;
   assert.equal(result.ok, true, "시간 제한으로 죽지 않았다");
   assert.equal(result.text, "끝");
   assert.deepEqual(violations, [], "기다리는 동안 무음 경고가 없다");
-  assert.ok(result.runMetrics.userWaitingMs >= 950, `대기 시간이 따로 남는다: ${result.runMetrics.userWaitingMs}`);
+  assert.equal(result.runMetrics.userWaitingMs, 1000, "대기 시간이 따로 남는다");
   assert.equal(
     result.runMetrics.modelDurationMs,
     result.runMetrics.durationMs - result.runMetrics.userWaitingMs,
@@ -65,24 +90,32 @@ test("답을 기다리는 동안은 시간 제한이 멈추고 무음 경고가 
   );
 });
 
-test("기다림이 끝난 뒤 남은 시간만큼은 다시 제한이 걸린다(제한이 영영 사라지지 않는다)", async () => {
+test("기다림이 끝난 뒤 남은 시간만큼은 다시 제한이 걸린다(제한이 영영 사라지지 않는다)", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const child = fakeChild();
   const run = runAgentProcess({
-    commandPath: process.execPath,
-    argv: ["-e", "setTimeout(() => {}, 5000)"],
+    commandPath: "fake-cli",
     prompt: "",
     cwd: os.tmpdir(),
     timeoutMs: 400,
     silenceWarningMs: 0,
+    spawnFn: () => child,
   });
-  await sleep(100);
+  let settled = false;
+  run.promise.then(() => { settled = true; });
+  t.mock.timers.tick(100);
   run.setWaitingUser(true);
-  await sleep(300);
-  const resumedAt = Date.now();
+  t.mock.timers.tick(300);
   run.setWaitingUser(false);
+  t.mock.timers.tick(299);
+  await flush();
+  assert.equal(settled, false, "남은 300ms가 지나기 전에는 멈추지 않는다");
+  t.mock.timers.tick(1);
+  await flush();
+  assert.equal(settled, true, "남은 300ms가 지나면 멈춘다");
   const result = await run.promise;
   assert.equal(result.timedOut, true);
-  const spent = Date.now() - resumedAt;
-  assert.ok(spent >= 150 && spent < 1500, `남은 약 300ms 뒤에 멈춘다: ${spent}ms`);
+  assert.equal(child.killed, true, "시간 초과로 자식을 끈다");
 });
 
 test("답을 기다리다 끝난 실행도 기다린 시간을 지표에 남기고, 끝난 뒤의 호출은 아무 일도 하지 않는다", async () => {
