@@ -39,3 +39,13 @@ test("글자 크기 토큰은 이름의 px를 --font-scale에 곱한 값이고, 
     for (const [, name] of read(file).matchAll(/var\(--(fs-[\w-]+)\)/g)) assert.ok(defined.has(name), `${file}: --${name}`);
   }
 });
+
+test("창 CSS의 transition은 길이·곡선 리터럴 없이 정의된 전환 토큰만 쓴다", () => {
+  const defined = new Set([...themeCss.matchAll(/--((?:dur|ease)[\w-]*):/g)].map((match) => match[1]));
+  for (const file of ["src/chat.css", "src/settings.css"]) {
+    for (const [, value] of read(file).matchAll(/^\s*transition:([^;]*);/gm)) {
+      assert.doesNotMatch(value.replace(/var\(--[\w-]+\)/g, ""), /\d+(?:\.\d+)?m?s\b|\bease/, `${file}: ${value.trim()}`);
+      for (const [, name] of value.matchAll(/var\(--((?:dur|ease)[\w-]*)\)/g)) assert.ok(defined.has(name), `${file}: --${name}`);
+    }
+  }
+});

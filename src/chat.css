@@ -123,7 +123,7 @@ textarea:focus-visible {
   background: transparent;
   color: var(--on-color);
   outline: none;
-  transition: background-color 100ms;
+  transition: background-color var(--dur-100);
 }
 
 .titlebar-btn:hover {
@@ -211,7 +211,7 @@ textarea:focus-visible {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  transition: background 120ms ease-out;
+  transition: background var(--dur-120) var(--ease-out);
 }
 
 /* 펼치기 버튼 바로 뒤에서는 제목을 왼쪽으로 당기지 않는다(hover 바탕이 버튼에 붙는다). */
@@ -227,7 +227,7 @@ textarea:focus-visible {
   font-weight: 400;
   color: var(--muted);
   opacity: 0;
-  transition: opacity 120ms ease-out;
+  transition: opacity var(--dur-120) var(--ease-out);
 }
 
 .room-title-button:hover {
@@ -263,7 +263,7 @@ textarea:focus-visible {
   font-size: var(--fs-12);
   font-weight: 500;
   user-select: none;
-  transition: border-color 120ms ease-out, background-color 120ms ease-out;
+  transition: border-color var(--dur-120) var(--ease-out), background-color var(--dur-120) var(--ease-out);
 }
 
 .agent-chip:hover {
@@ -547,7 +547,7 @@ textarea:focus-visible {
 .message .message-actions {
   visibility: hidden;
   opacity: 0;
-  transition: opacity 0.12s ease;
+  transition: opacity var(--dur-120) var(--ease);
 }
 
 .message:hover .message-actions,
@@ -588,7 +588,7 @@ textarea:focus-visible {
   background: transparent;
   color: var(--muted);
   font-size: var(--fs-11-5);
-  transition: background-color 120ms ease-out, color 120ms ease-out, opacity 120ms ease-out;
+  transition: background-color var(--dur-120) var(--ease-out), color var(--dur-120) var(--ease-out), opacity var(--dur-120) var(--ease-out);
 }
 
 .message-copy-button:hover,
@@ -686,7 +686,7 @@ textarea:focus-visible {
   color: var(--ink-soft);
   font-size: var(--fs-12);
   font-weight: 600;
-  transition: border-color 120ms ease-out, color 120ms ease-out, background-color 120ms ease-out;
+  transition: border-color var(--dur-120) var(--ease-out), color var(--dur-120) var(--ease-out), background-color var(--dur-120) var(--ease-out);
 }
 
 .discussion-summary-button:hover:not(:disabled) {
@@ -1178,7 +1178,7 @@ textarea:focus-visible {
   box-shadow:
     0 1px 3px color-mix(in srgb, var(--ink) 10%, transparent),
     0 8px 24px color-mix(in srgb, var(--ink) 8%, transparent);
-  transition: box-shadow 150ms ease-out;
+  transition: box-shadow var(--dur-150) var(--ease-out);
 }
 
 .composer-box:focus-within {
@@ -1339,7 +1339,7 @@ textarea:focus-visible {
   overflow: hidden;
   background: var(--sidebar);
   border-right: 1px solid var(--line);
-  transition: width 160ms ease-out, border-color 160ms ease-out;
+  transition: width var(--dur-160) var(--ease-out), border-color var(--dur-160) var(--ease-out);
 }
 
 /* 폭 0에서도 테두리 1px가 남아 창 왼쪽 끝에 사이드바 색 줄이 보였다. */
@@ -1365,7 +1365,7 @@ textarea:focus-visible {
   position: absolute;
   inset: 0 3px;
   background: transparent;
-  transition: background-color 120ms ease-out;
+  transition: background-color var(--dur-120) var(--ease-out);
 }
 
 .sidebar-resizer:hover::before,
@@ -1452,7 +1452,7 @@ textarea:focus-visible {
   border-radius: var(--radius-sm);
   background: var(--hover);
   color: var(--ink-soft);
-  transition: background-color 120ms ease-out, color 120ms ease-out;
+  transition: background-color var(--dur-120) var(--ease-out), color var(--dur-120) var(--ease-out);
 }
 
 .sidebar-toggle:hover,
@@ -1497,7 +1497,7 @@ textarea:focus-visible {
   align-items: center;
   min-width: 0;
   border-radius: var(--radius-sm);
-  transition: background-color 120ms ease-out;
+  transition: background-color var(--dur-120) var(--ease-out);
 }
 
 .project-row:hover {
@@ -1516,7 +1516,7 @@ textarea:focus-visible {
   color: var(--muted);
   font-size: var(--fs-13);
   line-height: 1;
-  transition: transform 120ms ease-out, color 120ms ease-out;
+  transition: transform var(--dur-120) var(--ease-out), color var(--dur-120) var(--ease-out);
 }
 
 .project-caret.is-open {
@@ -1633,7 +1633,7 @@ textarea:focus-visible {
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   border-radius: var(--radius-sm);
-  transition: background-color 120ms ease-out, box-shadow 120ms ease-out;
+  transition: background-color var(--dur-120) var(--ease-out), box-shadow var(--dur-120) var(--ease-out);
 }
 
 .session-item:not(.is-active):hover {
@@ -1737,7 +1737,7 @@ textarea:focus-visible {
   font-size: var(--fs-14);
   line-height: 1;
   opacity: 0.5;
-  transition: opacity 120ms ease-out, background-color 120ms ease-out, color 120ms ease-out;
+  transition: opacity var(--dur-120) var(--ease-out), background-color var(--dur-120) var(--ease-out), color var(--dur-120) var(--ease-out);
 }
 
 .session-item:hover .session-action,
@@ -1801,7 +1801,7 @@ textarea:focus-visible {
   font-size: var(--fs-12-5);
   font-weight: 500;
   text-align: left;
-  transition: background-color 120ms ease-out, color 120ms ease-out;
+  transition: background-color var(--dur-120) var(--ease-out), color var(--dur-120) var(--ease-out);
 }
 
 .foot-button:hover {
@@ -1812,7 +1812,7 @@ textarea:focus-visible {
 .foot-icon {
   flex: none;
   color: var(--muted);
-  transition: color 120ms ease-out;
+  transition: color var(--dur-120) var(--ease-out);
 }
 
 .foot-button:hover .foot-icon {
@@ -1832,7 +1832,7 @@ textarea:focus-visible {
   width: 16px;
   height: 16px;
   color: var(--muted);
-  transition: transform 120ms ease-out;
+  transition: transform var(--dur-120) var(--ease-out);
 }
 
 .usage-fold-toggle.is-open .usage-fold-chevron {
@@ -1852,7 +1852,7 @@ textarea:focus-visible {
   border-radius: var(--radius-sm);
   background: transparent;
   color: var(--muted);
-  transition: background-color 120ms ease-out, color 120ms ease-out;
+  transition: background-color var(--dur-120) var(--ease-out), color var(--dur-120) var(--ease-out);
 }
 
 .foot-action:hover {
@@ -1916,7 +1916,7 @@ textarea:focus-visible {
   border-radius: var(--radius-sm);
   background: transparent;
   text-align: left;
-  transition: background-color 120ms ease-out;
+  transition: background-color var(--dur-120) var(--ease-out);
 }
 
 .usage-strip:hover {
@@ -2052,7 +2052,7 @@ textarea:focus-visible {
   font-size: var(--fs-11-5);
   font-weight: 600;
   padding: 3px 10px;
-  transition: background-color 120ms ease-out, border-color 120ms ease-out, color 120ms ease-out;
+  transition: background-color var(--dur-120) var(--ease-out), border-color var(--dur-120) var(--ease-out), color var(--dur-120) var(--ease-out);
 }
 
 .button-small:hover {
@@ -2517,7 +2517,7 @@ textarea:focus-visible {
   font-size: var(--fs-11);
   font-weight: 500;
   cursor: pointer;
-  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease, box-shadow 120ms ease;
+  transition: background-color var(--dur-120) var(--ease), border-color var(--dur-120) var(--ease), color var(--dur-120) var(--ease), box-shadow var(--dur-120) var(--ease);
 }
 
 .mode-chip:hover {

@@ -119,7 +119,7 @@ input:disabled {
   color: var(--muted);
   text-align: left;
   cursor: pointer;
-  transition: background-color 100ms ease, color 100ms ease;
+  transition: background-color var(--dur-100) var(--ease), color var(--dur-100) var(--ease);
   font-size: var(--fs-13);
   font-weight: 500;
 }
@@ -356,7 +356,7 @@ select:not([size]) {
   background: var(--surface-strong);
   padding: 6px 10px;
   font-size: var(--fs-12-5);
-  transition: all 100ms ease;
+  transition: all var(--dur-100) var(--ease);
 }
 
 input[type="search"]:focus,
@@ -437,7 +437,7 @@ input[type="search"]::placeholder {
   background: var(--preview-bg, var(--surface-strong));
   color: var(--preview-ink, var(--ink));
   position: relative;
-  transition: background 150ms, color 150ms;
+  transition: background var(--dur-150), color var(--dur-150);
 }
 
 .preview-label {
@@ -508,7 +508,7 @@ input[type="search"]::placeholder {
   border-radius: var(--radius-sm);
   background: var(--surface);
   cursor: pointer;
-  transition: all 100ms ease;
+  transition: all var(--dur-100) var(--ease);
 }
 
 .switch-row:hover {
@@ -545,7 +545,7 @@ input[type="search"]::placeholder {
   flex: none;
   border-radius: var(--radius-pill);
   background: var(--line-strong);
-  transition: background-color 120ms ease;
+  transition: background-color var(--dur-120) var(--ease);
 }
 
 .switch-row > i::after {
@@ -557,7 +557,7 @@ input[type="search"]::placeholder {
   height: 14px;
   border-radius: 50%;
   background: var(--surface-strong);
-  transition: transform 120ms ease;
+  transition: transform var(--dur-120) var(--ease);
 }
 
 .switch-row:has(input:checked) > i {
@@ -602,7 +602,7 @@ input[type="search"]::placeholder {
   background: var(--surface-strong);
   color: var(--ink-soft);
   cursor: pointer;
-  transition: background-color 100ms ease, border-color 100ms ease, color 100ms ease;
+  transition: background-color var(--dur-100) var(--ease), border-color var(--dur-100) var(--ease), color var(--dur-100) var(--ease);
 }
 
 .button {
@@ -1129,7 +1129,7 @@ input[type="search"]::placeholder {
   color: var(--ink-soft);
   cursor: pointer;
   outline: none;
-  transition: background-color 100ms;
+  transition: background-color var(--dur-100);
 }
 
 .titlebar-btn:hover {
@@ -1189,7 +1189,7 @@ input[type="search"]::placeholder {
   font-weight: 600;
   padding: 4px 10px;
   cursor: pointer;
-  transition: border-color 120ms ease-out, background 120ms ease-out, color 120ms ease-out;
+  transition: border-color var(--dur-120) var(--ease-out), background var(--dur-120) var(--ease-out), color var(--dur-120) var(--ease-out);
 }
 
 .theme-preset:hover {
@@ -1245,7 +1245,7 @@ input[type="password"] {
   background: var(--surface-strong);
   padding: 6px 10px;
   font-size: var(--fs-12-5);
-  transition: all 100ms ease;
+  transition: all var(--dur-100) var(--ease);
 }
 
 input[type="text"]:focus,
