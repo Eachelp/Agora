@@ -98,6 +98,7 @@ async function loadSettings(api) {
     vm.runInContext(`(function (module) { ${read("src/usage-view.js")} })(module)`, Object.assign(context, exported));
     context.usageView = exported.module.exports;
   }
+  vm.runInContext(read("src/appearance-settings.js"), context, { filename: "src/appearance-settings.js" });
   vm.runInContext(read("src/settings.js"), context, { filename: "src/settings.js" });
   await settle();
   return {

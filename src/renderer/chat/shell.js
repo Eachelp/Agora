@@ -1,3 +1,4 @@
+/* global appearanceSettings */
 // 화면 틀: 응답 방식, 사이드바 너비·접기, 화면 설정 적용, 방 바꾸기와 방별 상태(보류 안내, 실패한 글).
 // chat.html이 chat.js보다 먼저 싣는다. 함수 선언만 있어 싣는 순간 실행되는 코드는 없고, chat.js의 상태를 함께 쓴다.
 
@@ -51,19 +52,8 @@ function finishSidebarResize(event) {
 
 function applyAppearance(appearance) {
   const root = document.documentElement;
-  const fontFamily = appearance && appearance.fontFamily;
-  if (fontFamily) root.style.setProperty("--user-font", `"${fontFamily}"`);
-  else root.style.removeProperty("--user-font");
-
-  const theme = appearance?.uiTheme;
-  for (const key of ["page", "sidebar", "surface", "ink", "muted", "accent", "line"]) {
-    const value = theme?.[key];
-    if (/^#[0-9a-f]{6}$/i.test(String(value || ""))) {
-      root.style.setProperty(`--${key}`, value);
-    } else {
-      root.style.removeProperty(`--${key}`);
-    }
-  }
+  appearanceSettings.applyUserFont(root, appearance?.fontFamily);
+  appearanceSettings.applyUiTheme(root, appearance?.uiTheme);
 
   const nextShowAwaiting = appearance?.showAwaiting !== false;
   if (nextShowAwaiting !== showAwaiting) {

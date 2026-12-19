@@ -1,5 +1,6 @@
-/* global usageView, renderGeminiKey, registerGeminiKeyControls */
+/* global appearanceSettings, usageView, renderGeminiKey, registerGeminiKeyControls */
 const api = window.settingsApi;
+const { DEFAULT_UI_THEME, UI_THEME_KEYS, applyUiTheme, applyUserFont, normalizeHexColor, quoteFontFamily } = appearanceSettings;
 const rootElement = document.documentElement;
 const toastElement = document.querySelector("#toast");
 const fontSelect = document.querySelector("#font");
@@ -17,16 +18,6 @@ let selectedFontSize = 12;
 // 화면을 서버 값으로 마지막에 채운 시점의 설정값. 저장은 여기서 바뀐 항목만 보낸다(아래 changedSettings).
 let loadedSettings = null;
 let toastTimer = null;
-
-const UI_THEME_FIELDS = Object.freeze([
-  { key: "page", defaultValue: "#f6f8fc" },
-  { key: "sidebar", defaultValue: "#eef2f8" },
-  { key: "surface", defaultValue: "#ffffff" },
-  { key: "ink", defaultValue: "#102342" },
-  { key: "muted", defaultValue: "#64748b" },
-  { key: "accent", defaultValue: "#173f78" },
-  { key: "line", defaultValue: "#dbe3ef" },
-]);
 
 function $(selector) {
   return document.querySelector(selector);
@@ -59,48 +50,20 @@ function createProviderMark(provider) {
   return mark;
 }
 
-function quoteFontFamily(fontFamily) {
-  if (!fontFamily) return null;
-  const escaped = String(fontFamily)
-    .replace(/\\/g, "\\\\")
-    .replace(/"/g, '\\"');
-  return `"${escaped}"`;
-}
-
 function createFontOption(label, value, fontFamily = "") {
   const option = new Option(label, value);
   option.style.fontFamily = fontFamily ? quoteFontFamily(fontFamily) : "var(--font-body)";
   return option;
 }
 
-function isHexColor(value) {
-  return /^#[0-9a-fA-F]{6}$/.test(String(value || "").trim());
-}
-
-function applyUiTheme(theme) {
-  for (const field of UI_THEME_FIELDS) {
-    const value = theme?.[field.key];
-    if (isHexColor(value)) {
-      rootElement.style.setProperty(`--${field.key}`, value);
-      if (field.key === "surface") rootElement.style.setProperty("--surface-strong", value);
-    } else {
-      rootElement.style.removeProperty(`--${field.key}`);
-      if (field.key === "surface") rootElement.style.removeProperty("--surface-strong");
-    }
-  }
-}
-
 function applyAppearance(appearance, fontFamily = appearance?.fontFamily || "") {
+  applyUserFont(rootElement, fontFamily);
+  // 설정 창은 제목·견본의 --font-display도 같은 글꼴로 바꾼다(채팅 창은 본문만 바꾼다).
   const quotedFont = quoteFontFamily(fontFamily);
-  if (quotedFont) {
-    rootElement.style.setProperty("--user-font", quotedFont);
-    rootElement.style.setProperty("--font-display", quotedFont);
-  } else {
-    rootElement.style.removeProperty("--user-font");
-    rootElement.style.removeProperty("--font-display");
-  }
+  if (quotedFont) rootElement.style.setProperty("--font-display", quotedFont);
+  else rootElement.style.removeProperty("--font-display");
 
-  applyUiTheme(appearance?.uiTheme);
+  applyUiTheme(rootElement, appearance?.uiTheme);
 
   const fontSize = Number(appearance?.fontSize);
   if (Number.isFinite(fontSize)) {
@@ -256,17 +219,15 @@ function changedSettings(current, loaded) {
 }
 
 function renderUiTheme(theme = {}) {
-  for (const field of UI_THEME_FIELDS) {
-    const value = isHexColor(theme[field.key]) ? theme[field.key].toLowerCase() : field.defaultValue;
-    $(`#ui-${field.key}-color`).value = value;
-    $(`#ui-${field.key}-picker`).value = value;
+  for (const key of UI_THEME_KEYS) {
+    const value = normalizeHexColor(theme[key], DEFAULT_UI_THEME[key]);
+    $(`#ui-${key}-color`).value = value;
+    $(`#ui-${key}-picker`).value = value;
   }
 }
 
 function readUiTheme() {
-  return Object.fromEntries(
-    UI_THEME_FIELDS.map((field) => [field.key, $(`#ui-${field.key}-color`).value.trim()])
-  );
+  return Object.fromEntries(UI_THEME_KEYS.map((key) => [key, $(`#ui-${key}-color`).value.trim()]));
 }
 
 // 기억 애드온 상태. 알약에는 상태 이름만 두고, 이유와 경고는 main이 만든 문장 그대로 아래 안내 줄에 보인다.
@@ -825,31 +786,23 @@ function registerTitlebarControls() {
 }
 
 function registerColorPickerControls() {
-  for (const field of UI_THEME_FIELDS) {
-    const picker = $(`#ui-${field.key}-picker`);
-    const input = $(`#ui-${field.key}-color`);
+  for (const key of UI_THEME_KEYS) {
+    const picker = $(`#ui-${key}-picker`);
+    const input = $(`#ui-${key}-color`);
+    input.placeholder = DEFAULT_UI_THEME[key];
     picker.addEventListener("input", () => {
       input.value = picker.value;
       updateLiveUiTheme();
     });
     input.addEventListener("input", () => {
-      const value = input.value.trim();
-      if (isHexColor(value)) picker.value = value;
+      const color = normalizeHexColor(input.value, "");
+      if (color) picker.value = color;
       updateLiveUiTheme();
     });
   }
 
   function updateLiveUiTheme() {
-    for (const field of UI_THEME_FIELDS) {
-      const value = $(`#ui-${field.key}-color`).value.trim();
-      if (isHexColor(value)) {
-        rootElement.style.setProperty(`--${field.key}`, value);
-        if (field.key === "surface") rootElement.style.setProperty("--surface-strong", value);
-      } else {
-        rootElement.style.removeProperty(`--${field.key}`);
-        if (field.key === "surface") rootElement.style.removeProperty("--surface-strong");
-      }
-    }
+    applyUiTheme(rootElement, readUiTheme());
   }
 
   // 빠른 테마 프리셋: 7개 색 입력 필드를 한 번에 채우고 라이브 반영합니다.
@@ -881,11 +834,11 @@ function registerColorPickerControls() {
     presetButton.addEventListener("click", () => {
       const preset = THEME_PRESETS[presetButton.dataset.preset];
       if (!preset) return;
-      for (const field of UI_THEME_FIELDS) {
-        const value = preset[field.key];
+      for (const key of UI_THEME_KEYS) {
+        const value = preset[key];
         if (!value) continue;
-        $(`#ui-${field.key}-color`).value = value;
-        $(`#ui-${field.key}-picker`).value = value;
+        $(`#ui-${key}-color`).value = value;
+        $(`#ui-${key}-picker`).value = value;
       }
       updateLiveUiTheme();
     });

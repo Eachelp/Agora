@@ -22,7 +22,7 @@ test("설정 창은 전체 UI 색상, 글꼴, 세 provider, 사용량을 제공�
     assert.match(settingsHtml, new RegExp(`id="ui-${key}-picker"`));
     assert.match(settingsHtml, new RegExp(`id="ui-${key}-color"`));
   }
-  assert.match(settingsJs, /const UI_THEME_FIELDS/);
+  assert.match(settingsJs, /const \{[^}]*UI_THEME_KEYS[^}]*\} = appearanceSettings;/);
   assert.match(settingsJs, /uiTheme: readUiTheme\(\)/);
   assert.match(mainJs, /normalizeUiTheme/);
   assert.match(settingsHtml, /id="font-search"/);

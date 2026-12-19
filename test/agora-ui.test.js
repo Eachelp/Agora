@@ -384,8 +384,8 @@ test("좁은 창에서도 상단 줄의 칸 이름이 어긋나지 않는다", (
 
 test("저장된 UI 테마가 채팅 화면의 색상 변수에 적용된다", () => {
   const renderer = chatRendererSource();
-  assert.match(renderer, /appearance\?\.uiTheme/);
-  assert.match(renderer, /root\.style\.setProperty\(`--\$\{key\}`, value\)/);
+  assert.match(renderer, /appearanceSettings\.applyUiTheme\(root, appearance\?\.uiTheme\)/);
+  assert.match(read("src/appearance-settings.js"), /root\.style\.setProperty\(`--\$\{key\}`, color\)/);
 });
 
 test("에이전트 아바타는 애니메이션 캐릭터 대신 공급자 로고를 사용한다", () => {
