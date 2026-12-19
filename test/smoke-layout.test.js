@@ -1,0 +1,37 @@
+"use strict";
+
+// scripts/smoke-layout.js(스모크의 넘침·겹침 판정)를 지킨다.
+// 렌더러 안에서 재는 measureLayout은 실제 화면이 있어야 해서 스모크 실행(npm run smoke)이 시험한다.
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { ALLOWED, KNOWN, judge, staleRules } = require("../scripts/smoke-layout");
+
+const known = [{ scene: /^settings-/, kind: "scroll", key: /^html$/, reason: "알려진 것" }];
+const allowed = [{ scene: /^chat-/, kind: "overlap", key: /^a \| b$/, reason: "허용" }];
+
+test("찾은 것은 알려진 것·허용·실패로 갈리고, 알려진 것은 장면과 종류가 모두 맞아야 빠진다", () => {
+  const used = new Set();
+  const found = [{ kind: "scroll", key: "html" }, { kind: "overlap", key: "a | b" }, { kind: "outside", key: "div.x" }];
+  const settings = judge("settings-general-620", found, used, known, allowed);
+  assert.deepEqual(settings.known.map((item) => item.kind), ["scroll"]);
+  assert.equal(settings.known[0].reason, "알려진 것");
+  assert.deepEqual(settings.allowed, []);
+  assert.deepEqual(settings.failures.map((item) => item.kind), ["overlap", "outside"]);
+
+  const chat = judge("chat-live-560", found, used, known, allowed);
+  assert.deepEqual(chat.allowed.map((item) => item.key), ["a | b"]);
+  assert.deepEqual(chat.failures.map((item) => item.kind), ["scroll", "outside"]);
+});
+
+test("맞아떨어진 적 없는 알려진 줄은 낡은 줄로 알린다", () => {
+  const used = new Set();
+  judge("chat-live-560", [{ kind: "scroll", key: "html" }], used, known, allowed);
+  assert.deepEqual(staleRules(used, known), known);
+  judge("settings-usage-620", [{ kind: "scroll", key: "html" }], used, known, allowed);
+  assert.deepEqual(staleRules(used, known), []);
+});
+
+test("알려진 것과 허용 목록의 모든 줄에 이유가 있고, 알려진 줄에는 고칠 묶음이 적혀 있다", () => {
+  for (const rule of [...KNOWN, ...ALLOWED]) assert.ok(rule.reason.length > 10, String(rule.key));
+  for (const rule of KNOWN) assert.match(rule.until, /^3-[A-F]$/);
+});

@@ -4,7 +4,8 @@
 //   node scripts/smoke.js [--out <폴더>] [--agora-home <폴더>] [--user-data <폴더>]
 //
 // A. 화면 캡처: 실제 chat.html·settings.html을 실제 preload로 띄우고, 메인 쪽은 가짜 IPC(scripts/smoke-fixtures.js)로 답한다.
-//    폭 1000·560으로 찍는다.
+//    채팅은 폭 1000·560, 설정은 폭 1000·620(설정 창의 최소 폭)으로 찍는다. 장면마다 넘침·겹침을 재서(scripts/smoke-layout.js)
+//    --out 폴더의 layout.json에 남기고, 알려진 것(KNOWN)이 아닌 것이 있으면 실패다.
 // B. 실제 켜기: src/main.js를 그대로 격리한 userData·AGORA_HOME으로 켜서 채팅 창이 실리면 찍고 끝낸다. userData의
 //    settings.json에는 geminiApiMode: true를 넣는다(값이 없어도 API 모드지만, 기본값이 바뀌어도 agy를 띄우지 않게 직접 적는다). 자격 증명 저장소는 빈 가짜로 바꿔
 //    실제 키를 읽거나 Google을 부르지 않는다. --agora-home·--user-data로 폴더를
@@ -14,10 +15,12 @@
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+const { judge, measureLayout, staleRules } = require("./smoke-layout");
 
 const ROOT = path.join(__dirname, "..");
 const TIMEOUT_MS = 60000;
-const WIDTHS = [1000, 560];
+const CHAT_WIDTHS = [1000, 560];
+const SETTINGS_WIDTHS = [1000, 620];
 const HEIGHT = 760;
 
 if (!process.versions.electron) runParent();
@@ -90,7 +93,7 @@ function runParent() {
     const fake = await launch("A 화면 캡처(가짜 IPC)",
       [`--user-data-dir=${path.join(base, "fake-user-data")}`, ...switches, __filename],
       { AGORA_SMOKE_MODE: "fake", AGORA_SMOKE_USER_DATA: path.join(base, "fake-user-data") },
-      "settings-usage-560.png");
+      "settings-usage-620.png");
     const real = await launch("B 실제 켜기",
       [`--user-data-dir=${userData}`, ...switches, "-r", __filename, ROOT],
       { AGORA_SMOKE_MODE: "real", AGORA_SMOKE_USER_DATA: userData, AGORA_HOME: agoraHome },
@@ -184,7 +187,7 @@ function runFake() {
 
     const open = async (page, preload) => {
       const win = new BrowserWindow({
-        show: false, width: WIDTHS[0], height: HEIGHT, frame: false, backgroundColor: "#fafafa",
+        show: false, width: CHAT_WIDTHS[0], height: HEIGHT, frame: false, backgroundColor: "#fafafa",
         webPreferences: { preload: path.join(ROOT, "src", preload), contextIsolation: true, nodeIntegration: false, sandbox: true },
       });
       watchErrors(win.webContents, page, errors);
@@ -193,15 +196,24 @@ function runFake() {
       return win;
     };
     const js = (win, source) => win.webContents.executeJavaScript(source);
-    // 폭마다 크기를 바꾸고(script가 있으면 스크롤 등을 한 뒤) 찍는다.
-    const shoot = async (win, prefix, script = "") => {
-      for (const width of WIDTHS) {
+    // 장면마다 넘침·겹침을 재서 모은다(끝에서 layout.json으로 쓰고, 알려진 것이 아닌 것이 있으면 실패로 센다).
+    const used = new Set();
+    const layout = { scenes: {}, known: [], allowed: [], failures: [] };
+    const inspect = (scene, findings) => {
+      const result = judge(scene, findings, used);
+      layout.scenes[scene] = findings.length;
+      for (const kind of ["known", "allowed", "failures"]) layout[kind].push(...result[kind]);
+    };
+    // 폭마다 크기를 바꾸고(script가 있으면 스크롤 등을 한 뒤) 재고 찍는다.
+    const shoot = async (win, prefix, script = "", widths = CHAT_WIDTHS) => {
+      for (const width of widths) {
         win.setSize(width, HEIGHT);
         await until(async () => (await js(win, "innerWidth")) === width, `${prefix} 폭 ${width}`, 5000);
         // 크기가 바뀐 뒤의 자리 맞춤(바닥에 다시 붙이기 등)이 끝난 다음에 스크롤한다.
         await pause(400);
         if (script) await js(win, script);
         await pause(300);
+        inspect(`${prefix}-${width}`, await js(win, `(${measureLayout})()`));
         await capture(win.webContents, `${prefix}-${width}.png`);
       }
     };
@@ -243,9 +255,14 @@ function runFake() {
     await until(() => js(settings, "document.querySelector('#accounts')?.children.length > 0"), "설정 계정 목록");
     for (const section of ["general", "accounts", "usage"]) {
       settings.webContents.send("settings:navigate", section);
-      await shoot(settings, `settings-${section}`);
+      await shoot(settings, `settings-${section}`, "", SETTINGS_WIDTHS);
     }
     settings.destroy();
+    layout.stale = staleRules(used).map((rule) => `${rule.scene} ${rule.kind} ${rule.key}`);
+    fs.writeFileSync(path.join(process.env.AGORA_SMOKE_OUT, "layout.json"), JSON.stringify(layout, null, 2));
+    console.log(`[smoke] 화면 검사: 실패 ${layout.failures.length}, 알려진 것 ${layout.known.length}, 허용 ${layout.allowed.length}`);
+    for (const stale of layout.stale) console.log(`[smoke] 낡은 알려진 줄(고쳐졌으면 scripts/smoke-layout.js에서 지운다): ${stale}`);
+    for (const f of layout.failures) errors.push(`화면 검사 ${f.scene} ${f.kind} ${f.key} ${f.text}`);
     check(true);
     app.quit();
   });
