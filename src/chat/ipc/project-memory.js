@@ -27,11 +27,9 @@ function createProjectMemory(ctx) {
     }
   }
 
-  // 기억을 쓰는 프로젝트인가. 방 정보(roomMeta)에 담지 않고 쓸 때마다 읽는다: 설정 창의 켜기·끄기는 방을 다시 만들지 않는다.
+  // 기억 방식이 AnchorMind인 프로젝트(아니면 null). 판정은 memoryModeOf 한 곳이다. 방 정보(roomMeta)에 담지 않고 쓸 때마다 읽는다: 설정 창의 켜기·끄기는 방을 다시 만들지 않는다.
   function anchorMindProject(projectId) {
-    if (!ctx.anchorMind?.status().enabled || ctx.store?.readOnly) return null;
-    const project = ctx.ensureProjectStore()?.getProject(projectId);
-    return project?.anchorMindEnabled === true && !project.readOnly ? project : null;
+    return memoryModeOf(projectId) === "anchormind" ? ctx.ensureProjectStore().getProject(projectId) : null;
   }
 
   function requireAnchorMindProject(projectId) {
@@ -43,19 +41,20 @@ function createProjectMemory(ctx) {
   }
 
   // 프로젝트의 기억 방식(설계 9.2, 위에서부터 처음 맞는 줄). 두 칸(memoryOff·anchorMindEnabled)이 함께 켜지는 일은 쓰기에서 막는다.
-  function memoryModeOf(projectId) {
-    if (!ctx.store || ctx.store.readOnly) return "off";
-    const project = ctx.ensureProjectStore()?.getProject(projectId);
-    if (!project || project.readOnly || project.memoryOff === true) return "off";
+  // 목록처럼 프로젝트를 이미 읽었으면 memoryModeOfProject에 객체를 넘기고(다시 읽지 않는다), 설정 창의 내장 스위치 값도 넘겨 한 번만 읽는다.
+  function memoryModeOfProject(project, builtinOn) {
+    if (!ctx.store || ctx.store.readOnly || !project || project.readOnly || project.memoryOff === true) return "off";
     // AnchorMind 프로젝트는 전역이 꺼져도 내장으로 넘어가지 않는다(두 방식을 서로 옮기지 않는다).
     if (project.anchorMindEnabled === true) return ctx.anchorMind?.status().enabled ? "anchormind" : "off";
-    return ctx.options.builtinMemoryOn?.() ? "builtin" : "off";
+    return (builtinOn ?? ctx.options.builtinMemoryOn?.()) ? "builtin" : "off";
   }
+
+  const memoryModeOf = (projectId) => (!ctx.store || ctx.store.readOnly ? "off" : memoryModeOfProject(ctx.ensureProjectStore()?.getProject(projectId)));
 
   // 이 프로세스에서 Memory Bank(.md)를 들여온 프로젝트(설계 10절). 방식 조건으로 건너뛴 프로젝트는 넣지 않아, 내장으로 바꾼 뒤에 들여온다.
   const bankImported = new Set();
 
-  // 내장 기억 { store, scope } 또는 null(설계 3.6). 기억 탭(2-D)도 ctx로 부른다. 미분류를 걸러 내는 곳은 이 함수 하나다(코어는 미분류를 모른다).
+  // 내장 기억 { store, scope } 또는 null(설계 3.6). 기억 탭도 ctx로 부른다. 미분류를 걸러 내는 곳은 이 함수 하나다(코어는 미분류를 모른다).
   function builtinScopeOf(projectId, which = "project") {
     const store = ctx.ensureBuiltinMemory();
     if (!store) return null;
@@ -76,14 +75,15 @@ function createProjectMemory(ctx) {
   // 방의 프로젝트(없거나 지워진 프로젝트를 가리키는 옛 방은 미분류)와 그 방식. 내장 코어에는 미분류 대신 null을 넘긴다.
   function roomMemory(sessionId) {
     const projectId = ctx.projectIdForMeta(ctx.store.readMeta(sessionId));
-    return { mode: memoryModeOf(projectId), coreProjectId: builtinScopeOf(projectId) ? projectId : null };
+    return { mode: memoryModeOf(projectId), projectId, coreProjectId: builtinScopeOf(projectId) ? projectId : null };
   }
 
-  // 내장 기억 쓰기 실패는 방마다 한 번 알리고, 그 방에서 다시 저장되면 다음 실패를 또 알린다(rememberInBackground와 같은 규칙).
-  function builtinSaved(sessionId, error) {
-    const noticeKey = `builtin:${sessionId}`;
+  // 기억 쓰기 실패는 방마다 한 번 알리고, 그 방에서 다시 저장되면 다음 실패를 또 알린다(rememberInBackground와 같은 규칙).
+  // AnchorMind 방식의 동기 오류도 rememberMemoryFor를 거쳐 여기로 온다.
+  function memorySaved(sessionId, error) {
+    const noticeKey = `memory:${sessionId}`;
     if (!error) return ctx.saveFailureNoticed.delete(noticeKey);
-    console.warn("[agora] 내장 기억 저장 실패:", error?.message || error);
+    console.warn("[agora] 기억 저장 실패:", error?.message || error);
     if (!ctx.saveFailureNoticed.has(noticeKey) && ctx.showSystemNotice(`기억을 저장하지 못했습니다. (${error?.message || error})`, sessionId)) {
       ctx.saveFailureNoticed.add(noticeKey);
     }
@@ -93,8 +93,9 @@ function createProjectMemory(ctx) {
   // 0건이어도 Promise를 돌려 안내문이 붙게 한다. 이음매는 던지거나 reject하면 안 되므로 계산이 던지면 이유를 단 빈 블록을 준다.
   function recallMemoryFor(sessionId, text) {
     try {
-      const { mode, coreProjectId } = roomMemory(sessionId);
-      if (mode === "anchormind") return recallAnchorMemory(sessionId, text);
+      const { mode, projectId, coreProjectId } = roomMemory(sessionId);
+      // 꺼진 서버는 입구(anchorMind.recall)가 켠다.
+      if (mode === "anchormind") return String(text || "").trim() ? ctx.anchorMind.recall({ projectId, text }) : null;
       if (mode !== "builtin") return null;
       const store = ctx.ensureBuiltinMemory();
       const picked = selectForTurn(store, { projectId: coreProjectId, query: text });
@@ -127,7 +128,7 @@ function createProjectMemory(ctx) {
       const results = acceptRemembered(ctx.ensureBuiltinMemory(), {
         projectId: coreProjectId, items, userMessages, source: { sessionId, messageId, author: messages[at]?.author || null },
       });
-      builtinSaved(sessionId);
+      memorySaved(sessionId);
       // 사용자 등급은 덮지 못해 옆에 새로 남았다. 사람이 기억 탭에서 고치도록 방마다 한 번만 알린다(5.1의 4).
       const conflict = results.find((result) => result.conflict)?.conflict;
       const noticeKey = `builtin-conflict:${sessionId}`;
@@ -136,16 +137,8 @@ function createProjectMemory(ctx) {
         ctx.saveFailureNoticed.add(noticeKey);
       }
     } catch (error) {
-      builtinSaved(sessionId, error);
+      memorySaved(sessionId, error);
     }
-  }
-
-  // 방이 사용자 메시지마다 한 번 부른다(같은 메시지로 이어진 차례는 방이 결과를 다시 쓴다). 꺼져 있으면 방 정보를
-  // 읽기 전에 동기로 null — 방은 Promise를 받았을 때만 기다리므로 차례 순서가 지금과 같다. 꺼진 서버는 입구가 켠다.
-  function recallAnchorMemory(sessionId, text) {
-    if (!ctx.anchorMind.status().enabled || !String(text || "").trim()) return null;
-    const project = anchorMindProject(ctx.store.readMeta(sessionId)?.projectId);
-    return project ? ctx.anchorMind.recall({ projectId: project.id, text }) : null;
   }
 
   // 기록관 요약·확정된 결정·AI가 고른 기억을 AnchorMind에도 남긴다. 기다리지 않고, 실패해도 다시 보내지 않는다(같은 기억이 두 번
@@ -315,10 +308,10 @@ function createProjectMemory(ctx) {
     if (!target) return null;
     try {
       const saved = chunkText(summary).map((text) => target.store.add(target.scope, { type: "summary", text, trust: "agent", source }));
-      builtinSaved(source.sessionId);
+      memorySaved(source.sessionId);
       return saved.find((result) => result.record)?.record.id || null;
     } catch (error) {
-      builtinSaved(source.sessionId, error);
+      memorySaved(source.sessionId, error);
       return null;
     }
   }
@@ -329,6 +322,7 @@ function createProjectMemory(ctx) {
     anchorMindProject,
     requireAnchorMindProject,
     memoryModeOf,
+    memoryModeOfProject,
     builtinScopeOf,
     recallMemoryFor,
     rememberMemoryFor,

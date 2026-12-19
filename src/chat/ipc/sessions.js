@@ -127,7 +127,7 @@ function createSessionList(ctx) {
     return {
       // 프로젝트마다 실효 기억 방식(내장·AnchorMind·끔)과 설정 창의 내장 기억 스위치. 기억 방식 선택 상자와 기억 표시가 읽는다(설계 9.4, 11.4).
       projects: (ctx.ensureProjectStore()?.listProjects() || []).map((project) => ({
-        ...project, memoryMode: ctx.memoryModeOf(project.id), builtinMemoryOn,
+        ...project, memoryMode: ctx.memoryModeOfProject(project, builtinMemoryOn), builtinMemoryOn,
       })),
       workflow: ctx.workflowForProject(activeProjectId),
       activeProjectId,

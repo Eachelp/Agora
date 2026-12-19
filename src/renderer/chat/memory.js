@@ -6,6 +6,7 @@ function memoryTrustLabel(trust) {
   return { user: "사용자", grounded: "사용자 발언", agent: "AI 추정" }[trust];
 }
 
+// 이 폴더의 파일은 함수 선언만 둔다(chat-renderer-bundle 시험). 그래서 고정 글도 함수다.
 function memoryPinHint() {
   return "고정한 기억만 질문과 상관없이 늘 실립니다";
 }
@@ -156,11 +157,11 @@ function loadMemoryPanel(panel, project) {
       return;
     }
     deletedCount = result.deletedCount;
-    modeLine.textContent = result.mode === "builtin"
-      ? "내장 기억 · 대화에 실림"
-      : "지금은 대화에 실리지 않음 · 프로젝트 설정의 기억 방식과 설정의 내장 기억을 확인하세요";
-    modeLine.classList.toggle("is-warning", result.mode !== "builtin");
-    // 한 번에 싣는 한도(6.4): 미분류의 개인 범위만 프로젝트 범위와 같다.
+    modeLine.textContent = result.mode === "builtin" ? "내장 기억 · 대화에 실림"
+      : result.mode === "anchormind" ? "AnchorMind 방식이라 내장 기억은 대화에 싣지 않음"
+        : "지금은 대화에 실리지 않음 · 프로젝트 설정의 기억 방식과 설정의 내장 기억을 확인하세요";
+    modeLine.classList.toggle("is-warning", result.mode === "off");
+    // 한 번에 싣는 한도(6.4): 미분류의 개인 범위만 프로젝트 범위와 같다. 예산을 바꾸면 select.js의 selectForTurn과 함께 고친다.
     pinLine.textContent = `${memoryPinHint()} · 고정 ${result.pinnedCount}건 / 한 번에 ${scope === "user" && !uncategorized ? "4건·900자" : "6건·1,500자"}까지`;
     const card = (item) => memoryCard(item, { project, scope, writable: !result.readOnly, refresh });
     const asleep = result.records.filter((item) => item.dormant);

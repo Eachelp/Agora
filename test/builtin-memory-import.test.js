@@ -1,6 +1,6 @@
 "use strict";
 
-// Memory Bank 들여오기(설계 10절, 2-E). import.js는 임시 폴더의 실제 store로, 배선(builtinScopeOf의 한 번 들여오기)은
+// Memory Bank 들여오기(설계 10절). import.js는 임시 폴더의 실제 store로, 배선(builtinScopeOf의 한 번 들여오기)은
 // 실제 프로젝트 저장소·Memory Bank와 진짜 createProjectMemory(방은 가짜 ctx)로 본다.
 const test = require("node:test");
 const assert = require("node:assert/strict");

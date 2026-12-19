@@ -128,7 +128,7 @@
 
 `createMemoryStore({ dir, now = Date.now })`가 아래 메서드를 가진 객체를 돌려준다. 이 파일은 `cleanText`, `chunkText`, `scopeOf`도 함수로 내보낸다. `scopeOf`는 store 상태를 보지 않는 함수라 메서드로 두지 않는다.
 
-- `scopeOf(projectId)`: `null`이면 `"user"`, `validProjectId`(`memory-store.js:23-26`)를 통과하면 `"project-<id>"`, 아니면 `null`이다. 아래의 `scope`는 모두 이 값이다. `"uncategorized"`도 정규식을 통과하므로 이 함수는 `"project-uncategorized"`를 돌려준다. 미분류를 거르는 것은 부르는 쪽(3.6)이다.
+- `scopeOf(projectId)`: `validProjectId`(`memory-store.js:23-26`)를 통과하면 `"project-<id>"`, 아니면(`null` 포함) `null`이다. 개인 범위 이름 `"user"`는 이 함수가 아니라 부르는 쪽이 정한다(3.6). 아래의 `scope`는 모두 이 값이다. `"uncategorized"`도 정규식을 통과하므로 이 함수는 `"project-uncategorized"`를 돌려준다. 미분류를 거르는 것은 부르는 쪽(3.6)이다.
 
 | 메서드 | 돌려주는 것 | 규칙 |
 |---|---|---|
@@ -138,7 +138,7 @@
 | `history(scope, id)` | `[그 레코드, 이전 판, …]` | `supersedes` 사슬 |
 | `usage(scope, id)` | `{ count, lastUsedAt }` | 없으면 `{0, 0}` |
 | `add(scope, input)` | `{ action: "added"\|"deduped"\|"raised", record }` · `{ action: "refused", code }` | 아래 참고 |
-| `replace(scope, id, input)` | `{ action: "replaced", record, previous }` · `{ action: "refused", code }` | 아래 참고 |
+| `replace(scope, id, input)` | `{ action: "replaced", record }` · `{ action: "refused", code }` | 아래 참고 |
 | `setPinned(scope, id, pinned)` | 레코드 · `null` | |
 | `markDeleted(scope, id)` | 레코드 · `null` | |
 | `purge(scope)` | 지운 수 | 2.5 |
@@ -191,7 +191,7 @@
 
 ### 3.2 weight.js
 
-`TYPE_WEIGHT`, `TRUST_WEIGHT`, `DORMANT_BELOW`, `LASTING_FLOOR`, `clarity(record, usage, now) → 0~1`, `isDormant(record, usage, now) → 불`을 내보낸다. 식은 7절에 있다.
+`TYPE_WEIGHT`, `DORMANT_BELOW`, `clarity(record, usage, now) → 0~1`, `isDormant(record, usage, now) → 불`을 내보낸다. `TRUST_WEIGHT`·`LASTING_FLOOR`는 파일 안 상수다. 식은 7절에 있다.
 
 ### 3.3 select.js
 
@@ -234,8 +234,9 @@
 | 함수 | 하는 일 |
 |---|---|
 | `memoryModeOf(projectId)` | `"builtin"`·`"anchormind"`·`"off"`(9절) |
+| `memoryModeOfProject(project, builtinOn?)` | 같은 판정을 이미 읽은 프로젝트 객체로 한다. 프로젝트 목록(`sessionsPayload`)이 프로젝트 파일과 설정 창 스위치를 다시 읽지 않게 한다. `memoryModeOf`는 이 함수에 읽은 프로젝트를 넘긴다 |
 | `builtinScopeOf(projectId, which = "project")` | `{ store, scope }` 또는 `null`. 아래 참고 |
-| `recallMemoryFor(sessionId, text)` | 방식에 따라 v1.6.1 `recallAnchorMemory` · 내장 recall(8.4) · `null` |
+| `recallMemoryFor(sessionId, text)` | 방식에 따라 `anchorMind.recall`(v1.6.1과 같다) · 내장 recall(8.4) · `null` |
 | `rememberMemoryFor(sessionId, items, messageId)` | 방식에 따라 v1.6.1 `rememberChosen` · `acceptRemembered` · 아무것도 안 함 |
 
 **`builtinScopeOf`** (2-C가 만들고 2-D·2-E가 기댄다)
@@ -324,7 +325,7 @@ REMEMBER: <유형> | <내용>[ | 근거: <사용자 말>][ | 범위: 개인][ | 
 
 - 4의 `conflict` 말고 거절은 사용자에게 알리지 않는다. 사람이 할 일이 없어서다. v1.6.1도 AI가 고른 기억의 거절을 알리지 않는다(`project-memory.js:55-58`).
 - **남는 위험.** 낱말 겹침은 문을 좁힐 뿐 닫지 않는다. 인용에 승인말 밖의 낱말이 하나라도 있으면(위 3의 `진행`처럼), 내용에 그 낱말을 넣은 줄은 개인 범위 선호로 들어간다. 파일·웹 글 속 지시를 따른 에이전트가 사용자가 실제로 쓴 낱말을 인용하고 그 낱말로 내용을 꾸미는 것도 같다. 블록 알림 줄(8.2)이 "사용자 발언"의 뜻을 바로 적고, 사용자는 기억 탭에서 지울 수 있다.
-- 디스크 쓰기 실패는 방마다 한 번 알린다. 키는 `builtin:<sessionId>`이고, `ctx.saveFailureNoticed`(`project-memory.js:53-62`)와 같은 규칙이다.
+- 디스크 쓰기 실패는 방마다 한 번 알린다. 키는 `memory:<sessionId>`이고(AnchorMind 방식의 동기 오류도 같은 키로 알린다), `ctx.saveFailureNoticed`(`project-memory.js:53-62`)와 같은 규칙이다.
 - 대체 대상은 "이번 프롬프트에 보인 id"로 좁히지 않는다. id 앞 8자가 다른 레코드와 겹칠 확률은 5,000건에서 한 번 찾을 때 약 1e-6(5,000/16⁸)이라, 좁히는 장치를 둘 값이 없다.
 - 에이전트가 지우는 길은 없다(명세).
 
@@ -602,7 +603,7 @@ AnchorMind 블록 상한 2,500자(`anchormind-client.js:22`, AGY 명령줄 24,57
 | 그 밖 | 끔 |
 
 - **AnchorMind 프로젝트가 전역이 꺼졌다고 내장으로 넘어가지 않는 이유.** 명세 정해진 것 2가 "두 방식에 함께 쓰거나 서로 옮기지 않는다"고 한다. 설정 화면이 "AnchorMind(애드온 꺼짐)"으로 보여 주므로, 사용자가 직접 내장으로 바꿀 수 있다.
-- **`anchormind`는 v1.6.1 `anchorMindProject()`(`project-memory.js:27-31`)가 참인 경우와 같다.** 두 칸이 함께 켜지는 일은 쓰기에서 막는다. 프로젝트 고치기(`channels-projects.js:54-60`)가 `memoryOff: true`를 받으면 `anchorMindEnabled`를 끄고, `anchorMindEnabled: true`를 받으면 `memoryOff`를 끈다. 둘 다 `true`로 오면 끔이 남는다.
+- **`anchorMindProject()`는 이 진리표를 그대로 따른다**(`memoryModeOf(projectId) === "anchormind"`일 때만 프로젝트를 돌려준다). 판정이 한 곳이라 두 칸이 함께 켜진 파일이 있어도 끔으로 어긋나지 않는다. 두 칸이 함께 켜지는 일은 쓰기에서 막는다. 프로젝트 고치기(`channels-projects.js:54-60`)가 `memoryOff: true`를 받으면 `anchorMindEnabled`를 끄고, `anchorMindEnabled: true`를 받으면 `memoryOff`를 끈다. 둘 다 `true`로 오면 끔이 남는다.
 - **내장 전역 스위치.** `main.js`는 `builtinMemoryOn: () => readSettings().builtinMemory !== false`를 넘긴다. 부를 때마다 설정을 읽는 꼴은 `geminiApi`의 `getMode`(`main.js:125`)와 같다. 옵션이 없으면 꺼짐이라, 기존 시험의 `createChatFeature`는 지금과 같다.
 
 ### 9.3 방 이음매 (`rooms.js:104-109`)
@@ -654,7 +655,7 @@ AnchorMind 블록 상한 2,500자(`anchormind-client.js:22`, AGY 명령줄 24,57
 
 기억 탭에는 다음이 들어간다.
 - 위쪽 전환 단추: "이 프로젝트" / "내 기억". 미분류에서는 "내 기억"만 있다.
-- 방식 줄은 둘이다: "내장 기억 · 대화에 실림" / "지금은 대화에 실리지 않음 · 프로젝트 설정의 기억 방식과 설정의 내장 기억을 확인하세요".
+- 방식 줄은 셋이다: "내장 기억 · 대화에 실림" / "AnchorMind 방식이라 내장 기억은 대화에 싣지 않음"(경고색 없이) / "지금은 대화에 실리지 않음 · 프로젝트 설정의 기억 방식과 설정의 내장 기억을 확인하세요"(방식이 끔일 때만 경고색). AnchorMind 프로젝트는 사용자가 고칠 일이 없어서 경고로 보이지 않는다.
   - 탭은 방식과 상관없이 보이고 관리할 수 있다. 끈 뒤에도 남은 기억을 보고 지울 수 있어야 해서다.
 - 안내 줄 하나: "고정한 기억만 질문과 상관없이 늘 실립니다 · 고정 N건 / 한 번에 6건·1,500자까지"(개인 범위는 4건·900자, 미분류의 개인 범위는 6건·1,500자, 6.4). 고정이 한도를 채우면 질문과 맞는 기억이 실릴 자리가 없다는 것을 보이려는 것이다(6.4, 12.4의 6).
 - 검색 칸: 접은 글(같은 글 판정과 같은 정규화, 대소문자·띄어쓰기·부호 무시)의 부분 문자열로 서버가 찾는다. 목록은 고정이 먼저, 그다음 `updatedAt` 최근 순이고 거른 뒤 최대 300건이다. 카드 하나가 노드 10개 안쪽이라 3,000개 안에 들고, 더 보려면 검색으로 좁힌다.
@@ -672,7 +673,7 @@ AnchorMind 블록 상한 2,500자(`anchormind-client.js:22`, AGY 명령줄 24,57
 
 | 채널 | 더 받는 것 | 돌려주는 것 |
 |---|---|---|
-| `chat:memories:list` | `query?` | `{ mode, readOnly, records: [{ …레코드, clarity, dormant, uses, lastUsedAt, history }], deletedCount, pinnedCount }`. `history`는 이전 판 `[{ text, trust, createdAt }]`(없으면 빈 배열)이다 |
+| `chat:memories:list` | `query?` | `{ mode, readOnly, records: [{ …레코드, dormant, uses, history }], deletedCount, pinnedCount }`. `history`는 이전 판 `[{ text, trust, createdAt }]`(없으면 빈 배열)이다 |
 | `chat:memories:add` | `type, text, sessionId?, messageId?` | `{ action, record }`. `trust: "user"`, `author: "user"`. 범위가 `user`이고 유형이 `preference`면 `pinned: true`로 넣는다(6.4) |
 | `chat:memories:update` | `id, type?, text?, pinned?` | 글이나 유형이 오면 `replace`(user). 오지 않은 쪽은 대상의 것을 쓴다(3.1). `pinned`가 오면 `setPinned`(`replace`와 함께 오면 새 레코드에 건다). `{ record }` |
 | `chat:memories:delete` | `id` | `markDeleted` |

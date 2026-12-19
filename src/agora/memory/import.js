@@ -23,9 +23,8 @@ function parseEntries(markdown) {
 }
 
 // 새 항목만 들여오고 { imported: 새 항목 수 }를 돌려준다. 처리한 entryId는 import 줄로 남아 완전히 지운 뒤에도 다시 들어오지 않는다.
-// projectId가 없으면(미분류) 들여오지 않는다. scopeOf(null)은 개인 범위라 여기서 막는다.
 function importMemoryBank(store, { projectId, markdown, file }) {
-  const scope = projectId && scopeOf(projectId);
+  const scope = scopeOf(projectId);
   if (!scope) return { imported: 0 };
   const done = store.importedEntryIds(scope);
   const fresh = parseEntries(markdown).filter((entry) => !done.has(entry.id));

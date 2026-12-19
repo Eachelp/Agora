@@ -6,7 +6,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { ROLE_DEFS } = require("../../agora/workflow-store");
-const { TYPE_WEIGHT, clarity, isDormant } = require("../../agora/memory/weight");
+const { TYPE_WEIGHT, isDormant } = require("../../agora/memory/weight");
 const { textKey } = require("../../agora/memory/store");
 
 const MAX_TASK_FILE_BYTES = 256 * 1024;
@@ -333,10 +333,8 @@ function registerWorkflowChannels(ctx) {
           const use = store.usage(scope, record.id);
           return {
             ...record,
-            clarity: clarity(record, use, now),
             dormant: isDormant(record, use, now),
             uses: use.count,
-            lastUsedAt: use.lastUsedAt,
             history: store.history(scope, record.id).slice(1).map(({ text, trust, createdAt }) => ({ text, trust, createdAt })),
           };
         });

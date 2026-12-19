@@ -223,7 +223,7 @@ function runFake() {
     const memoryTab = "workflowButton.click(); [...popover.querySelectorAll('.workflow-tab-button')].find((tab) => tab.textContent === '기억').click();";
     await shoot(chat, "memory-tab", "(() => {" + memoryTab + "})()");
     await shoot(chat, "memory-tab-detail", "(async () => {" + memoryTab + "await new Promise((resolve) => setTimeout(resolve, 200));"
-      + "popover.querySelectorAll('.workflow-card')[1].querySelectorAll('button')[3].click(); popover.querySelector('details').open = true;"
+      + "[...popover.querySelectorAll('.workflow-card')[1].querySelectorAll('button')].find((button) => button.textContent === '자세히').click(); popover.querySelector('details').open = true;"
       + "popover.scrollTop = popover.scrollHeight; })()");
     await js(chat, "closePopover()");
     // Gemini 팝오버에서 API 모드를 끄려 할 때의 알림, 그리고 끈 뒤(CLI 모드) 이 대화만 방에서 Gemini가 빠진 모습.

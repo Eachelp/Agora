@@ -7,8 +7,8 @@ const assert = require("node:assert/strict");
 const { REMEMBER_GUIDE, splitRememberFields, acceptRemembered } = require("../src/agora/memory/intake");
 const { parseRememberLines } = require("../src/chat/control-output");
 
-// intake가 부르는 store 메서드(find·add·replace)를 설계 3.1의 판정 그대로 흉내 낸다. 2-A의 store.js를 기다리지 않으려는 것이다(설계 0절).
-// 가리기·길이는 흉내 내지 않는다(store 시험이 본다). 레코드에 범위(scope)를 달아 어느 범위에 썼는지 본다.
+// intake가 부르는 store 메서드(find·add·replace)를 설계 3.1의 판정 그대로 흉내 낸다. intake.js가 store.js를 부르지 않는 이음매를
+// 시험에서도 지키려는 것이다. 가리기·길이는 흉내 내지 않는다(store 시험이 본다). 레코드에 범위(scope)를 달아 어느 범위에 썼는지 본다.
 const RANK = { agent: 1, grounded: 2, user: 3 };
 const norm = (text) => text.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 
@@ -16,6 +16,12 @@ function fakeStore({ readOnly = [] } = {}) {
   const rows = [];
   const calls = [];
   const live = (scope) => rows.filter((row) => row.scope === scope && row.status === "active" && !rows.some((other) => other.supersedes === row.id));
+  // 지운 글과 지운 기억의 옛 판(대체 조상)의 글도 지운 글이다(store.js의 deletedTexts).
+  const isDeletedText = (scope, text) => rows.some((row) => {
+    if (row.scope !== scope || row.status !== "deleted") return false;
+    for (let at = row; at; at = rows.find((other) => other.id === at.supersedes)) if (norm(at.text) === norm(text)) return true;
+    return false;
+  });
   const store = {
     calls,
     seed: (scope, fields) => rows.push({ scope, type: "preference", trust: "user", status: "active", supersedes: null, ...fields }),
@@ -24,11 +30,12 @@ function fakeStore({ readOnly = [] } = {}) {
       calls.push(["add", scope]);
       if (readOnly.includes(scope)) return { action: "refused", code: "read_only" };
       const same = live(scope).find((row) => norm(row.text) === norm(input.text));
-      if (same && RANK[input.trust] > RANK[same.trust]) return { ...store.replace(scope, same.id, input), action: "raised" };
-      if (same) return { action: "deduped", record: same };
-      if (input.trust !== "user" && rows.some((row) => row.scope === scope && row.status === "deleted" && norm(row.text) === norm(input.text))) {
-        return { action: "refused", code: "deleted" };
+      if (same && RANK[input.trust] > RANK[same.trust]) {
+        const result = store.replace(scope, same.id, input);
+        return result.action === "refused" ? result : { action: "raised", record: result.record };
       }
+      if (same) return { action: "deduped", record: same };
+      if (input.trust !== "user" && isDeletedText(scope, input.text)) return { action: "refused", code: "deleted" };
       const record = { scope, id: `new-${rows.length}`, status: "active", supersedes: null, ...input };
       rows.push(record);
       return { action: "added", record };
@@ -39,9 +46,10 @@ function fakeStore({ readOnly = [] } = {}) {
       const target = live(scope).find((row) => row.id === id);
       if (!target) return { action: "refused", code: rows.some((row) => row.id === id) ? "not_active" : "not_found" };
       if (RANK[input.trust] < RANK[target.trust]) return { action: "refused", code: "lower_trust" };
+      if (input.trust !== "user" && isDeletedText(scope, input.text)) return { action: "refused", code: "deleted" };
       const record = { ...target, ...input, id: `new-${rows.length}`, supersedes: id };
       rows.push(record);
-      return { action: "replaced", record, previous: target };
+      return { action: "replaced", record };
     },
   };
   return store;
@@ -208,6 +216,22 @@ test("store가 거절한 줄(지운 글·읽기 전용)은 ok: false로 돌아�
   assert.deepEqual(store.calls, [["add", "project-p1"]]);
   // 지운 기억은 대체 대상으로 찾히지 않는다
   assert.equal(accept(store, "decision", "배포는 목요일 오전에만 한다 | 근거: 배포는 목요일 오전에 하자 | 대체: 1b9d6bcd", { userMessages }).action, "added");
+  // 대체로도 지운 글을 되살리지 못한다. 거절은 새로 남기는 길로 넘어가지 않고 그대로 돌아온다.
+  store = fakeStore();
+  store.seed("project-p1", { id: "1b9d6bcd-0001", status: "deleted", text: "배포는 금요일 오후에만 한다" });
+  store.seed("project-p1", { id: "1b9d6bcd-0002", type: "decision", trust: "agent", text: "배포는 목요일에 한다" });
+  assert.deepEqual(accept(store, "decision", "배포는 금요일 오후에만 한다 | 근거: 배포는 금요일 오후에만 하자 | 대체: 1b9d6bcd-0002", { userMessages }), { ok: false, code: "deleted" });
+  assert.deepEqual(store.calls, [["replace", "project-p1", "1b9d6bcd-0002"]]);
+  // 지운 기억의 옛 판(조상)의 글도 지운 글이다
+  store = fakeStore();
+  store.seed("project-p1", { id: "a1", type: "decision", text: "배포는 금요일 오후에만 한다" });
+  store.seed("project-p1", { id: "a2", type: "decision", status: "deleted", text: "배포는 금요일 오후 두 시에 한다", supersedes: "a1" });
+  assert.deepEqual(accept(store, "decision", "배포는 금요일 오후에만 한다 | 근거: 배포는 금요일 오후에만 하자", { userMessages }), { ok: false, code: "deleted" });
+  // 같은 글을 올리는 길(raised)도 거절을 그대로 돌려준다
+  store = fakeStore();
+  store.seed("project-p1", { id: "b1", type: "decision", trust: "agent", text: "배포는 금요일 오후에만 한다" });
+  store.seed("project-p1", { id: "b2", type: "decision", status: "deleted", text: "배포는 금요일 오후에만 한다" });
+  assert.deepEqual(accept(store, "decision", "배포는 금요일 오후에만 한다 | 근거: 배포는 금요일 오후에만 하자", { userMessages }), { ok: false, code: "deleted" });
   // 같은 글이 있으면 낮은 등급 줄은 쓰임만 늘린다(덮지 않는다)
   store = fakeStore();
   store.seed("project-p1", { id: "7f3a09c1-0001", type: "decision", trust: "user", text: "배포는 금요일 오후에만 한다" });

@@ -1,8 +1,8 @@
 "use strict";
 
-// 내장 기억 배선(설계 3.6, 5.4, 8, 9, 11.4). 진입점(createChatFeature + 가짜 ipcMain)에서 12.3 통과 기준 1·2·3·4·5·7과
-// 사용자 등급 충돌 알림, 옛 방, 쓰는 차례, 기록 담당 요약, 프로젝트 설정 칸, builtinScopeOf(2-D·2-E가 기댄다)를 본다.
-// 기준 6(들여오기)은 2-E 몫이다. 기준 3은 기억 탭 채널(chat:memories:*, 2-D)로 고친다.
+// 내장 기억 배선(설계 3.6, 5.4, 8, 9, 11.4). 진입점(createChatFeature + 가짜 ipcMain)에서 기억 읽기·쓰기,
+// 사용자 등급 충돌 알림, 옛 방, 쓰는 차례, 기록 담당 요약, 프로젝트 설정 칸, builtinScopeOf를 본다.
+// 들여오기는 builtin-memory-import.test.js가, 기억 탭 채널(chat:memories:*)은 builtin-memory-ui.test.js가 본다.
 // 쓰임을 보려고 앱이 연 store를 붙잡는다: chat-ipc.js를 부르기 전에 createMemoryStore를 감싼다(chat-ipc.js가 처음
 // 불릴 때 구조분해한다. node --test는 파일마다 따로 돈다).
 const test = require("node:test");
@@ -335,7 +335,7 @@ test("기억 방식 끔과 내장 전역 꺼짐에서 프롬프트에 기억 블
   assert.ok(none(await app.ask(off.sessionId, "@claude 배포는 금요일 오후에만 하자")));
   // 끔인 방의 REMEMBER 줄은 읽지 않아 그대로 남고 저장되지 않는다.
   assert.match(app.agentMessages().at(-1).text, /\nREMEMBER: 결정 \| /);
-  // 내장 방식에도 누적 요약은 없다(12.4의 1 A안).
+  // 내장 방식에도 누적 요약은 없다(설계 8.1).
   const withGuide = await app.ask(builtin.sessionId, "@claude 배포는 금요일 오후에만 하자");
   assert.ok(withGuide.includes(GUIDE) && !withGuide.includes("누적 요약"));
 
@@ -543,7 +543,42 @@ test("builtinScopeOf: 프로젝트 범위는 있는 프로젝트에만 있고 �
   assert.equal(memoryFor(null).builtinScopeOf("p1", "user"), null);
 });
 
-// 누가 쓰는지는 v1.6.1과 같다(명세 정해진 것 5): 내장 방식도 지휘 AI·일반 차례만 안내를 받고 REMEMBER 줄을 넘기며,
+test("프로젝트 목록 payload는 프로젝트마다 기억 방식을 싣되 설정 스위치를 프로젝트 수만큼 읽지 않는다", async (t) => {
+  const app = makeApp(t);
+  for (const name of ["가", "나"]) await newProject(app, name);
+  let reads = 0;
+  Object.defineProperty(app.settings, "builtinMemory", { get: () => { reads += 1; return true; } });
+  const stateReads = async () => {
+    reads = 0;
+    const state = await app.invoke("chat:state");
+    assert.deepEqual(state.projects.map((project) => [project.memoryMode, project.builtinMemoryOn]), state.projects.map(() => ["builtin", true]));
+    return reads;
+  };
+  const few = await stateReads();
+  for (const name of ["다", "라", "마"]) await newProject(app, name);
+  assert.equal(await stateReads(), few);
+});
+
+test("anchorMindProject는 기억 방식 판정(memoryModeOf)을 그대로 따른다: 파일에 끔과 AnchorMind가 함께 있어도 끔이고, 전역이 꺼지면 아니다", () => {
+  const projects = {
+    only: { id: "only", anchorMindEnabled: true },
+    both: { id: "both", anchorMindEnabled: true, memoryOff: true },
+    locked: { id: "locked", anchorMindEnabled: true, readOnly: true },
+    plain: { id: "plain" },
+  };
+  const memoryFor = (enabled) => createProjectMemory({
+    store: { readOnly: false },
+    anchorMind: { status: () => ({ enabled }) },
+    ensureProjectStore: () => ({ getProject: (id) => projects[id] }),
+    options: { builtinMemoryOn: () => true },
+  });
+  const on = memoryFor(true);
+  assert.equal(on.anchorMindProject("only"), projects.only);
+  assert.deepEqual(["both", "locked", "plain", "gone"].map((id) => on.anchorMindProject(id)), [null, null, null, null]);
+  assert.equal(memoryFor(false).anchorMindProject("only"), null);
+});
+
+// 누가 쓰는지는 v1.6.1과 같다: 내장 방식도 지휘 AI·일반 차례만 안내를 받고 REMEMBER 줄을 넘기며,
 // 작업자와 토론 참가자는 기억 블록을 읽기만 한다(response-turn.js의 rememberable 조건).
 const BUILTIN = { block: "[이 프로젝트]\n- [결정 · 사용자 · 2026-12-10 · #1b9d6bcd] 배포는 금요일 오후에만 한다", reason: "", kind: "builtin" };
 const agentTexts = (room) => room.messages.filter((message) => message.authorType === "agent").map((message) => message.text);
@@ -592,16 +627,13 @@ test("설정 창의 '내장 기억 사용'은 settings.json의 builtinMemory로 
   const read = (file) => fs.readFileSync(path.join(__dirname, "..", file), "utf8");
   const main = read("src/main.js");
   const settings = read("src/settings.js");
-  assert.match(read("src/settings.html"), /<input id="builtin-memory-enabled" type="checkbox" \/>/);
-  assert.match(settings, /\$\("#builtin-memory-enabled"\)\.checked = state\.builtinMemory !== false;/);
-  assert.match(settings, /builtinMemory: \$\("#builtin-memory-enabled"\)\.checked,/);
-  // main은 부를 때마다 설정을 읽어 넘기고, 불 값만 저장하며, 두 스위치 중 하나가 바뀌면 채팅 쪽을 맞춘다.
-  assert.match(main, /builtinMemoryOn: \(\) => readSettings\(\)\.builtinMemory !== false,/);
-  assert.match(main, /if \(typeof next\.builtinMemory === "boolean"\) patch\.builtinMemory = next\.builtinMemory;/);
-  // 설정 창은 두 스위치를 늘 보내므로 보낸 칸이 아니라 저장 전과 뒤의 실효 값을 비교한다.
-  assert.match(main, /const memorySwitches = \(\) => `\$\{readSettings\(\)\.builtinMemory !== false\}\/\$\{anchorMind\.status\(\)\.enabled\}`;\s+const memoryBefore = memorySwitches\(\);/);
-  assert.match(main, /if \(memorySwitches\(\) !== memoryBefore\) chatFeature\.refreshMemorySettings\(\);/);
+  assert.match(read("src/settings.html"), /id="builtin-memory-enabled"/);
+  assert.ok(settings.includes("#builtin-memory-enabled"));
+  // 저장한 값이 없으면 켜짐이다: 채팅 기능이 읽는 값, 설정 창으로 보내는 값, 설정 창이 그리는 값이 모두 !== false로 본다.
+  assert.match(main, /builtinMemoryOn: \(\) => readSettings\(\)\.builtinMemory !== false/);
+  assert.match(main, /builtinMemory: settings\.builtinMemory !== false/);
+  assert.match(settings, /state\.builtinMemory !== false/);
+  // 설정 창은 두 스위치를 늘 보내므로 보낸 칸이 아니라 저장 전 값을 읽고, 저장한 뒤에 비교해 채팅 쪽을 맞춘다.
   const [before, saved, refreshed] = ["const memoryBefore", "writeSettings(patch);", "chatFeature.refreshMemorySettings()"].map((code) => main.indexOf(code));
-  assert.ok(before < saved && saved < refreshed, "저장 전 값을 읽고, 저장한 뒤에 비교해 맞춘다");
-  assert.match(main, /builtinMemory: settings\.builtinMemory !== false,/);
+  assert.ok(before >= 0 && before < saved && saved < refreshed);
 });

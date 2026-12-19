@@ -3217,7 +3217,6 @@ textarea:focus-visible {
   margin-top: 6px;
 }
 
-/* 내장 기억 화면 시작 */
 .memory-scope {
   display: flex;
   gap: 6px;
@@ -3243,7 +3242,6 @@ textarea:focus-visible {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-/* 내장 기억 화면 끝 */
 
 .project-move-option {
   display: block;

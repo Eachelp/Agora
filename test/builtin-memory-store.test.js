@@ -18,7 +18,7 @@ const refused = (code) => ({ action: "refused", code });
 const SECRET = "ghp_abcdefghijklmnopqrstuvwxyz0123456789";
 
 test("put을 다시 읽으면 id마다 마지막 상태다", () => {
-  assert.equal(scopeOf(null), "user");
+  assert.equal(scopeOf(null), null, "개인 범위 이름은 부르는 쪽이 \"user\"로 정한다");
   assert.equal(scopeOf("p1"), "project-p1");
   assert.equal(scopeOf("uncategorized"), "project-uncategorized");
   assert.equal(scopeOf("../p1"), null);
@@ -201,9 +201,9 @@ test("대체는 한 줄이고, 옛 레코드는 읽을 때 superseded가 되며,
   // 마지막 쓴 시각은 recordUse가 부른 now()다. 잠든 기억이 recall로 실린 뒤 깨어나는 것이 이 값에 달렸다(6.5).
   assert.deepEqual(store.usage(scope, old.id), { count: 2, lastUsedAt: clock });
   const count = logLines(dir, scope).length;
-  const { record, previous } = store.replace(scope, old.id, input("배포는 금요일 오후에만 한다", { type: "procedure", trust: "grounded" }));
+  const { record } = store.replace(scope, old.id, input("배포는 금요일 오후에만 한다", { type: "procedure", trust: "grounded" }));
   assert.equal(logLines(dir, scope).length, count + 1);
-  assert.deepEqual([previous.id, previous.status], [old.id, "superseded"]);
+  assert.equal(store.get(scope, old.id).status, "superseded");
   assert.deepEqual([record.pinned, record.supersedes, record.type], [true, old.id, "procedure"]);
   assert.equal(store.usage(scope, record.id).count, 2);
   assert.equal(store.usage(scope, old.id).count, 0);

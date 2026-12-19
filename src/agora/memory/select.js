@@ -5,14 +5,14 @@
 // 내장 기억 고르기(설계 6절)와 프롬프트 블록 안쪽 글(8.2). 쓰임은 여기서 기록하지 않는다(배선이 한다, 6.7).
 const { queryTerms, COMMON_TERMS } = require("./terms");
 const { clarity, isDormant } = require("./weight");
-const { scopeOf } = require("./store");
+const { scopeOf, textKey } = require("./store");
 
-// 지휘자 결정(12.4의 4): 주제 낱말 하나로 싣는다. 문턱과 흔한 낱말 무게는 실제로 써 본 뒤 여기서 바꾼다.
+// 주제 낱말 하나만 맞아도 싣는다. 문턱과 흔한 낱말 무게는 실제로 써 본 뒤 맞춘다.
 const MATCH_THRESHOLD = 1;
 const COMMON_WEIGHT = 0.5;
 // 질의 길이는 CodePet chat-ipc.js:498과 같다.
 const QUERY_CHARS = 2000;
-// 잠든 기억은 주제 낱말 둘이 맞을 때만(명세 "일치가 강할 때만"), 최대 2건(CodePet store.js:39 RECALL_LIMIT) 꺼낸다.
+// 잠든 기억은 일치가 강할 때(주제 낱말 둘)만, 최대 2건(CodePet store.js:39 RECALL_LIMIT) 꺼낸다.
 const RECALL_SCORE = 2;
 const RECALL_LIMIT = 2;
 // 순위에 길이 보정이 없어 긴 요약 조각이 짧은 결정·선호를 밀어내지 않게 범위마다 2건까지만 싣는다.
@@ -35,7 +35,7 @@ const features = new WeakMap();
 function featuresOf(record) {
   let f = features.get(record);
   if (!f) {
-    const squashed = record.text.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+    const squashed = textKey(record.text);
     f = { words: new Set(queryTerms(record.text, Infinity)), squashed, grams: new Set(bigrams(squashed)) };
     features.set(record, f);
   }
@@ -78,7 +78,7 @@ function score(records, query) {
   for (const hit of hits) {
     for (let i = 0; i < query.length; i++) {
       const bit = 1 << i;
-      if (hit.matched & bit) hit.s += hit.common & bit || counts[i] > crowd ? COMMON_WEIGHT : 1;
+      if (hit.matched & bit) hit.s += ((hit.common & bit) || counts[i] > crowd) ? COMMON_WEIGHT : 1;
     }
     if (hit.s >= MATCH_THRESHOLD) scored.push(hit);
   }
@@ -148,7 +148,7 @@ function selectForTurn(store, { projectId, query, now = Date.now() }) {
     heads: HANGUL_START.test(term) ? Array.from({ length: Math.max(0, term.length - 2) }, (_, k) => term.slice(0, term.length - 1 - k)) : [],
     common: COMMON_TERMS.has(term),
   }));
-  // 예산은 CodePet chat-ipc.js:498, :504와 같다(명세 시작값).
+  // 예산은 CodePet chat-ipc.js:498, :504와 같은 시작값이다. 바꾸면 기억 탭 안내 줄(renderer/chat/memory.js의 "4건·900자"·"6건·1,500자")도 함께 고친다.
   const plan = projectId === null ? [["user", 6, 1500]] : [[scopeOf(projectId), 6, 1500], ["user", 4, 900]];
   return plan.filter(([scope]) => scope).flatMap(([scope, count, chars]) => pickScope(store, scope, terms, now, count, chars));
 }

@@ -321,7 +321,6 @@ test("AnchorMind 탭: 고치기는 카드 안에서 유형·내용을 바꿔 한
 
 test("기억 애드온 화면 연결: 꺼 두면 숨기는 CSS 규칙과 버튼 클래스, 기억하기 팝오버 변형, 설정 창이 찾는 id가 서로 맞는다", () => {
   assert.match(read("src/chat.css"), /\.message-list:not\(\.is-memory\) \.message-remember-button,\s*\.message-list:not\(\.is-memory\) \.message\.is-user \.message-actions \{\s*display: none;/);
-  assert.doesNotMatch(source + read("src/chat.css"), /is-anchormind/, "단추가 보이는 조건은 is-memory 하나다(builtin-memory-ui 시험)");
   assert.match(source, /rememberBtn\.className = "message-remember-button"/);
   assert.match(source, /const POPOVER_VARIANTS = \[[^\]]*"is-remember"/);
   const settingsHtml = read("src/settings.html");

@@ -10,7 +10,7 @@ const { redactSensitiveText } = require("../../chat/redact");
 const { validProjectId } = require("../memory-store");
 const { TYPE_WEIGHT } = require("./weight");
 
-// 300은 명세의 레코드 글 길이(CodePet store.js:31 MAX_TEXT), 200은 CodePet 출처 칸 길이(:33)다.
+// 300은 CodePet store.js:31 MAX_TEXT, 200은 CodePet 출처 칸 길이(:33)와 같다.
 const TEXT_LIMIT = 300;
 const QUOTE_LIMIT = 200;
 const TRUST_RANK = { agent: 1, grounded: 2, user: 3 };
@@ -56,7 +56,6 @@ function chunkText(value, limit = TEXT_LIMIT) {
 
 // 미분류도 정규식을 통과하므로 "project-uncategorized"가 된다. 미분류를 거르는 것은 부르는 쪽이다(3.6).
 function scopeOf(projectId) {
-  if (projectId === null) return "user";
   const id = validProjectId(projectId);
   return id ? `project-${id}` : null;
 }
@@ -217,7 +216,7 @@ function createMemoryStore({ dir, now = Date.now }) {
       const target = state.records.get(id);
       if (!target) return refused("not_found");
       if (target.status !== "active") return refused("not_active");
-      // 낮은 등급은 높은 등급을 덮지 못한다(명세). 이 한 곳에서 지킨다.
+      // 낮은 등급은 높은 등급을 덮지 못한다. 이 한 곳에서 지킨다.
       if (TRUST_RANK[input.trust] < TRUST_RANK[target.trust]) return refused("lower_trust");
       const text = cleanText(input.text ?? target.text);
       if (!text) return refused("empty");
@@ -225,7 +224,7 @@ function createMemoryStore({ dir, now = Date.now }) {
       if (input.trust !== "user" && state.deletedTexts.has(textKey(text))) return refused("deleted");
       // 한 줄이라 쓰는 도중에 꺼져도 "둘 다 active"가 남지 않는다. 옛 레코드는 다시 쓰지 않는다.
       const record = putRecord(scope, state, newRecord({ ...input, type: input.type ?? target.type }, text, { pinned: target.pinned, supersedes: target.id }));
-      const previous = remember(state, target, "superseded");
+      remember(state, target, "superseded");
       // 오탈자만 고쳐도 쓰임 횟수와 늘어난 반감기가 사라지지 않게 쓰임을 새 id로 옮긴다.
       const use = state.uses.get(target.id);
       if (use) {
@@ -233,7 +232,7 @@ function createMemoryStore({ dir, now = Date.now }) {
         state.uses.set(record.id, use);
         writeUses(scope, state);
       }
-      return { action: "replaced", record, previous };
+      return { action: "replaced", record };
     },
 
     setPinned: (scope, id, pinned) => touch(scope, id, { pinned: pinned === true }),

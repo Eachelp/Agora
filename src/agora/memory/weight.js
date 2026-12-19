@@ -34,4 +34,4 @@ function isDormant(record, usage, now) {
   return record.status === "active" && !record.pinned && clarity(record, usage, now) < DORMANT_BELOW;
 }
 
-module.exports = { TYPE_WEIGHT, TRUST_WEIGHT, DORMANT_BELOW, LASTING_FLOOR, clarity, isDormant };
+module.exports = { TYPE_WEIGHT, DORMANT_BELOW, clarity, isDormant };

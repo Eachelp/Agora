@@ -30,7 +30,7 @@ function stripEmoticonTags(value) {
     .trim();
 }
 
-// AnchorMind 기억: 차례가 시작할 때 그 사용자 메시지의 recall 결과를 기다리는 최대 시간. 넘으면 그 차례는 기억 없이 간다.
+// 기억(내장·AnchorMind): 차례가 시작할 때 그 사용자 메시지의 recall 결과를 기다리는 최대 시간. 넘으면 그 차례는 기억 없이 간다.
 const ANCHOR_MEMORY_WAIT_MS = 3000;
 // ponytail: 방이 recall 약속을 들고 있는 뿌리 메시지 수. 방은 앱이 켜져 있는 동안 닫히지 않아 가장 오래된 뿌리부터 버린다.
 // 그사이 새 뿌리가 50개 넘게 생긴 아주 긴 오케스트레이션은 다음 차례에 recall을 한 번 더 한다(문제가 되면 진행 중인 오케스트레이션의 뿌리를 고정한다).
@@ -72,7 +72,7 @@ class ResponseTurnMethods {
     return [...base, ...extra].filter((message) => message.authorType !== "system" && !message.error);
   }
 
-  // 이 차례에 붙일 AnchorMind 기억 약속(없으면 null). recall은 뿌리(이 차례를 일으킨 사용자 메시지)마다 처음 온 차례가 한 번만
+  // 이 차례에 붙일 기억 약속(내장·AnchorMind, 없으면 null). recall은 뿌리(이 차례를 일으킨 사용자 메시지)마다 처음 온 차례가 한 번만
   // 시작하고(갈아끼워지거나 중지돼 시작하지 못한 메시지는 부르지 않는다), 같은 뿌리의 다음 차례는 그 약속을 다시 쓴다. 작업자의
   // turnRootId는 지휘 AI 답이라(scheduleStage) 오케스트레이션의 뿌리로 찾는다. 토론 참가자 차례는 뿌리가 없어 토론의 주제 메시지를 뿌리로 삼는다:
   // 그 메시지로 이미 받은 recall이 있으면 다시 쓰고, 없으면 토론 전체가 한 번만 부른다. 기록관·결론 종합·쉽게 설명·전달 차례는 뿌리가 없어 기억이 없다.
@@ -108,7 +108,7 @@ class ResponseTurnMethods {
     if (!turn) return;
     agent = turn.agent;
     const { responseAgentMeta, orchestrationRole, questionPurpose, questionToolPossible } = turn;
-    // AnchorMind 기억을 쓰는 차례만 여기서 최대 3초 기다린다. 쓰지 않는 차례(null)는 await 없이 지나가 지금과 같은 순간에 시작한다.
+    // 기억을 쓰는 차례(내장·AnchorMind)만 여기서 최대 3초 기다린다(내장은 이미 풀린 약속이라 바로 지나간다). 쓰지 않는 차례(null)는 await 없이 지나가 지금과 같은 순간에 시작한다.
     let anchorMemoryContext = "";
     const memoryPending = this.anchorMemoryFor(context);
     if (memoryPending) {

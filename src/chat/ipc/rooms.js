@@ -71,7 +71,7 @@ function createRooms(ctx) {
       permissionMode: meta?.permissionMode || "chat",
       workspace: canonicalWorkspaceForMeta(meta),
       projectContext: project?.context || "",
-      // 누적 요약(Memory Bank 꼬리)은 AnchorMind 프로젝트만 싣는다(설계 8.1, 12.4의 1 A안). 내장·끔에는 없다.
+      // 누적 요약(Memory Bank 꼬리)은 AnchorMind 프로젝트만 싣는다(설계 8.1). 내장·끔에는 없다.
       memoryContext: memory && project && ctx.memoryModeOf(project.id) === "anchormind" ? memory.readForPrompt(project.id) : "",
       rulesContext: memory && project ? memory.readRules(project.id) : "",
       workflowContext: project ? ctx.buildWorkflowContext(project.id) : "",

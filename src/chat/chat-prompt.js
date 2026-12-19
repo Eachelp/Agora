@@ -68,7 +68,7 @@ function buildAgentPrompt({
   permissionMode = "chat",
   projectContext = "",
   memoryContext = "",
-  // AnchorMind 기억 항목 줄(글자 상한은 클라이언트가 맞춘다). 비었거나 공백뿐이면 프롬프트는 지금과 글자 하나 다르지 않다.
+  // 기억 블록의 항목 줄(내장·AnchorMind, memoryKind가 가른다. 글자 상한은 만드는 쪽이 맞춘다). 비었거나 공백뿐이면 프롬프트는 지금과 글자 하나 다르지 않다.
   anchorMemoryContext = "",
   // 기억을 쓰는 차례인가(방이 정한다. 작업자는 아니다). 참이면 기억 블록 바로 뒤(블록이 비면 그 자리)에 REMEMBER 줄 안내를 넣는다.
   anchorMemoryRemember = false,

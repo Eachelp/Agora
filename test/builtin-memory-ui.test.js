@@ -55,7 +55,7 @@ function load(globals) {
 // 서버가 돌려주는 목록 줄 모양(설계 11.2).
 const row = (id, type, trust, text, extra = {}) => ({
   id, type, trust, text, status: "active", pinned: false, createdAt: Date.parse("2026-12-10T09:00:00+09:00"), updatedAt: 1, supersedes: null,
-  source: { sessionId: null, messageId: null, author: "user" }, clarity: 0.8, dormant: false, uses: 0, lastUsedAt: 0, history: [], ...extra,
+  source: { sessionId: null, messageId: null, author: "user" }, dormant: false, uses: 0, history: [], ...extra,
 });
 const ROWS = [
   row("a1", "preference", "user", "답변은 존댓말로 쓴다", { pinned: true, uses: 3 }),
@@ -211,6 +211,11 @@ test("기억 탭: 자세히는 출처·근거·대화 이름·이전 판을 한 
   assert.equal(off.text("popover-status")[0], "지금은 대화에 실리지 않음 · 프로젝트 설정의 기억 방식과 설정의 내장 기억을 확인하세요");
   assert.equal(cls(off.panel, "popover-status")[0].classList.contains("is-warning"), true);
   assert.deepEqual(labels(off.cards()[0]), ["고치기", "풀기", "지우기", "자세히"]);
+  // AnchorMind 프로젝트는 사용자가 고칠 일이 없으므로 경고가 아니라 안내로 보인다.
+  const anchorMind = openTab(P, { reply: { mode: "anchormind" } });
+  await settle();
+  assert.equal(anchorMind.text("popover-status")[0], "AnchorMind 방식이라 내장 기억은 대화에 싣지 않음");
+  assert.equal(cls(anchorMind.panel, "popover-status")[0].classList.contains("is-warning"), false);
   const readOnly = openTab(P, { reply: { readOnly: true } });
   await settle();
   assert.deepEqual(labels(readOnly.cards()[0]), ["자세히"]);
@@ -414,12 +419,12 @@ test("chat:memories:add는 개인 범위 선호를 고정으로 넣고, list는 
     "등급·고정·출처는 서버가 정한다");
   assert.equal((await app.send("chat:memories:add", { scope: "user", type: "preference", text: "답변은 존댓말로 쓴다" })).action, "deduped");
 
-  // 목록: 고정이 먼저, 그다음 최근 순. 각 레코드에 선명도·쓰임·이전 판이 붙는다.
+  // 목록: 고정이 먼저, 그다음 최근 순. 각 레코드에 잠듦·쓰임·이전 판이 붙는다.
   app.advance(1000);
   const listed = await app.send("chat:memories:list", { scope: "user" });
   assert.deepEqual(listed.records.map((record) => record.text), ["답변은 존댓말로 쓴다", "내 이름은 길동이다"]);
   assert.deepEqual([listed.pinnedCount, listed.deletedCount, listed.mode, listed.readOnly], [1, 0, "builtin", false]);
-  assert.deepEqual([listed.records[0].history, listed.records[0].dormant, listed.records[0].clarity], [[], false, 1]);
+  assert.deepEqual([listed.records[0].history, listed.records[0].dormant], [[], false]);
   assert.equal(listed.records[0].uses, 1, "같은 글을 다시 넣으면 쓰임이 늘었다");
 
   const project = (await app.send("chat:memories:list", {})).records;
@@ -454,7 +459,6 @@ test("기억 탭 목록: 잠든 기억도 dormant로 싣고, 300건에서 자르
   assert.deepEqual([listed.pinnedCount, listed.deletedCount], [0, 1]);
   const filtered = await app.send("chat:memories:list", { query: "오래된" });
   assert.deepEqual(filtered.records.map((record) => [record.text, record.dormant]), [["오래된 에러 기억", true]], "상한 전에 검색으로 거른다");
-  assert.equal(filtered.records[0].clarity < 0.12, true);
 });
 
 test("기억 탭 채널은 렌더러가 보낸 값을 믿지 않고 읽기 전용·없는 기억은 오류로 돌려준다", async (t) => {
@@ -542,11 +546,9 @@ test("chat:memories:update는 바꿀 칸이 없으면 오류이고 요약의 유
 
 test("새 CSS에 색 리터럴과 px 글자 크기가 없다", () => {
   const css = read("src/chat.css");
-  const start = css.indexOf("/* 내장 기억 화면 시작 */");
-  const end = css.indexOf("/* 내장 기억 화면 끝 */");
-  assert.ok(start >= 0 && end > start, "chat.css에 내장 기억 화면 구간 표지가 없습니다");
-  const block = css.slice(start, end);
-  assert.ok(block.replace(/\/\*[\s\S]*?\*\//g, "").trim().length > 40, "구간이 비었습니다");
+  const rules = css.match(/^\.memory-[^{}]*\{[^}]*\}/gm) || [];
+  assert.ok(rules.length >= 4, ".memory-* 규칙을 찾지 못했습니다");
+  const block = rules.join("\n");
   assert.doesNotMatch(block, /#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(/, "색 리터럴");
   assert.doesNotMatch(block, /font-size:\s*[\d.]+px/, "px 글자 크기");
   const defined = new Set([...css.slice(0, css.indexOf("* {")).matchAll(/(--[\w-]+):/g)].map((match) => match[1]));
