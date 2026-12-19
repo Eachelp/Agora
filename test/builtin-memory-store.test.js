@@ -267,15 +267,36 @@ test("비밀값은 add·replace의 글과 근거 인용 모두 가려서 저장�
 });
 
 test("chunkText는 줄 경계에서 먼저 나누고 300자 안에서 이웃 줄을 합친다", () => {
-  assert.deepEqual(chunkText("## 결정\n- 배포는 금요일\r\n\n-   회의는 화요일\n"), ["## 결정 - 배포는 금요일 - 회의는 화요일"]);
+  assert.deepEqual(chunkText("## 결정\n- 배포는 금요일\r\n\n-   회의는 화요일\n"), ["결정 · 배포는 금요일 · 회의는 화요일"]);
   const line = "가".repeat(200);
   assert.deepEqual(chunkText(`${line}\n${line}`), [line, line]);
-  assert.deepEqual(chunkText("일\n이\n삼", 3), ["일 이", "삼"]);
+  assert.deepEqual(chunkText("일\n이\n삼", 5), ["일 · 이", "삼"]);
   // 한 줄이 넘칠 때만 문장 끝, 없으면 마지막 빈칸, 그것도 없으면 그 자리에서 자른다.
   assert.deepEqual(chunkText(`${"나".repeat(250)}. ${"다".repeat(30)} ${"다".repeat(60)}`), [`${"나".repeat(250)}.`, `${"다".repeat(30)} ${"다".repeat(60)}`]);
   assert.deepEqual(chunkText(`${"라".repeat(280)} ${"마".repeat(50)}`), ["라".repeat(280), "마".repeat(50)]);
   assert.deepEqual(chunkText("바".repeat(650)), ["바".repeat(300), "바".repeat(300), "바".repeat(50)]);
   // 가린 뒤에 나눈다.
-  assert.deepEqual(chunkText(`토큰\n${SECRET}`), ["토큰 [REDACTED]"]);
+  assert.deepEqual(chunkText(`토큰\n${SECRET}`), ["토큰 · [REDACTED]"]);
   assert.deepEqual(chunkText(" \n "), []);
+});
+
+test("chunkText는 Markdown 기호를 걷고 문장 끝 부호가 없는 줄 사이에는 가운뎃점을 둔다", () => {
+  const markdown = [
+    "### 결정 사항",
+    "- **배포**는 `release/1.7` 에서 한다",
+    "* __회의__: 화요일",
+    "+ 문서화",
+    "2) 다음 단계는 `__init__.py` 정리.",
+    "다음 줄",
+    "   - v1.7 배포 - 3월 2일 (30%)",
+    "```",
+  ].join("\n");
+  assert.deepEqual(chunkText(markdown), ["결정 사항 · 배포는 release/1.7 에서 한다 · 회의: 화요일 · 문서화 · 다음 단계는 __init__.py 정리. 다음 줄 · v1.7 배포 - 3월 2일 (30%)"]);
+  // 들여오기는 "제목: 본문"을 한 줄로 만들어 넘기므로 본문 첫 줄의 기호는 줄 머리가 아니라 콜론 뒤에 온다. 콜론으로 끝난 줄 뒤는 빈칸으로 잇는다.
+  assert.deepEqual(chunkText("회의록: ## 결정\n일정:\n- 가\n- 나"), ["회의록: 결정 · 일정: 가 · 나"]);
+  // 구분 " · "의 길이도 300자에 든다.
+  assert.deepEqual(chunkText(`${"가".repeat(148)}\n${"나".repeat(148)}`), [`${"가".repeat(148)} · ${"나".repeat(148)}`]);
+  assert.deepEqual(chunkText(`${"가".repeat(149)}\n${"나".repeat(149)}`), ["가".repeat(149), "나".repeat(149)]);
+  // 가린 뒤에 기호를 걷는다.
+  assert.deepEqual(chunkText(`- **토큰** \`${SECRET}\``), ["토큰 [REDACTED]"]);
 });

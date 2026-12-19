@@ -24,21 +24,29 @@ function cleanText(value, limit = TEXT_LIMIT) {
   return text.length > limit ? `${text.slice(0, limit - 1)}…` : text;
 }
 
+// 줄 머리(들여오기는 "제목: 본문"이라 콜론 뒤도)의 제목·글머리표·번호 기호와 굵게(**·__)·백틱을 걷는다.
+// 백틱 안은 백틱만 떼고 그대로 둔다(코드·경로의 __init__ 같은 글자를 지키려고).
+const LINE_MARK = /(^\s*|: )(?:#{1,6}|[-*+]|\d+[.)])\s+/g;
+const BOLD_MARK = /\*\*|(?<![\p{L}\p{N}_])__(?=\S)|(?<=\S)__(?![\p{L}\p{N}_])/gu;
+const plain = (line) => line.replace(LINE_MARK, "$1").split(/(`[^`]*`)/)
+  .map((part, i) => (i % 2 ? part.slice(1, -1) : part.replace(BOLD_MARK, "").replaceAll("`", ""))).join("");
+
 // 기록 담당 요약은 제목·글머리표 Markdown이라 문장 끝 부호가 드물다. 공백을 접기 전에 줄로 나눠야
-// 글머리표 중간에서 잘리지 않는다.
+// 글머리표 중간에서 잘리지 않는다. 기호를 걷은 뒤 줄 사이는, 앞 줄이 문장 끝 부호로 끝나지 않으면 " · "로 이어 항목 경계를 남긴다.
 function chunkText(value, limit = TEXT_LIMIT) {
   const chunks = [];
   let current = "";
   const push = (piece) => {
-    if (current && current.length + 1 + piece.length <= limit) {
-      current += ` ${piece}`;
+    const joint = /[.!?。:]$/.test(current) ? " " : " · ";
+    if (current && current.length + joint.length + piece.length <= limit) {
+      current += joint + piece;
       return;
     }
     if (current) chunks.push(current);
     current = piece;
   };
   for (const line of redactSensitiveText(value).split(/[\r\n]+/)) {
-    let rest = squeeze(line);
+    let rest = squeeze(plain(line));
     while (rest.length > limit) {
       const head = rest.slice(0, limit + 1);
       let cut = -1;

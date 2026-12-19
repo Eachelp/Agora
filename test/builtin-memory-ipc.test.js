@@ -450,7 +450,7 @@ test("기록 담당 요약: AnchorMind면 v1.6.1처럼 Memory Bank에 덧붙이�
     }
     const recorder = app.agentMessages().findLast((message) => message.text.includes("배포는 별도 승인 뒤에만 한다"));
     assert.deepEqual(records.map((r) => [r.type, r.trust, r.text, r.source]), [
-      ["summary", "agent", "## 정한 것 - 배포는 승인을 받은 뒤에만 한다. - 롤백은 바로 한다.", { sessionId, messageId: recorder.id, author: "recorder" }],
+      ["summary", "agent", "정한 것 · 배포는 승인을 받은 뒤에만 한다. 롤백은 바로 한다.", { sessionId, messageId: recorder.id, author: "recorder" }],
     ]);
   }
 });

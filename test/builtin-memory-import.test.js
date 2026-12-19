@@ -61,7 +61,7 @@ test("본문 속 ## 제목에서 끊지 않는다", (t) => {
   const store = openStore(tmp(t));
   const markdown = HEAD + entry("토론 요약 초안", "a1", false, "## 정한 것\n- 첫째.\n\n## 남은 일\n- 둘째.") + entry("기록관 요약 초안", "a2", false, "셋째.");
   assert.deepEqual(importMemoryBank(store, { ...FILE, markdown }), { imported: 2 });
-  assert.deepEqual(texts(store), ["## 정한 것 - 첫째. ## 남은 일 - 둘째.", "셋째."]);
+  assert.deepEqual(texts(store), ["정한 것 · 첫째. 남은 일 · 둘째.", "셋째."]);
 });
 
 test("사람이 추가는 fact/user, 기록관 초안은 summary/agent로 깨어 있게 들어온다", (t) => {
