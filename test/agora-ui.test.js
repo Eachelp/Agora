@@ -302,7 +302,8 @@ test("사이드바 행은 한 줄이고 부차 정보가 먼저 줄어든다", (
   // 1px 미만으로 함께 줄여 자리가 넉넉한데도 이름 끝이 말줄임됐다. 폴더명은 basis 0이라
   // 이름을 다 쓰고 남는 자리만 받고, 최소 폭도 못 받으면 둘째 줄로 넘어가 가려진다.
   assert.match(css, /\.project-meta \{[^}]*flex: 1 1 0/, "폴더명은 이름이 쓰고 남는 자리만 받아야 합니다");
-  assert.match(css, /\.project-select \{[^}]*flex-wrap: wrap[^}]*overflow: hidden/, "자리가 모자라면 폴더명은 가려져야 합니다");
+  declares(css, ".project-select", "flex-wrap", "wrap");
+  declares(css, ".project-select", "overflow", "hidden"); // 자리가 모자라면 폴더명은 둘째 줄로 넘어가 가려진다
   // 채팅 시각("방금")은 짧아서 자르면 읽을 수 없으니 줄이지 않고, 제목이 먼저 말줄임된다.
   assert.match(css, /\.session-meta \{[^}]*flex: none/, "채팅 시각은 줄지 않아야 합니다");
 });
@@ -624,6 +625,8 @@ test("채팅 화면 컨트롤은 인라인 스타일 없이 공통 크기 토큰
   assert.match(html, /id="btn-workflow"[^>]*>프로젝트 기록/);
 
   // 공통 컨트롤 토큰
+  assert.match(read("src/app-theme.css"), /--control-h: 32px/);
+  assert.match(read("src/app-theme.css"), /--control-h-sm: 26px/);
   assert.match(css, /var\(--control-h\)/);
   assert.match(css, /var\(--control-h-sm\)/);
   assert.match(css, /\.room-controls \{[^}]*grid-area: controls/s);
