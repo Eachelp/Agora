@@ -245,7 +245,7 @@
 - `which === "project"`면 `projectId`가 미분류이거나, 없는 프로젝트이거나, `scopeOf`가 `null`을 주면 `null`이다. 그 밖에는 `{ store, scope: scopeOf(projectId) }`다. **미분류를 걸러 내는 곳은 이 함수 하나다**(3절 머리).
 - 들여오기(10절)는 `which === "project"`로 그 프로젝트를 이 프로세스에서 처음 풀 때 한 번 돈다. 2-E가 이 자리에 단다.
 - 부르는 쪽: 내장 recall과 저장은 `builtinScopeOf(방의 projectId)`가 `null`이면 코어에 `projectId: null`을, 아니면 그 `projectId`를 넘긴다. 기억 탭 IPC(11.2)는 `builtinScopeOf(projectId, scope)`의 `{ store, scope }`로 store 메서드를 부른다.
-- **방의 프로젝트**는 `ctx.projectIdForMeta(ctx.store.readMeta(sessionId))`(`sessions.js:13-17`)로 읽는다. v1.6.1 `recallAnchorMemory`·`rememberChosen`(`project-memory.js:45`, `:76`)처럼 `readMeta(...).projectId`를 바로 쓰면, `projectId`가 없거나 지워진 프로젝트를 가리키는 옛 방이 미분류로 가지 않는다. AnchorMind 경로는 v1.6.1 그대로 둔다(통과 기준 4).
+- **방의 프로젝트**는 `ctx.projectIdForMeta(ctx.store.readMeta(sessionId))`(`sessions.js:13-17`)로 읽는다. v1.6.1 `recallAnchorMemory`·`rememberChosen`(`project-memory.js:45`, `:76`)처럼 `readMeta(...).projectId`를 바로 쓰면, `projectId`가 없거나 지워진 프로젝트를 가리키는 옛 방이 미분류로 가지 않는다. AnchorMind 경로의 동작은 v1.6.1과 같다(통과 기준 4). 내장 코어에 쓰는 recall은 이 id를 쓰고, `rememberChosen`은 `readMeta(...).projectId`를 그대로 쓴다. 둘은 프로젝트가 없는 옛 방(미분류로 가는 방)에서만 다르고, 미분류에는 AnchorMind를 켤 수 없어서(`channels-projects.js:56-58`) 결과가 같다.
 
 - `rememberMemoryFor`는 `userMessages`를 `ctx.getRoom(sessionId).messages`에서 꺼낸다. 이 답 앞의 `authorType === "user"` 최근 8개다. 방 이음매에 인자를 더하지 않으려는 것이다.
 - `rememberMemoryFor`는 결과에 `conflict`가 있으면 방에 한 번 알린다(5.1의 4).
@@ -690,7 +690,7 @@ AnchorMind 블록 상한 2,500자(`anchormind-client.js:22`, AGY 명령줄 24,57
 
 - 보이는 조건은 메시지 목록의 `is-memory` 클래스다. 이 클래스는 현재 프로젝트의 `memoryMode !== "off"`일 때 붙는다. `memory.js`의 `renderMemoryButtons()`가 붙이고, `header.js:45`의 `renderAnchorMindStatus()` 옆에서 부른다. 설정 창의 내장 기억 스위치는 `refreshMemorySettings`가 목록(`chat:sessions-changed`)만 보내고 머리줄은 다시 그리지 않으므로, `chat.js`의 `onSessionsChanged`도 한 줄 부른다.
 - `chat.css:576-579`의 선택자는 `is-anchormind`에서 `is-memory`로 바꾼다.
-- `is-anchormind`는 그 선택자 말고 쓰는 곳이 없어진다. 그래서 `anchormind.js:6`의 클래스 켜기 한 줄을 지운다. 같은 줄을 보던 `anchormind-ui.test.js:119`·`:131`·`:139`는 상태 표시(`anchorMindStatusEl.hidden`)만 보게 고치고, 단추가 보이는 조건은 `builtin-memory-ui` 시험이 `is-memory`로 본다. `chat.js:249`와 `messages.js:562`의 주석도 `is-memory`로 고친다. 새 CSS는 `chat.css`의 "내장 기억 화면 시작/끝" 표지 사이에 모은다.
+- `is-anchormind`는 그 선택자 말고 쓰는 곳이 없어진다. 그래서 `anchormind.js:6`의 클래스 켜기 한 줄을 지운다. 같은 줄을 보던 `anchormind-ui.test.js:119`·`:131`·`:139`는 상태 표시(`anchorMindStatusEl.hidden`)만 보게 고치고, 단추가 보이는 조건은 `builtin-memory-ui` 시험이 `is-memory`로 본다. `chat.js:249`와 `messages.js:562`의 주석도 `is-memory`로 고친다. 새 CSS는 `chat.css`의 `.memory-` 규칙에 모은다(시험이 이 규칙의 색 리터럴·px 글자 크기를 본다).
 - 단추 설명(`messages.js:567`)은 "이 메시지를 다듬어 AnchorMind 기억으로 저장"에서 "이 메시지를 다듬어 기억으로 저장"으로 바꾼다. 방식과 상관없이 맞는 말이다.
 - 누르면 방식이 `anchormind`일 때 v1.6.1 `openRememberPopover`(`anchormind.js:30`)를 그대로 연다. 그 밖에는 내장 팝오버를 연다. 내장 팝오버에는 유형, 범위(이 프로젝트/개인, 미분류는 개인만), 글(메시지 앞 300자로 미리 채움), 안내 줄 "고정한 기억만 질문과 상관없이 늘 실립니다. 개인 선호는 고정으로 들어갑니다"가 있고 `memoriesAdd`를 부른다. 분기는 `messages.js:562-575`의 클릭 처리 한 곳에 둔다.
 

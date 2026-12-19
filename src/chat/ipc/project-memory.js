@@ -49,7 +49,7 @@ function createProjectMemory(ctx) {
     return (builtinOn ?? ctx.options.builtinMemoryOn?.()) ? "builtin" : "off";
   }
 
-  const memoryModeOf = (projectId) => (!ctx.store || ctx.store.readOnly ? "off" : memoryModeOfProject(ctx.ensureProjectStore()?.getProject(projectId)));
+  const memoryModeOf = (projectId) => memoryModeOfProject(ctx.store ? ctx.ensureProjectStore()?.getProject(projectId) : null);
 
   // 이 프로세스에서 Memory Bank(.md)를 들여온 프로젝트(설계 10절). 방식 조건으로 건너뛴 프로젝트는 넣지 않아, 내장으로 바꾼 뒤에 들여온다.
   const bankImported = new Set();
