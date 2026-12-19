@@ -294,6 +294,9 @@ test("chunkText는 Markdown 기호를 걷고 문장 끝 부호가 없는 줄 사
   assert.deepEqual(chunkText(markdown), ["결정 사항 · 배포는 release/1.7 에서 한다 · 회의: 화요일 · 문서화 · 다음 단계는 __init__.py 정리. 다음 줄 · v1.7 배포 - 3월 2일 (30%)"]);
   // 들여오기는 "제목: 본문"을 한 줄로 만들어 넘기므로 본문 첫 줄의 기호는 줄 머리가 아니라 콜론 뒤에 온다. 콜론으로 끝난 줄 뒤는 빈칸으로 잇는다.
   assert.deepEqual(chunkText("회의록: ## 결정\n일정:\n- 가\n- 나"), ["회의록: 결정 · 일정: 가 · 나"]);
+  // 날짜의 숫자·짝 없는 __·**·코드 속 글자는 지우지 않고, 굵게가 코드를 감싸도 기호만 걷는다.
+  assert.deepEqual(chunkText("일시: 2026. 12. 19. 회의\n12. 19. 회의\n1. 항목"), ["일시: 2026. 12. 19. 회의 · 12. 19. 회의 · 항목"]);
+  assert.deepEqual(chunkText("`__init__`는 __dirname, src/**/*.js\n**`foo.js` 수정**"), ["__init__는 __dirname, src/**/*.js · foo.js 수정"]);
   // 구분 " · "의 길이도 300자에 든다.
   assert.deepEqual(chunkText(`${"가".repeat(148)}\n${"나".repeat(148)}`), [`${"가".repeat(148)} · ${"나".repeat(148)}`]);
   assert.deepEqual(chunkText(`${"가".repeat(149)}\n${"나".repeat(149)}`), ["가".repeat(149), "나".repeat(149)]);

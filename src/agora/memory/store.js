@@ -24,12 +24,12 @@ function cleanText(value, limit = TEXT_LIMIT) {
   return text.length > limit ? `${text.slice(0, limit - 1)}…` : text;
 }
 
-// 줄 머리(들여오기는 "제목: 본문"이라 콜론 뒤도)의 제목·글머리표·번호 기호와 굵게(**·__)·백틱을 걷는다.
-// 백틱 안은 백틱만 떼고 그대로 둔다(코드·경로의 __init__ 같은 글자를 지키려고).
-const LINE_MARK = /(^\s*|: )(?:#{1,6}|[-*+]|\d+[.)])\s+/g;
-const BOLD_MARK = /\*\*|(?<![\p{L}\p{N}_])__(?=\S)|(?<=\S)__(?![\p{L}\p{N}_])/gu;
-const plain = (line) => line.replace(LINE_MARK, "$1").split(/(`[^`]*`)/)
-  .map((part, i) => (i % 2 ? part.slice(1, -1) : part.replace(BOLD_MARK, "").replaceAll("`", ""))).join("");
+// 줄 머리(들여오기는 "제목: 본문"이라 콜론 뒤도)의 제목·글머리표·번호 기호와 짝이 맞는 굵게(**·__)·백틱을 걷는다.
+// 번호는 한두 자리이고 뒤에 숫자가 바로 오지 않을 때만 기호다("2026. 12. 19."의 숫자를 지키려고). 백틱 안은 백틱만 떼고
+// 그대로 둔다(코드·경로의 __init__·src/**/*.js를 지키려고).
+const LINE_MARK = /^(\s*)(?:#{1,6}|[-*+]|\d{1,2}[.)](?!\s*\d))\s+|(: )(?:#{1,6}|[-*+])\s+/g;
+const INLINE_MARK = /`([^`]*)`|\*\*(?=\S)(.+?)(?<=\S)\*\*|(?<![\p{L}\p{N}_])__(?=\S)(.+?)(?<=\S)__(?![\p{L}\p{N}_])/gu;
+const plain = (line) => line.replace(LINE_MARK, "$1$2").replace(INLINE_MARK, (_, code, star, under) => code ?? star ?? under).replaceAll("`", "");
 
 // 기록 담당 요약은 제목·글머리표 Markdown이라 문장 끝 부호가 드물다. 공백을 접기 전에 줄로 나눠야
 // 글머리표 중간에서 잘리지 않는다. 기호를 걷은 뒤 줄 사이는, 앞 줄이 문장 끝 부호로 끝나지 않으면 " · "로 이어 항목 경계를 남긴다.
