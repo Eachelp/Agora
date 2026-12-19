@@ -70,8 +70,8 @@ textarea:focus-visible {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  background: var(--sidebar);
-  border-bottom: 1px solid var(--line);
+  background: var(--accent);
+  border-bottom: 1px solid var(--accent);
   flex: none;
   user-select: none;
 }
@@ -103,7 +103,7 @@ textarea:focus-visible {
   font-family: var(--font-display);
   font-size: var(--fs-12);
   font-weight: 700;
-  color: var(--ink-soft);
+  color: #ffffff;
   letter-spacing: -0.01em;
 }
 
@@ -121,13 +121,13 @@ textarea:focus-visible {
   justify-content: center;
   border: none;
   background: transparent;
-  color: var(--ink-soft);
+  color: #ffffff;
   outline: none;
   transition: background-color 100ms;
 }
 
 .titlebar-btn:hover {
-  background-color: var(--accent-soft);
+  background-color: rgba(255, 255, 255, 0.14);
 }
 
 .titlebar-btn svg {
@@ -139,7 +139,7 @@ textarea:focus-visible {
 }
 
 .titlebar-btn.btn-close:hover {
-  background-color: #e81123;
+  background-color: #c93636;
   color: #ffffff;
 }
 
@@ -148,8 +148,40 @@ textarea:focus-visible {
 }
 
 /* --- 방 헤더 --- */
+.room-bar {
+  flex: none;
+  display: grid;
+  /* 참가자 칩·동작 버튼·작업공간을 한 칸에 몰아넣으니 창이 좁아질 때마다
+     칩이 제멋대로 접혀 줄 수가 들쭉날쭉했다. 두 줄로 고정하고 칸마다 역할을
+     하나씩 맡긴다: 1행은 제목과 동작 버튼, 2행은 작업공간·권한과 참가자 칩.
+     참가자는 "지금 이 방에 누가 있나"라 작업공간·권한과 같은 줄이 맞다.
+     .room-actions는 display:contents로 껍데기만 걷어 자식이 직접 칸을 잡는다. */
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "info buttons"
+    "controls chips";
+  align-items: center;
+  gap: 10px 16px;
+  padding: 14px 24px 12px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+
+.room-actions {
+  display: contents;
+}
+
+.agent-chips {
+  grid-area: chips;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 6px;
+}
+
 /* 제목 칸. 사이드바가 접히면 제목 앞에 펼치기 버튼(#sidebar-open)이 선다.
-   격자 칸 이름은 아래 .room-bar가 정한다. */
+   격자 칸 이름은 위 .room-bar가 정한다. */
 .room-info {
   grid-area: info;
   display: flex;
@@ -1182,21 +1214,6 @@ textarea:focus-visible {
   background: var(--surface);
 }
 
-.button-primary {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #fafafa;
-}
-
-.button-primary:hover {
-  background: #1e293b;
-}
-
-.button-primary:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-
 .button-danger {
   background: var(--danger-soft);
   border-color: #fecaca;
@@ -1294,11 +1311,17 @@ textarea:focus-visible {
   box-shadow: none;
 }
 
+/* 사이드바 2열부터 채팅까지 하나의 Slack식 작업 패널로 이어집니다. */
 .chat-main {
   flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  overflow: hidden;
+  background: var(--surface);
 }
 
 /* --- 사이드바 ---
@@ -2038,43 +2061,84 @@ textarea:focus-visible {
   color: var(--accent);
 }
 
+/* 주 버튼은 .button·.button-small 뒤에 둬야 작은 주 버튼도 주 버튼 색을 갖는다. */
+.button-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fafafa;
+}
+
+.button-primary:hover {
+  background: var(--accent-strong);
+  color: #fafafa;
+}
+
+.button-primary:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
 /* --- 헤더 컨트롤 --- */
 .room-controls {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-area: controls;
+  display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 8px;
-  margin-top: 3px;
+  flex-wrap: wrap;
 }
 
 /* 왼쪽: 이 세션이 무엇을 보고 있는지 (폴더·권한). 길어지면 폴더 이름만 줄입니다. */
 .room-controls-context {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   min-width: 0;
+}
+
+/* 실행 버튼 묶음은 항상 오른쪽 끝에 고정합니다.
+   왼쪽 "적용 방식" 안내 문구 길이가 바뀌어도 버튼이 밀려다니지 않도록 합니다. */
+.room-controls-actions {
+  grid-area: buttons;
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+/* 상단 줄 컨트롤(작업공간 · 권한 · 참가자 칩)은 높이 30px, 모서리 8px 하나로 맞춘다. */
+.chip-button,
+#permission-select {
+  min-height: 30px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  font-size: var(--fs-11-5);
+  color: var(--ink-soft);
+  padding: 5px 9px;
 }
 
 .chip-button {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  border: 1px solid var(--line-strong);
-  border-radius: 999px;
-  background: var(--surface);
-  font-size: var(--fs-11-5);
-  color: var(--ink-soft);
-  padding: 3px 10px;
-  max-width: 200px;
+  max-width: 260px;
 }
 
-.chip-button:hover {
+#permission-select {
+  outline: none;
+}
+
+.chip-button:hover,
+#permission-select:hover {
   border-color: var(--accent);
 }
 
+/* 비활성 컨트롤은 눌러도 반응 없다는 신호를 커서로 명확히 합니다. */
 .chip-button:disabled {
-  opacity: 0.45;
   cursor: not-allowed;
+  opacity: 0.55;
 }
 
 .chip-button span:last-child {
@@ -2083,19 +2147,67 @@ textarea:focus-visible {
   text-overflow: ellipsis;
 }
 
-#permission-select {
-  border: 1px solid var(--line-strong);
-  border-radius: 999px;
-  background: var(--surface);
-  font-size: var(--fs-11-5);
-  color: var(--ink-soft);
-  padding: 3px 8px;
-  outline: none;
+.room-controls-actions .chip-button {
+  min-width: 82px;
+  justify-content: center;
 }
 
+.discussion-button {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--surface);
+  font-weight: 700;
+}
+
+.discussion-button:hover {
+  border-color: var(--accent-strong);
+  background: var(--accent-strong);
+}
+
+/* 안내 문구는 남는 공간 안에서만 줄어들고, 길면 말줄임 처리합니다. */
 .enforcement-hint {
+  min-width: 0;
+  flex: 0 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin-left: 2px;
   font-size: var(--fs-10-5);
   color: var(--muted);
+}
+
+@media (max-width: 760px) {
+  .room-bar {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "info"
+      "buttons"
+      "controls"
+      "chips";
+    padding: 16px;
+  }
+
+  /* 넓은 창의 두 줄을 한 칸씩 풀어 네 줄로 쌓는다. 예전에는 여기에 없어진
+     "actions" 칸만 남아 있어서, chips·buttons 칸을 찾는 자식이 격자 밖으로
+     밀려났다. 좁은 창에서는 오른쪽 고정도 함께 푼다. */
+  .agent-chips,
+  .room-controls-actions {
+    justify-content: flex-start;
+  }
+
+  .room-controls-actions {
+    margin-left: 0;
+    flex-wrap: wrap;
+  }
+
+  .chat-scroll {
+    padding: 18px 16px 8px;
+  }
+
+  .composer {
+    padding: 6px 16px 14px;
+  }
+
 }
 
 .anchormind-status {
@@ -2327,6 +2439,18 @@ textarea:focus-visible {
 .icon-button:hover {
   color: var(--ink);
   border-color: var(--accent);
+}
+
+/* 첨부(클립)는 입력창 면 안에 있다. 자기 테두리를 또 그리면 입력창 안의 상자가
+   된다. 평소에는 아이콘만 두고 hover에서만 바탕을 준다. */
+.composer-box .icon-button {
+  border-color: transparent;
+  background: transparent;
+}
+
+.composer-box .icon-button:hover {
+  border-color: transparent;
+  background: var(--hover);
 }
 
 .attachment-row {
@@ -2708,7 +2832,7 @@ textarea:focus-visible {
 }
 .doctor-dialog {
   width: min(620px, 100%); max-height: min(680px, calc(100vh - 48px)); overflow: auto;
-  background: var(--surface); border-radius: 18px; box-shadow: 0 20px 60px rgba(0,0,0,.25); padding: 22px;
+  background: var(--surface); border-radius: var(--radius-md); box-shadow: 0 20px 60px rgba(0,0,0,.25); padding: 22px;
 }
 .doctor-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; }
 .doctor-head h2 { margin: 0; font-size: var(--fs-20); }
@@ -2717,7 +2841,7 @@ textarea:focus-visible {
 .doctor-list { display: grid; gap: 9px; margin: 20px 0; }
 .doctor-item {
   display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; align-items: center; gap: 12px;
-  background: var(--page); border-radius: 13px; padding: 13px 14px;
+  background: var(--page); border-radius: var(--radius-sm); padding: 13px 14px;
 }
 .doctor-marker { width: 9px; height: 9px; border-radius: 999px; background: #16a34a; }
 .doctor-item.is-warning .doctor-marker { background: #d97706; }
@@ -2739,11 +2863,11 @@ textarea:focus-visible {
 }
 .approval-dialog {
   width: min(520px, 100%); background: var(--surface); border: 1px solid var(--line-strong);
-  border-radius: 14px; box-shadow: 0 20px 60px rgba(0,0,0,.25); padding: 18px;
+  border-radius: var(--radius-md); box-shadow: 0 20px 60px rgba(0,0,0,.25); padding: 18px;
 }
 .approval-dialog h2 { margin: 0 0 10px; font-size: var(--fs-16); }
 .approval-dialog p { margin: 8px 0; font-size: var(--fs-12); }
-.approval-dialog pre { max-height: 180px; overflow: auto; white-space: pre-wrap; font-size: var(--fs-11); background: var(--bg); padding: 10px; border-radius: 8px; }
+.approval-dialog pre { max-height: 180px; overflow: auto; white-space: pre-wrap; font-size: var(--fs-11); background: transparent; padding: 10px; border-radius: 8px; }
 /* 승인하면 어디까지 풀리는지. 좁힐 수 없는 요청(모든 확인 해제)은 눈에 띄게 경고한다. */
 .approval-dialog .approval-scope { font-weight: 600; }
 .approval-dialog .approval-scope.is-warning {
@@ -2754,192 +2878,6 @@ textarea:focus-visible {
 .confirm-backdrop { z-index: 70; }
 .confirm-dialog { width: min(440px, 100%); }
 .confirm-dialog p { margin: 0; font-size: var(--fs-13); line-height: 1.55; white-space: pre-line; overflow-wrap: anywhere; }
-
-/* --- Agora workspace shell --- */
-.titlebar {
-  background: var(--accent-strong);
-  border-bottom-color: color-mix(in srgb, var(--accent-strong) 75%, var(--ink));
-}
-
-.titlebar-title,
-.titlebar-btn {
-  color: var(--surface);
-}
-
-.titlebar-btn:hover {
-  background: rgba(255, 255, 255, 0.12);
-}
-
-.room-bar {
-  flex: none;
-  display: grid;
-  /* 참가자 칩·동작 버튼·작업공간을 한 칸에 몰아넣으니 창이 좁아질 때마다
-     칩이 제멋대로 접혀 줄 수가 들쭉날쭉했다. 두 줄로 고정하고 칸마다 역할을
-     하나씩 맡긴다: 1행은 제목과 동작 버튼, 2행은 작업공간·권한과 참가자 칩.
-     참가자는 "지금 이 방에 누가 있나"라 작업공간·권한과 같은 줄이 맞다.
-     .room-actions는 display:contents로 껍데기만 걷어 자식이 직접 칸을 잡는다. */
-  grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-areas:
-    "info buttons"
-    "controls chips";
-  align-items: center;
-  gap: 10px 16px;
-  padding: 14px 24px 12px;
-  background: var(--surface);
-  border-bottom: 1px solid var(--line);
-}
-
-.room-actions {
-  display: contents;
-}
-
-.agent-chips {
-  grid-area: chips;
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  align-items: center;
-  gap: 6px;
-}
-
-.room-controls {
-  grid-area: controls;
-  margin-top: 0;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-/* 실행 버튼 묶음은 항상 오른쪽 끝에 고정합니다.
-   왼쪽 "적용 방식" 안내 문구 길이가 바뀌어도 버튼이 밀려다니지 않도록 합니다. */
-.room-controls-actions {
-  grid-area: buttons;
-  margin-left: auto;
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  flex: none;
-}
-
-/* 안내 문구는 남는 공간 안에서만 줄어들고, 길면 말줄임 처리합니다. */
-.enforcement-hint {
-  min-width: 0;
-  flex: 0 1 auto;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.chip-button,
-#permission-select {
-  min-height: var(--control-h);
-  border-radius: var(--radius-sm);
-  border-color: var(--line);
-  background: var(--surface);
-  color: var(--ink-soft);
-  padding: 5px 9px;
-}
-
-.chip-button {
-  max-width: 260px;
-}
-
-.chip-button:hover,
-#permission-select:hover {
-  border-color: var(--accent);
-}
-
-.discussion-button {
-  border-color: var(--accent);
-  background: var(--accent);
-  color: var(--surface);
-  font-weight: 700;
-}
-
-.discussion-button:hover {
-  border-color: var(--accent-strong);
-  background: var(--accent-strong);
-}
-
-.enforcement-hint {
-  margin-left: 2px;
-}
-
-.button-primary {
-  background: var(--accent);
-  border-color: var(--accent);
-}
-
-.button-primary:hover {
-  background: var(--accent-strong);
-}
-
-.button-primary,
-.button-primary:hover,
-.button-small.button-primary {
-  color: #fafafa;
-}
-
-@media (max-width: 760px) {
-  .room-bar {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-areas:
-      "info"
-      "buttons"
-      "controls"
-      "chips";
-    padding: 16px;
-  }
-
-  /* 넓은 창의 두 줄을 한 칸씩 풀어 네 줄로 쌓는다. 예전에는 여기에 없어진
-     "actions" 칸만 남아 있어서, chips·buttons 칸을 찾는 자식이 격자 밖으로
-     밀려났다. 좁은 창에서는 오른쪽 고정도 함께 푼다. */
-  .agent-chips,
-  .room-controls-actions {
-    justify-content: flex-start;
-  }
-
-  .room-controls-actions {
-    margin-left: 0;
-    flex-wrap: wrap;
-  }
-
-  .chat-scroll {
-    padding: 18px 16px 8px;
-  }
-
-  .composer {
-    padding: 6px 16px 14px;
-  }
-
-}
-
-/* --- compact utility pass --- */
-.titlebar-btn.btn-settings {
-  width: 52px;
-  background: rgba(255, 255, 255, 0.08);
-}
-
-.titlebar-btn.btn-settings svg {
-  width: 16px;
-  height: 16px;
-  stroke-width: 1.45;
-}
-
-.titlebar-btn.btn-settings:hover {
-  background: rgba(255, 255, 255, 0.18);
-}
-
-.doctor-dialog,
-.approval-dialog {
-  border-radius: 10px;
-}
-
-.doctor-item {
-  border-radius: 8px;
-}
 
 /* --- 프로젝트 설정·기록 팝오버 --- */
 .project-popover-title {
@@ -3136,8 +3074,8 @@ textarea:focus-visible {
 }
 
 .workflow-tab-button.is-active {
-  color: var(--text);
-  border-bottom-color: var(--accent, #1f4fd8);
+  color: var(--ink);
+  border-bottom-color: var(--accent);
 }
 
 .workflow-tab-panel {
@@ -3155,7 +3093,7 @@ textarea:focus-visible {
   border-radius: 999px;
   font-size: var(--fs-10);
   font-weight: 600;
-  background: var(--surface-2, #eef1f8);
+  background: #eef1f8;
   color: var(--muted);
 }
 
@@ -3229,74 +3167,6 @@ textarea:focus-visible {
 
 .project-move-row + .project-move-row {
   margin-top: 5px;
-}
-
-/* --- Agora shell visual pass ---
-   Existing controls and IDs stay intact; this block only changes the shell.
-   ponytail: keep the first pass CSS-only so behavior remains on the tested path. */
-.titlebar {
-  background: var(--accent);
-  border-bottom-color: var(--accent);
-}
-
-.titlebar-title,
-.titlebar-btn {
-  color: #ffffff;
-}
-
-.titlebar-btn:hover {
-  background: rgba(255, 255, 255, 0.14);
-}
-
-.titlebar-btn.btn-close:hover {
-  background: #c93636;
-}
-
-/* 비활성 컨트롤은 눌러도 반응 없다는 신호를 커서로 명확히 합니다. */
-.chip-button:disabled {
-  cursor: not-allowed;
-  opacity: 0.55;
-}
-
-/* 상단 줄 컨트롤(작업공간 · 권한 · 참가자 칩)은 높이 30px, 모서리 8px 하나로
-   맞춘다. 예전에는 6px · 7px · 8px이 한 줄에 섞여 있었다. */
-.chip-button,
-#permission-select {
-  min-height: 30px;
-  border-radius: var(--radius-sm);
-}
-
-/* 첨부(클립)는 입력창 면 안에 있다. 자기 테두리를 또 그리면 입력창 안의 상자가
-   된다. 평소에는 아이콘만 두고 hover에서만 바탕을 준다. */
-.composer-box .icon-button {
-  border-color: transparent;
-  background: transparent;
-}
-
-.composer-box .icon-button:hover {
-  border-color: transparent;
-  background: var(--hover);
-}
-
-/* 사이드바 2열부터 채팅까지 하나의 Slack식 작업 패널로 이어집니다. */
-.chat-main {
-  margin: 0;
-  border: 0;
-  border-radius: 0;
-  overflow: hidden;
-  background: var(--surface);
-}
-
-/* --- Shared control polish --- */
-
-.room-controls-context,
-.room-controls-actions {
-  gap: 6px;
-}
-
-.room-controls-actions .chip-button {
-  min-width: 82px;
-  justify-content: center;
 }
 
 /* --- 팝오버 메뉴 (세션 우클릭 · ⋯) --- */

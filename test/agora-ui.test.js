@@ -335,8 +335,8 @@ test("Agora 채팅 화면은 기능 라벨을 간결하게 유지한다", () => 
   const css = read("src/chat.css");
   assert.doesNotMatch(html, /HUMAN-LED WORKSPACE|DISCUSSION ROOM|MESSAGE THE ROOM|AGORA DOCTOR/);
   assert.match(html, /id="btn-settings"/);
-  assert.match(css, /\.titlebar-btn\.btn-settings[\s\S]*?width: 52px/);
-  assert.match(css, /\.titlebar-btn\.btn-settings svg[\s\S]*?width: 16px/);
+  // 설정 단추는 타이틀바가 아니라 사이드바 하단에 있어, 타이틀바용 .btn-settings 규칙은 남기지 않는다.
+  assert.doesNotMatch(css, /btn-settings/);
 });
 
 test("작업공간은 창 전체를 쓰고 상단 줄은 역할별로 한 줄씩 쌓인다", () => {
@@ -614,7 +614,7 @@ test("채팅 화면 컨트롤은 인라인 스타일 없이 공통 크기 토큰
   // 공통 컨트롤 토큰
   assert.match(read("src/app-theme.css"), /--control-h: 32px/);
   assert.match(read("src/app-theme.css"), /--control-h-sm: 26px/);
-  assert.match(css, /\.room-controls \{[^}]*grid-template-columns: minmax\(0, 1fr\) auto/s);
+  assert.match(css, /\.room-controls \{[^}]*grid-area: controls/s);
   assert.doesNotMatch(css, /\.discussion-button \{\s*\n\s*margin-left: auto;/);
 });
 
