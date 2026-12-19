@@ -5,8 +5,8 @@
 //         창 크기는 세로 스크롤 막대를 뺀 clientWidth·clientHeight다. 세로는 문서가 스크롤되지 않거나 fixed인 요소만 본다(스크롤로 닿는 아래쪽 내용은 넘침이 아니다).
 //   잘림: 단추·입력 칸이 hidden·clip인 조상에 일부나 통째로 잘려 사용자가 닿을 수 없음(스크롤되는 조상은 제외).
 //   겹침: 같은 층의 보이는 단추·입력 칸·탭 사각형이 서로 겹침. 층 = 가장 가까운 fixed 조상이나 z-index를 준 위치 조상.
-// 알려진 것(KNOWN)은 v1.7.0에 이미 있던 문제라 실패에서 뺀다. 고친 묶음이 그 줄을 지운다(안 지우면 smoke가 "낡은 줄"로 알린다).
-// 허용(ALLOWED)은 의도한 겹침이라 영구히 뺀다. 두 목록 모두 이유를 단다.
+// 알려진 것(KNOWN)은 v1.7.0에 이미 있던 문제라 실패에서 뺀다. 고친 묶음이 그 줄을 지운다.
+// 허용(ALLOWED)은 의도한 겹침이라 영구히 뺀다. 두 목록 모두 이유를 달고, 어느 장면에서도 맞아떨어지지 않은 줄이 있으면(낡은 줄·눈먼 측정기) smoke가 실패한다.
 
 function measureLayout() {
   const EPS = 1.5;
@@ -100,23 +100,26 @@ function measureLayout() {
 }
 
 // scene: 장면 이름(예: settings-general-620), kind: scroll·outside·cut·overlap, key: 찾은 것의 키 정규식(겹침은 "a | b").
-// until은 고칠 묶음(3단계 명세의 3-E "설정 창 최소 폭 620의 가로 스크롤").
+// KNOWN 세 줄은 3-E("설정 창 최소 폭 620의 가로 스크롤")가 고치며 지운다.
 const KNOWN = [
-  { scene: /^settings-general-620$/, kind: "scroll", key: /^html$/, until: "3-E",
+  { scene: /^settings-general-620$/, kind: "scroll", key: /^html$/,
     reason: "1.6.2부터. 설정 창 최소 폭 620에서 \"앱 화면 색상\"의 3열 색 칸이 칸 밖으로 나가 문서가 가로로 스크롤된다." },
-  { scene: /^settings-general-620$/, kind: "outside", key: /^(span\.color-label|div\.color-input-wrapper)$/, until: "3-E",
+  { scene: /^settings-general-620$/, kind: "outside", key: /^(span\.color-label|div\.color-input-wrapper)$/,
     reason: "같은 문제. 3열 중 셋째 칸(카드·입력 배경, 강조색)이 세로 스크롤 막대 안쪽 끝을 15px 넘어 나간다." },
-  { scene: /^settings-general-620$/, kind: "overlap", key: /^input#ui-\w+-color \| input#ui-\w+-picker$/, until: "3-E",
+  { scene: /^settings-general-620$/, kind: "overlap", key: /^input#ui-\w+-color \| input#ui-\w+-picker$/,
     reason: "같은 문제의 겹침. 앞 칸의 #rrggbb 입력 칸이 다음 칸의 색 고르개를 덮는다." },
 ];
 const ALLOWED = [
   { scene: /^(chat|memory)-/, kind: "overlap", key: /^button\.project-caret\.is-open \| button\.project-select$/,
     reason: "펼친 프로젝트의 화살표는 90도 돌려 그려서 사각형만 5px 넓어진다. 눈에 보이는 겹침이 아니다." },
   { scene: /^(chat|memory)-/, kind: "overlap", key: /^button\.project-select \| button\.project-action$/,
-    reason: "행 오른쪽의 +·⋯은 이름 단추의 오른쪽 안쪽 여백(60px) 위에 일부러 얹은 단추다." },
+    maxWidth: 24,
+    reason: "행 오른쪽의 +·⋯은 이름 단추의 오른쪽 안쪽 여백(60px) 위에 일부러 얹은 24px 단추다. 단추가 24px보다 커져 이름을 덮을 수 있으면 허용하지 않는다." },
 ];
 
-const matches = (rule, scene, finding) => rule.scene.test(scene) && rule.kind === finding.kind && rule.key.test(finding.key);
+// maxWidth가 있는 줄은 겹침의 가로 길이(overlap 찾은 것의 rect[0])가 그 이하일 때만 맞는다.
+const matches = (rule, scene, finding) => rule.scene.test(scene) && rule.kind === finding.kind && rule.key.test(finding.key)
+  && (rule.maxWidth === undefined || finding.rect[0] <= rule.maxWidth);
 
 // 찾은 것을 알려진 것·허용·그 밖(실패)으로 나눈다. used에는 맞아떨어진 규칙이 쌓인다(낡은 줄을 찾는 데 쓴다).
 function judge(scene, findings, used = new Set(), known = KNOWN, allowed = ALLOWED) {
@@ -131,7 +134,7 @@ function judge(scene, findings, used = new Set(), known = KNOWN, allowed = ALLOW
   return result;
 }
 
-// 어떤 장면에서도 맞아떨어지지 않은 알려진 줄. 고쳐졌으니 지우라는 뜻이다.
-const staleRules = (used, known = KNOWN) => known.filter((rule) => !used.has(rule));
+// 어떤 장면에서도 맞아떨어지지 않은 줄. 알려진 줄이면 고쳐졌으니 지우라는 뜻이고, 허용 줄이면 측정기가 눈멀었거나 의도한 겹침이 사라졌다는 뜻이다.
+const staleRules = (used, rules = [...KNOWN, ...ALLOWED]) => rules.filter((rule) => !used.has(rule));
 
 module.exports = { ALLOWED, KNOWN, judge, measureLayout, staleRules };

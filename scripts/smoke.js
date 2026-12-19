@@ -5,7 +5,7 @@
 //
 // A. 화면 캡처: 실제 chat.html·settings.html을 실제 preload로 띄우고, 메인 쪽은 가짜 IPC(scripts/smoke-fixtures.js)로 답한다.
 //    채팅은 폭 1000·560, 설정은 폭 1000·620(설정 창의 최소 폭)으로 찍는다. 장면마다 넘침·겹침을 재서(scripts/smoke-layout.js)
-//    --out 폴더의 layout.json에 남기고, 알려진 것(KNOWN)이 아닌 것이 있으면 실패다.
+//    --out 폴더의 layout.json에 남기고, 알려진 것(KNOWN)·허용(ALLOWED)이 아닌 것이 있거나 어느 장면에서도 안 맞은 낡은 줄이 있으면 실패다.
 //    --theme custom은 기본 7색 대신 사용자 지정 7색(uiTheme)을 저장해 둔 설정으로 찍는다(A와 B 모두). 기준 화면 두 벌에 쓴다.
 // B. 실제 켜기: src/main.js를 그대로 격리한 userData·AGORA_HOME으로 켜서 채팅 창이 실리면 찍고 끝낸다. userData의
 //    settings.json에는 geminiApiMode: true를 넣는다(값이 없어도 API 모드지만, 기본값이 바뀌어도 agy를 띄우지 않게 직접 적는다). 자격 증명 저장소는 빈 가짜로 바꿔
@@ -281,7 +281,7 @@ function runFake() {
     layout.stale = staleRules(used).map((rule) => `${rule.scene} ${rule.kind} ${rule.key}`);
     fs.writeFileSync(path.join(process.env.AGORA_SMOKE_OUT, "layout.json"), JSON.stringify(layout, null, 2));
     console.log(`[smoke] 화면 검사: 실패 ${layout.failures.length}, 알려진 것 ${layout.known.length}, 허용 ${layout.allowed.length}`);
-    for (const stale of layout.stale) console.log(`[smoke] 낡은 알려진 줄(고쳐졌으면 scripts/smoke-layout.js에서 지운다): ${stale}`);
+    for (const stale of layout.stale) errors.push(`낡은 줄(고쳐졌으면 scripts/smoke-layout.js에서 지운다. 허용 줄이면 측정기나 화면이 달라졌는지 본다): ${stale}`);
     for (const f of layout.failures) errors.push(`화면 검사 ${f.scene} ${f.kind} ${f.key} ${f.text}`);
     check(true);
     app.quit();

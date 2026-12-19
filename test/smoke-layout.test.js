@@ -25,6 +25,22 @@ test("찾은 것은 알려진 것·허용·실패로 갈리고, 알려진 것은
   assert.deepEqual(chat.failures.map((item) => item.kind), ["scroll", "outside"]);
 });
 
+test("장면이 같아도 종류나 키가 다르면 알려진 것·허용에서 빠지지 않는다", () => {
+  const settings = judge("settings-general-620", [{ kind: "outside", key: "html" }, { kind: "scroll", key: "body" }], new Set(), known, allowed);
+  assert.deepEqual(settings.known, []);
+  assert.deepEqual(settings.failures.map((item) => item.key), ["html", "body"]);
+  const chat = judge("chat-live-560", [{ kind: "overlap", key: "c | d" }, { kind: "cut", key: "a | b" }], new Set(), known, allowed);
+  assert.deepEqual(chat.allowed, []);
+  assert.deepEqual(chat.failures.map((item) => item.key), ["c | d", "a | b"]);
+});
+
+test("행의 +·⋯ 단추 겹침은 단추 하나의 폭(24px)까지만 허용하고, 더 커지면 실패다", () => {
+  const key = "button.project-select | button.project-action";
+  const found = (width) => judge("chat-messages-1000", [{ kind: "overlap", key, rect: [width, 24] }]);
+  assert.equal(found(24).allowed.length, 1);
+  assert.equal(found(25).failures.length, 1);
+});
+
 test("맞아떨어진 적 없는 알려진 줄은 낡은 줄로 알린다", () => {
   const used = new Set();
   judge("chat-live-560", [{ kind: "scroll", key: "html" }], used, known, allowed);
@@ -33,9 +49,12 @@ test("맞아떨어진 적 없는 알려진 줄은 낡은 줄로 알린다", () =
   assert.deepEqual(staleRules(used, known), []);
 });
 
-test("알려진 것과 허용 목록의 모든 줄에 이유가 있고, 알려진 줄에는 고칠 묶음이 적혀 있다", () => {
+test("낡은 줄 검사는 알려진 것과 허용 목록 모두에 건다(측정기가 눈멀어 아무것도 못 잡으면 실패해야 한다)", () => {
+  assert.deepEqual(staleRules(new Set()), [...KNOWN, ...ALLOWED]);
+});
+
+test("알려진 것과 허용 목록의 모든 줄에 이유가 있다", () => {
   for (const rule of [...KNOWN, ...ALLOWED]) assert.ok(rule.reason.length > 10, String(rule.key));
-  for (const rule of KNOWN) assert.match(rule.until, /^3-[A-F]$/);
 });
 
 test("사용자 지정 7색은 일곱 칸 모두 기본과 다르고, 저장해도 그대로 읽힌다", () => {
