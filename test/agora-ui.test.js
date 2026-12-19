@@ -8,6 +8,18 @@ const { chatRendererSource, chatIpcSource, rendererSection, ipcSection, renderer
 const ROOT = path.join(__dirname, "..");
 const read = (file) => fs.readFileSync(path.join(ROOT, file), "utf8");
 
+// 선택자(선택자 목록의 한 항목이어도 된다)의 모든 블록에서 prop의 값을 모은다. 주석·공백·선언 순서·@media 묶음에 둔감하다.
+// 색·글자 크기·정의 안 된 변수 같은 CSS 규칙은 ui-design-system.test.js가 맡고, 여기서는 지켜야 할 배치 성질만 본다.
+function valuesOf(css, selector, prop) {
+  const out = [];
+  for (const [, head, body] of css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    if (!head.split(",").some((one) => one.trim() === selector)) continue;
+    for (const [, name, value] of body.matchAll(/([\w-]+)\s*:\s*([^;]+)/g)) if (name === prop) out.push(value.trim().replace(/\s+/g, " "));
+  }
+  return out;
+}
+const declares = (css, selector, prop, value) => assert.ok(valuesOf(css, selector, prop).includes(value), `${selector} { ${prop}: ${value} } 선언이 있어야 합니다`);
+
 test("Agora는 채팅으로 시작하고 CodePet 레거시가 남아 있지 않다", () => {
   const main = read("src/main.js");
   assert.match(main, /app\.whenReady\(\)[\s\S]*?openChatWindow\(\)/);
@@ -170,7 +182,7 @@ test("사이드바 접기는 머리줄에, 펼치기는 대화 제목 앞에 있
   // 접힌 사이드바는 폭만 0이라 inert로 막지 않으면 Tab이 보이지 않는 버튼으로 들어간다.
   assert.match(body, /sidebarEl\.inert = collapsed/);
   assert.match(body, /sidebarOpenButton\.hidden = !collapsed/);
-  assert.match(css, /\.app\.is-sidebar-collapsed \.sidebar-resizer \{\s*display: none;/);
+  declares(css, ".app.is-sidebar-collapsed .sidebar-resizer", "display", "none");
 });
 
 // 하단은 사용량 · 환경 진단 · 설정이 같은 아이콘 칸과 이름 칸을 쓰는 세로 목록이다.
@@ -244,7 +256,7 @@ test("자동 승인은 패널에서 명시적으로 확인한 뒤에만 저장�
 
 test("모델 설정을 닫는 첫 클릭이 입력칸에 그대로 전달된다", () => {
   const css = read("src/chat.css");
-  assert.match(css, /\.popover-backdrop\.is-pass-through\s*\{\s*pointer-events:\s*none;/);
+  declares(css, ".popover-backdrop.is-pass-through", "pointer-events", "none");
   const agentPopover = rendererSection("function openAgentPopover(", "async function configureAgent(");
   assert.match(agentPopover, /root\.classList\.add\("is-agent"\);[\s\S]*?popoverBackdrop\.classList\.add\("is-pass-through"\);/);
 
@@ -349,8 +361,8 @@ test("작업공간은 창 전체를 쓰고 상단 줄은 역할별로 한 줄씩
   assert.match(css, /\.workspace-shell \{[^}]*border: 0/);
   assert.match(css, /\.workspace-shell \{[^}]*border-radius: 0/);
   // 상단 줄은 두 줄로 고정한다: 제목+동작 / 작업공간·권한+참가자.
-  assert.match(css, /grid-template-areas:\s*\n\s*"info buttons"\s*\n\s*"controls chips"/);
-  assert.match(css, /\.room-actions \{\s*display: contents;/);
+  declares(css, ".room-bar", "grid-template-areas", '"info buttons" "controls chips"');
+  declares(css, ".room-actions", "display", "contents");
   assert.match(css, /\.agent-chips \{[^}]*grid-area: chips/);
   assert.match(css, /\.room-controls-actions \{[^}]*grid-area: buttons/);
   assert.match(css, /\.chat-main \{[^}]*margin: 0/);
@@ -366,8 +378,8 @@ test("작업공간은 창 전체를 쓰고 상단 줄은 역할별로 한 줄씩
   assert.doesNotMatch(html, /id="agent-chips"[^>]*hidden/);
   assert.match(renderer, /function agentChipHint\(agent\)/);
   assert.ok(!/\.step-num \{/.test(css), "쓰지 않는 단계 번호 뱃지 규칙은 남기지 않습니다");
-  assert.match(css, /\.chat-scroll \{\s*background: var\(--surface\)/);
-  assert.match(css, /\.composer \{\s*background: var\(--surface\)/);
+  declares(css, ".chat-scroll", "background", "var(--surface)");
+  declares(css, ".composer", "background", "var(--surface)");
 });
 
 test("좁은 창에서도 상단 줄의 칸 이름이 어긋나지 않는다", () => {
@@ -612,10 +624,10 @@ test("채팅 화면 컨트롤은 인라인 스타일 없이 공통 크기 토큰
   assert.match(html, /id="btn-workflow"[^>]*>프로젝트 기록/);
 
   // 공통 컨트롤 토큰
-  assert.match(read("src/app-theme.css"), /--control-h: 32px/);
-  assert.match(read("src/app-theme.css"), /--control-h-sm: 26px/);
+  assert.match(css, /var\(--control-h\)/);
+  assert.match(css, /var\(--control-h-sm\)/);
   assert.match(css, /\.room-controls \{[^}]*grid-area: controls/s);
-  assert.doesNotMatch(css, /\.discussion-button \{\s*\n\s*margin-left: auto;/);
+  assert.ok(!valuesOf(css, ".discussion-button", "margin-left").includes("auto"), "토론 버튼을 오른쪽으로 밀지 않습니다(밀기는 .room-controls-actions가 한다)");
 });
 
 test("에이전트가 낸 파일 경로와 링크가 읽을 수 있는 형태로 나온다", () => {

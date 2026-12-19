@@ -12,6 +12,7 @@ const RENDERER_FILES = [
   "src/settings.js",
   "src/settings-gemini-key.js",
   "src/chat-markdown.js",
+  "src/appearance-settings.js",
   "src/usage-view.js",
   "src/awaiting-view.js",
   "src/question-card.js",
@@ -85,7 +86,7 @@ module.exports = [
   },
   {
     // 화면 보조 파일과 메인과 함께 쓰는 파일은 module이 있을 때만 module.exports에도 내보낸다.
-    files: ["src/chat-markdown.js", "src/usage-view.js", "src/awaiting-view.js", "src/question-card.js", "src/shared/**/*.js"],
+    files: ["src/chat-markdown.js", "src/appearance-settings.js", "src/usage-view.js", "src/awaiting-view.js", "src/question-card.js", "src/shared/**/*.js"],
     languageOptions: { globals: { module: "readonly" } },
   },
   {

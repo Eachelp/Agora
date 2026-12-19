@@ -1,6 +1,6 @@
 "use strict";
 
-// 내장 기억 화면(설계 11): 프로젝트 기록의 "기억" 탭, 메시지의 [기억하기], 기억 탭 채널(chat:memories:*), 새 CSS.
+// 내장 기억 화면(설계 11): 프로젝트 기록의 "기억" 탭, 메시지의 [기억하기], 기억 탭 채널(chat:memories:*).
 // 화면은 chat.js 묶음의 실제 함수를 격리된 컨텍스트에서 돌리고 DOM·IPC만 대체한다. 채널은 실제 처리기를 가짜 ctx에 달고
 // 실제 store(임시 폴더)로 돌린다. AnchorMind 화면은 anchormind-ui.test.js가 본다.
 const test = require("node:test");
@@ -542,15 +542,4 @@ test("chat:memories:update는 바꿀 칸이 없으면 오류이고 요약의 유
   const long = "s".repeat(1000);
   const added = (await app.send("chat:memories:add", { type: "fact", text: "출처 id가 긴 기억", sessionId: long, messageId: 5 })).record;
   assert.deepEqual([added.source.sessionId, added.source.messageId], [long.slice(0, 160), null]);
-});
-
-test("새 CSS에 색 리터럴과 px 글자 크기가 없다", () => {
-  const css = read("src/chat.css");
-  const rules = css.match(/^\.memory-[^{}]*\{[^}]*\}/gm) || [];
-  assert.ok(rules.length >= 4, ".memory-* 규칙을 찾지 못했습니다");
-  const block = rules.join("\n");
-  assert.doesNotMatch(block, /#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(/, "색 리터럴");
-  assert.doesNotMatch(block, /font-size:\s*[\d.]+px/, "px 글자 크기");
-  const defined = new Set([...read("src/app-theme.css").matchAll(/(--[\w-]+):/g)].map((match) => match[1]));
-  for (const [, name] of block.matchAll(/var\((--[\w-]+)/g)) assert.ok(defined.has(name), `${name}은 app-theme.css에 없는 변수입니다`);
 });
