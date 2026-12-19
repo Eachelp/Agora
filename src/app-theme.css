@@ -29,13 +29,62 @@
   --hover-strong: color-mix(in srgb, var(--ink) 10%, transparent);
   --fill-subtle: color-mix(in srgb, var(--ink) 4%, var(--surface));
 
-  /* 상태색 */
+  /* 상태색: 위험(danger)·주의(warn)·정상(ok). 같은 상태 안의 여러 값은 쓰임이 달라 합치지 않는다. */
   --danger: #ef4444;
   --danger-soft: #fef2f2;
+  --danger-soft-strong: #fee2e2;
+  --danger-line: #fecaca;
   --danger-ink: #b91c1c;
+  --danger-ink-strong: #991b1b;
+  --danger-bar: #fbc6c6;
+  --warn: #d97706;
+  --warn-soft: #fffbeb;
+  --warn-line: #fde68a;
+  --warn-ink: #92400e;
+  --warn-ink-light: #b45309;
+  --warn-bar: #fcd9a0;
+  --warn-fill: #f59e0b;
+  --warn-fill-deep: #ca8a04;
+  --ok: #16a34a;
+  --ok-soft: #e3f1e6;
+  --ok-ink: #1f7a3d;
+  /* 프로젝트 기록 카드의 전달 배지 */
+  --badge-bg: #eef1f8;
+  --badge-warn-bg: #fdf2df;
+  --badge-warn-ink: #9a6a12;
+  --badge-none-bg: #f1f1f1;
+  --badge-none-ink: #666;
+
+  /* 색이 꽉 찬 면 위의 글자와 로고 바탕 */
+  --on-color: #ffffff;
+  --on-accent: #fafafa;
+  --logo-bg: #ffffff;
+  --logo-outline: rgba(0, 0, 0, 0.1);
+
+  /* 타이틀바(채팅 창은 강조색 바탕, 닫기 hover 색은 창마다 다르다) */
+  --titlebar-hover: rgba(255, 255, 255, 0.14);
+  --titlebar-close: #c93636;
+  --titlebar-close-win: #e81123;
+
+  /* 코드 블록(어두운 바탕 위의 옅은 글자) */
+  --code-bg: color-mix(in srgb, var(--ink) 88%, #000000);
+  --code-bar-bg: rgba(255, 255, 255, 0.05);
+  --code-bar-line: rgba(255, 255, 255, 0.08);
+  --code-bar-ink: rgba(255, 255, 255, 0.62);
+  --code-copy-ink: rgba(255, 255, 255, 0.7);
+  --code-copy-hover: rgba(255, 255, 255, 0.12);
+  --code-ink: rgba(255, 255, 255, 0.9);
+
+  /* 막·옅은 띠 */
+  --scrim: rgba(15, 23, 42, 0.42);
+  --toast-line: rgba(239, 68, 68, 0.24);
+  --panel-bar-bg: rgba(250, 250, 250, 0.95);
 
   /* 그림자 */
   --shadow: 0 1px 3px rgba(0, 0, 0, 0.05), 0 1px 2px rgba(0, 0, 0, 0.02);
+  --shadow-popup: 0 8px 24px rgba(0, 0, 0, 0.12);
+  --shadow-popover: 0 8px 24px rgba(0, 0, 0, 0.14);
+  --shadow-dialog: 0 20px 60px rgba(0, 0, 0, 0.25);
   --shadow-raised:
     0 1px 2px color-mix(in srgb, var(--ink) 12%, transparent),
     0 0 0 1px color-mix(in srgb, var(--ink) 6%, transparent);
@@ -43,6 +92,7 @@
   /* 화면 전체가 같은 리듬을 갖도록 컨트롤 높이와 모서리를 한곳에서 정합니다. */
   --control-h: 32px;
   --control-h-sm: 26px;
+  --radius-xs: 6px;
   --radius-sm: 8px;
   --radius-md: 10px;
   --radius-lg: 12px;
