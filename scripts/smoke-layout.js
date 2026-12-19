@@ -3,6 +3,7 @@
 // 스모크의 화면 검사. measureLayout은 렌더러 안에서 돌며(smoke.js가 함수 본문을 그대로 넘긴다) 두 가지를 잰다.
 //   넘침: 문서 가로 스크롤(scrollWidth > clientWidth)과, 조상의 overflow에 잘리지 않고 창 밖으로 나간 보이는 요소.
 //         창 크기는 세로 스크롤 막대를 뺀 clientWidth·clientHeight다. 세로는 문서가 스크롤되지 않거나 fixed인 요소만 본다(스크롤로 닿는 아래쪽 내용은 넘침이 아니다).
+//   잘림: 단추·입력 칸이 hidden·clip인 조상에 일부나 통째로 잘려 사용자가 닿을 수 없음(스크롤되는 조상은 제외).
 //   겹침: 같은 층의 보이는 단추·입력 칸·탭 사각형이 서로 겹침. 층 = 가장 가까운 fixed 조상이나 z-index를 준 위치 조상.
 // 알려진 것(KNOWN)은 v1.7.0에 이미 있던 문제라 실패에서 뺀다. 고친 묶음이 그 줄을 지운다(안 지우면 smoke가 "낡은 줄"로 알린다).
 // 허용(ALLOWED)은 의도한 겹침이라 영구히 뺀다. 두 목록 모두 이유를 단다.
@@ -20,10 +21,11 @@ function measureLayout() {
   const textOf = (el) => String(el.getAttribute("aria-label") || el.value || el.textContent || el.placeholder || el.title || "")
     .replace(/\s+/g, " ").trim().slice(0, 20);
 
-  // 조상의 overflow가 잘라 낸 뒤 실제로 보이는 사각형. 배치 기준(containing block) 사슬의 조상만 자른다.
+  const hard = (overflow) => overflow === "hidden" || overflow === "clip"; // auto·scroll은 스크롤로 닿는다
+  // 조상의 overflow가 잘라 낸 뒤 실제로 보이는 사각형. cut은 스크롤로 닿지 않게(hidden·clip) 일부나 전부 잘렸다는 뜻이다. visible은 잘린 뒤에도 보이는 부분이 있다는 뜻이다. 배치 기준(containing block) 사슬의 조상만 자른다.
   function shown(el) {
     const rect = el.getBoundingClientRect();
-    const box = { l: rect.left, t: rect.top, r: rect.right, b: rect.bottom, fixed: false };
+    const box = { l: rect.left, t: rect.top, r: rect.right, b: rect.bottom, fixed: false, cut: false };
     for (let node = el; ;) {
       const position = style(node).position;
       if (position === "fixed") { box.fixed = true; break; }
@@ -32,11 +34,19 @@ function measureLayout() {
       if (!up || up === document.body) break; // body·html의 overflow는 뷰포트로 옮겨 가므로 자르는 조상이 아니다
       const s = style(up);
       const clip = up.getBoundingClientRect();
-      if (s.overflowX !== "visible") { box.l = Math.max(box.l, clip.left); box.r = Math.min(box.r, clip.right); }
-      if (s.overflowY !== "visible") { box.t = Math.max(box.t, clip.top); box.b = Math.min(box.b, clip.bottom); }
+      // 안쪽 조상(스크롤 상자 포함)이 이미 잘라 낸 모습을 바깥의 hidden·clip 조상과 견준다. 스크롤로 감춘 내용은 잘림이 아니다.
+      if (s.overflowX !== "visible") {
+        if (hard(s.overflowX) && box.r > box.l) box.cut ||= box.l < clip.left - EPS || box.r > clip.right + EPS;
+        box.l = Math.max(box.l, clip.left); box.r = Math.min(box.r, clip.right);
+      }
+      if (s.overflowY !== "visible") {
+        if (hard(s.overflowY) && box.b > box.t) box.cut ||= box.t < clip.top - EPS || box.b > clip.bottom + EPS;
+        box.t = Math.max(box.t, clip.top); box.b = Math.min(box.b, clip.bottom);
+      }
       node = up;
     }
-    return box.r - box.l > 0 && box.b - box.t > 0 ? box : null;
+    box.visible = box.r - box.l > 0 && box.b - box.t > 0;
+    return box;
   }
 
   function layerOf(el) {
@@ -57,7 +67,7 @@ function measureLayout() {
   for (const el of document.body.querySelectorAll("*")) {
     if (!visible(el) || flagged.some((parent) => parent.contains(el))) continue;
     const box = shown(el);
-    if (!box) continue;
+    if (!box.visible) continue;
     const sideways = box.r > root.clientWidth + EPS || box.l < -EPS;
     const vertical = (box.fixed || !scrollsDown) && (box.b > root.clientHeight + EPS || box.t < -EPS);
     if (sideways || vertical) {
@@ -67,9 +77,12 @@ function measureLayout() {
     }
   }
 
-  const controls = [...document.querySelectorAll("button, input:not([type=hidden]), select, textarea, summary, a[href], [role=tab], [role=button]")]
-    .filter(visible).map((el) => ({ el, box: shown(el) })).filter((item) => item.box)
-    .map((item) => ({ ...item, layer: layerOf(item.el) }));
+  let controls = [...document.querySelectorAll("button, input:not([type=hidden]), select, textarea, summary, a[href], [role=tab], [role=button]")]
+    .filter(visible).map((el) => ({ el, box: shown(el) }));
+  for (const { el, box } of controls) {
+    if (box.cut) findings.push({ kind: "cut", key: keyOf(el), text: textOf(el), rect: [box.l, box.t, box.r, box.b].map(Math.round) });
+  }
+  controls = controls.filter((item) => item.box.visible).map((item) => ({ ...item, layer: layerOf(item.el) }));
   for (let i = 0; i < controls.length; i++) {
     for (let j = i + 1; j < controls.length; j++) {
       const a = controls[i];
@@ -86,7 +99,7 @@ function measureLayout() {
   return findings;
 }
 
-// scene: 장면 이름(예: settings-general-620), kind: scroll·outside·overlap, key: 찾은 것의 키 정규식(겹침은 "a | b").
+// scene: 장면 이름(예: settings-general-620), kind: scroll·outside·cut·overlap, key: 찾은 것의 키 정규식(겹침은 "a | b").
 // until은 고칠 묶음(3단계 명세의 3-E "설정 창 최소 폭 620의 가로 스크롤").
 const KNOWN = [
   { scene: /^settings-general-620$/, kind: "scroll", key: /^html$/, until: "3-E",
