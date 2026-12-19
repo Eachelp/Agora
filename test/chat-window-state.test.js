@@ -24,7 +24,14 @@ class FakeWindow extends EventEmitter {
     this.destroyed = false;
     this.normal = { x: options.x ?? 0, y: options.y ?? 0, width: options.width, height: options.height };
     this.sent = [];
-    this.webContents = { send: (...args) => this.sent.push(args), setWindowOpenHandler() {}, isLoading: () => false, isDestroyed: () => false };
+    // 문서를 싣는 중에 보낸 메시지는 renderer가 듣기 전이라 사라진다(window-navigation.js의 설명).
+    this.loading = false;
+    this.webContents = Object.assign(new EventEmitter(), {
+      send: (...args) => { if (!this.loading) this.sent.push(args); },
+      setWindowOpenHandler() {},
+      isLoading: () => this.loading,
+      isDestroyed: () => false,
+    });
   }
   setMenuBarVisibility() {}
   loadFile() {}
@@ -68,6 +75,17 @@ test("최대화해 두었으면 그림 그릴 준비가 된 뒤 최대화하고 
   assert.equal(win.options.width, 1000, "최대화 전의 크기를 연다(창을 되돌릴 때 쓰인다)");
 });
 
+test("문서가 다 실리기 전에 최대화해도 제목 줄에는 다 실린 뒤에 알린다", () => {
+  const { win } = open({ ...SAVED, maximized: true });
+  win.loading = true;
+  win.emit("ready-to-show");
+  assert.equal(win.maximized, true);
+  assert.deepEqual(win.sent, [], "실리는 중에 보낸 알림은 사라진다");
+  win.loading = false;
+  win.webContents.emit("did-finish-load");
+  assert.deepEqual(win.sent, [["chat:maximized-state", true]]);
+});
+
 test("저장된 것이 없으면 기본 크기로 열고, 화면이 둘이면 두 번째 화면의 자리도 되살린다", () => {
   for (const saved of [undefined, null]) {
     const { win } = open(saved);
@@ -95,7 +113,11 @@ test("저장된 자리가 지금 화면들과 겹치지 않으면(모니터를 �
     win.emit("ready-to-show");
     assert.equal(win.maximized, false, "자리를 잃은 창은 최대화도 되살리지 않는다");
   }
-  assert.equal(open({ ...SAVED, maximized: true, x: 5000 }).win.options.width, 900);
+  // 최대화해 두었어도 자리를 잃었으면 최대화하지 않는다(화면이 달라졌으니 기본 크기로 연다).
+  const lost = open({ ...SAVED, maximized: true, x: 5000 }).win;
+  lost.emit("ready-to-show");
+  assert.equal(lost.maximized, false);
+  assert.equal(lost.options.width, 900);
 });
 
 test("깨진 값이면 기본 크기로 연다", () => {
@@ -131,6 +153,18 @@ test("옮기거나 크기를 바꾸면 짧게 모아 한 번 저장하고, 최�
   win.emit("maximize");
   t.mock.timers.tick(1000);
   assert.deepEqual(writes.at(-1), { x: 200, y: 90, width: 1100, height: 700, maximized: true });
+});
+
+test("move·resize·maximize·unmaximize 각각이 저장 계기다", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (const event of ["move", "resize", "maximize", "unmaximize"]) {
+    const { win, writes } = open(SAVED);
+    win.emit(event);
+    t.mock.timers.tick(499);
+    assert.equal(writes.length, 0, event);
+    t.mock.timers.tick(1);
+    assert.equal(writes.length, 1, event);
+  }
 });
 
 test("닫을 때는 바로 저장하고 기다리던 저장을 남기지 않는다", (t) => {
