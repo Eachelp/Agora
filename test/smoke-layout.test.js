@@ -1,10 +1,12 @@
 "use strict";
 
-// scripts/smoke-layout.js(스모크의 넘침·겹침 판정)를 지킨다.
+// scripts/smoke-layout.js(스모크의 넘침·겹침 판정)와 scripts/smoke-fixtures.js의 사용자 지정 7색 고정 자료를 지킨다.
 // 렌더러 안에서 재는 measureLayout은 실제 화면이 있어야 해서 스모크 실행(npm run smoke)이 시험한다.
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { ALLOWED, KNOWN, judge, staleRules } = require("../scripts/smoke-layout");
+const { CUSTOM_UI_THEME } = require("../scripts/smoke-fixtures");
+const { DEFAULT_UI_THEME, UI_THEME_KEYS, normalizeUiTheme } = require("../src/appearance-settings");
 
 const known = [{ scene: /^settings-/, kind: "scroll", key: /^html$/, reason: "알려진 것" }];
 const allowed = [{ scene: /^chat-/, kind: "overlap", key: /^a \| b$/, reason: "허용" }];
@@ -34,4 +36,10 @@ test("맞아떨어진 적 없는 알려진 줄은 낡은 줄로 알린다", () =
 test("알려진 것과 허용 목록의 모든 줄에 이유가 있고, 알려진 줄에는 고칠 묶음이 적혀 있다", () => {
   for (const rule of [...KNOWN, ...ALLOWED]) assert.ok(rule.reason.length > 10, String(rule.key));
   for (const rule of KNOWN) assert.match(rule.until, /^3-[A-F]$/);
+});
+
+test("사용자 지정 7색은 일곱 칸 모두 기본과 다르고, 저장해도 그대로 읽힌다", () => {
+  assert.deepEqual(Object.keys(CUSTOM_UI_THEME), UI_THEME_KEYS);
+  for (const key of UI_THEME_KEYS) assert.notEqual(CUSTOM_UI_THEME[key], DEFAULT_UI_THEME[key], key);
+  assert.deepEqual(normalizeUiTheme(CUSTOM_UI_THEME), CUSTOM_UI_THEME);
 });

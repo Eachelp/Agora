@@ -173,11 +173,14 @@ const usage = [
   { id: "agy", label: "AGY", note: "API 모드", gauges: [] },
 ];
 
-const appearance = { fontFamily: "", fontSize: normalizeFontSize(), uiTheme: normalizeUiTheme(), showAwaiting: true };
+// 사용자 지정 7색(smoke --theme custom). 기본과 7칸 모두 다른 색이다(test/smoke-layout.test.js가 확인한다).
+const CUSTOM_UI_THEME = Object.freeze({
+  page: "#fdf6e3", sidebar: "#f1e7cf", surface: "#fffdf6", ink: "#2b2118", muted: "#7a6a55", accent: "#0f766e", line: "#e3d5b8",
+});
+const baseAppearance = { fontFamily: "", fontSize: normalizeFontSize(), showAwaiting: true };
 
 const ACCOUNT = { label: "smoke@example.com", active: true, email: "smoke@example.com", hasAuth: true };
 const settings = {
-  appearance,
   autoStart: false,
   logins: {},
   providers: [
@@ -193,7 +196,9 @@ const settings = {
 };
 
 // 채널 이름 → 처리기. 여기 없는 채널은 smoke.js가 { ok: true }로 답한다.
-async function createFixtures() {
+async function createFixtures(theme = "default") {
+  const appearance = { ...baseAppearance, uiTheme: theme === "custom" ? { ...CUSTOM_UI_THEME } : normalizeUiTheme() };
+  const settingsData = { ...settings, appearance };
   const { records, payload: providerPayload } = await providerRecords(undefined);
   const agents = roomAgents(records);
   // API 모드를 끈 뒤(CLI 모드): 이 방은 대화만이라 Gemini가 빠진다.
@@ -244,8 +249,8 @@ async function createFixtures() {
     "chat:usage": () => ({ ok: true, data: usage }),
     "chat:anchormind:status": () => ({ ok: true, status: settings.anchorMind.status }),
     "chat:memories:list": () => ({ ok: true, ...memories }),
-    "settings:get": () => ({ ok: true, data: settings }),
-    "settings:usage": () => ({ ok: true, data: settings }),
+    "settings:get": () => ({ ok: true, data: settingsData }),
+    "settings:usage": () => ({ ok: true, data: settingsData }),
     "settings:fonts": () => ({ ok: true, data: ["Malgun Gothic", "Segoe UI"] }),
   };
   // API 모드를 끈 뒤 main이 밀어 주는 참가자 목록.
@@ -253,4 +258,4 @@ async function createFixtures() {
   return { handlers, liveEvents, cliModeEvents };
 }
 
-module.exports = { createFixtures };
+module.exports = { CUSTOM_UI_THEME, createFixtures };

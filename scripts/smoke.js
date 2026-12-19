@@ -1,11 +1,12 @@
 "use strict";
 // 앱 띄우기 스모크. 실제 사용자 폴더가 아닌 userData·AGORA_HOME으로 앱을 숨은 창으로 띄워 화면을 찍는다.
 //
-//   node scripts/smoke.js [--out <폴더>] [--agora-home <폴더>] [--user-data <폴더>]
+//   node scripts/smoke.js [--out <폴더>] [--agora-home <폴더>] [--user-data <폴더>] [--theme default|custom]
 //
 // A. 화면 캡처: 실제 chat.html·settings.html을 실제 preload로 띄우고, 메인 쪽은 가짜 IPC(scripts/smoke-fixtures.js)로 답한다.
 //    채팅은 폭 1000·560, 설정은 폭 1000·620(설정 창의 최소 폭)으로 찍는다. 장면마다 넘침·겹침을 재서(scripts/smoke-layout.js)
 //    --out 폴더의 layout.json에 남기고, 알려진 것(KNOWN)이 아닌 것이 있으면 실패다.
+//    --theme custom은 기본 7색 대신 사용자 지정 7색(uiTheme)을 저장해 둔 설정으로 찍는다(A와 B 모두). 기준 화면 두 벌에 쓴다.
 // B. 실제 켜기: src/main.js를 그대로 격리한 userData·AGORA_HOME으로 켜서 채팅 창이 실리면 찍고 끝낸다. userData의
 //    settings.json에는 geminiApiMode: true를 넣는다(값이 없어도 API 모드지만, 기본값이 바뀌어도 agy를 띄우지 않게 직접 적는다). 자격 증명 저장소는 빈 가짜로 바꿔
 //    실제 키를 읽거나 Google을 부르지 않는다. --agora-home·--user-data로 폴더를
@@ -22,6 +23,12 @@ const TIMEOUT_MS = 60000;
 const CHAT_WIDTHS = [1000, 560];
 const SETTINGS_WIDTHS = [1000, 620];
 const HEIGHT = 760;
+// 그림은 처음에 낮은 품질로 그려졌다가 디코딩이 끝나면 다시 그려진다(로고 가장자리 화소가 달라진다). 디코딩과 두 프레임을 기다린 뒤 잰다.
+const SETTLE_JS = "Promise.all([...document.images].map((image) => image.decode().catch(() => {})))"
+  + ".then(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))";
+// 기준 화면이 매번 같은 화소여야 하므로(3-B 뒤의 화면과 비교한다) 끝없이 도는 애니메이션(아바타 숨쉬기·입력 중 점·대기 맥박·스피너)과
+// 깜박이는 입력 커서를 멈춘다. 멈춘 모습은 CSS 기본 상태다. 화면이 다시 실릴 때마다 넣는다(insertCSS는 이동하면 사라진다).
+const FREEZE_CSS = "*, *::before, *::after { animation: none !important; transition: none !important; caret-color: transparent !important; }";
 
 if (!process.versions.electron) runParent();
 else if (process.env.AGORA_SMOKE_MODE === "fake") runFake();
@@ -35,11 +42,16 @@ function runParent() {
   const options = {};
   const argv = process.argv.slice(2);
   for (let i = 0; i < argv.length; i += 2) {
-    if (!["--out", "--agora-home", "--user-data"].includes(argv[i]) || !argv[i + 1]) {
-      console.error("쓰임: node scripts/smoke.js [--out <폴더>] [--agora-home <폴더>] [--user-data <폴더>]");
+    if (!["--out", "--agora-home", "--user-data", "--theme"].includes(argv[i]) || !argv[i + 1]) {
+      console.error("쓰임: node scripts/smoke.js [--out <폴더>] [--agora-home <폴더>] [--user-data <폴더>] [--theme default|custom]");
       process.exit(2);
     }
-    options[argv[i].slice(2)] = path.resolve(argv[i + 1]);
+    options[argv[i].slice(2)] = argv[i] === "--theme" ? argv[i + 1] : path.resolve(argv[i + 1]);
+  }
+  const theme = options.theme || "default";
+  if (!["default", "custom"].includes(theme)) {
+    console.error("[smoke] --theme은 default나 custom입니다.");
+    process.exit(2);
   }
   const base = path.join(process.env.AGORA_SMOKE_RUN_DIR || os.tmpdir(), `agora-smoke-${Date.now()}`);
   const out = options.out || path.join(base, "shots");
@@ -54,7 +66,8 @@ function runParent() {
     process.exit(2);
   }
   for (const dir of [out, agoraHome, userData]) fs.mkdirSync(dir, { recursive: true });
-  writeSettingsFile(path.join(userData, "settings.json"), { geminiApiMode: true });
+  writeSettingsFile(path.join(userData, "settings.json"),
+    { geminiApiMode: true, ...(theme === "custom" ? { uiTheme: require("./smoke-fixtures").CUSTOM_UI_THEME } : {}) });
 
   let electron;
   try {
@@ -63,7 +76,7 @@ function runParent() {
     console.error("[smoke] electron을 찾지 못했습니다(node_modules).");
     process.exit(2);
   }
-  const env = { ...process.env, AGORA_SMOKE_OUT: out };
+  const env = { ...process.env, AGORA_SMOKE_OUT: out, AGORA_SMOKE_THEME: theme };
   delete env.ELECTRON_RUN_AS_NODE;
   const switches = ["--force-device-scale-factor=1"];
 
@@ -176,7 +189,7 @@ function runFake() {
 
   app.whenReady().then(async () => {
     const { createFixtures } = require("./smoke-fixtures");
-    const { handlers, liveEvents, cliModeEvents } = await createFixtures();
+    const { handlers, liveEvents, cliModeEvents } = await createFixtures(process.env.AGORA_SMOKE_THEME);
     // preload에 적힌 채널은 모두 답한다. 고정 자료가 없는 채널은 { ok: true }.
     const channels = new Set();
     for (const file of ["chat-preload.js", "settings-preload.js"]) {
@@ -191,6 +204,7 @@ function runFake() {
         webPreferences: { preload: path.join(ROOT, "src", preload), contextIsolation: true, nodeIntegration: false, sandbox: true },
       });
       watchErrors(win.webContents, page, errors);
+      win.webContents.on("did-finish-load", () => win.webContents.insertCSS(FREEZE_CSS));
       await win.loadFile(path.join(ROOT, "src", page));
       keepPainting(win.webContents);
       return win;
@@ -198,21 +212,27 @@ function runFake() {
     const js = (win, source) => win.webContents.executeJavaScript(source);
     // 장면마다 넘침·겹침을 재서 모은다(끝에서 layout.json으로 쓰고, 알려진 것이 아닌 것이 있으면 실패로 센다).
     const used = new Set();
-    const layout = { scenes: {}, known: [], allowed: [], failures: [] };
+    const layout = { theme: process.env.AGORA_SMOKE_THEME, scenes: {}, known: [], allowed: [], failures: [] };
     const inspect = (scene, findings) => {
       const result = judge(scene, findings, used);
       layout.scenes[scene] = findings.length;
       for (const kind of ["known", "allowed", "failures"]) layout[kind].push(...result[kind]);
     };
+    const resize = async (win, width, prefix) => {
+      win.setSize(width, HEIGHT);
+      await until(async () => (await js(win, "innerWidth")) === width, `${prefix} 폭 ${width}`, 5000);
+    };
     // 폭마다 크기를 바꾸고(script가 있으면 스크롤 등을 한 뒤) 재고 찍는다.
     const shoot = async (win, prefix, script = "", widths = CHAT_WIDTHS) => {
       for (const width of widths) {
-        win.setSize(width, HEIGHT);
-        await until(async () => (await js(win, "innerWidth")) === width, `${prefix} 폭 ${width}`, 5000);
+        // 같은 폭이어도 한 번 흔든다. 다시 싣고 처음 찍는 화면만 로고 가장자리 화소가 두 가지로 갈렸다(크기가 바뀌면 다시 그려져 하나로 모인다).
+        await resize(win, width + 1, prefix);
+        await resize(win, width, prefix);
         // 크기가 바뀐 뒤의 자리 맞춤(바닥에 다시 붙이기 등)이 끝난 다음에 스크롤한다.
         await pause(400);
         if (script) await js(win, script);
         await pause(300);
+        await js(win, SETTLE_JS);
         inspect(`${prefix}-${width}`, await js(win, `(${measureLayout})()`));
         await capture(win.webContents, `${prefix}-${width}.png`);
       }
