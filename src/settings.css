@@ -14,7 +14,7 @@ body {
   background: var(--page);
   color: var(--ink);
   font-family: var(--user-font, var(--font-body));
-  font-size: 13.5px;
+  font-size: var(--fs-13-5);
   line-height: 1.5;
   text-rendering: optimizeLegibility;
   height: 100vh;
@@ -85,7 +85,7 @@ input:disabled {
 
 .brand-lockup strong {
   font-family: var(--font-display);
-  font-size: 17px;
+  font-size: var(--fs-17);
   letter-spacing: -0.01em;
   font-weight: 600;
 }
@@ -120,7 +120,7 @@ input:disabled {
   text-align: left;
   cursor: pointer;
   transition: background-color 100ms ease, color 100ms ease;
-  font-size: 13px;
+  font-size: var(--fs-13);
   font-weight: 500;
 }
 
@@ -154,7 +154,7 @@ input:disabled {
 
 .version {
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--fs-11);
   font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
@@ -198,14 +198,14 @@ input:disabled {
   margin: 0;
   color: var(--ink);
   font-family: var(--font-display);
-  font-size: 17px;
+  font-size: var(--fs-17);
   font-weight: 600;
   letter-spacing: -0.01em;
 }
 
 .local-badge {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--fs-12);
 }
 
 .toast {
@@ -220,7 +220,7 @@ input:disabled {
   background: var(--danger-soft);
   color: var(--danger);
   box-shadow: var(--shadow);
-  font-size: 11px;
+  font-size: var(--fs-11);
 }
 
 .panel {
@@ -251,7 +251,7 @@ input:disabled {
   margin: 0;
   padding: 0;
   font-family: var(--font-display);
-  font-size: 15px;
+  font-size: var(--fs-15);
   font-weight: 700;
   letter-spacing: -0.02em;
 }
@@ -263,7 +263,7 @@ input:disabled {
 .section-help {
   margin: 3px 0 0;
   color: var(--muted);
-  font-size: 12.5px;
+  font-size: var(--fs-12-5);
 }
 
 .section-title-row {
@@ -277,7 +277,7 @@ input:disabled {
 .section-title-row h2 {
   margin: 0;
   font-family: var(--font-display);
-  font-size: 15px;
+  font-size: var(--fs-15);
   line-height: 1.35;
   letter-spacing: -0.01em;
   font-weight: 600;
@@ -290,7 +290,7 @@ input:disabled {
   border: 1px solid var(--line);
   border-radius: 999px;
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: var(--fs-11-5);
   font-weight: 700;
 }
 
@@ -315,7 +315,7 @@ input:disabled {
   display: block;
   margin-bottom: 6px;
   color: var(--ink-soft);
-  font-size: 11.5px;
+  font-size: var(--fs-11-5);
   font-weight: 600;
 }
 
@@ -355,7 +355,7 @@ select:not([size]) {
   border-radius: 6px;
   background: var(--surface-strong);
   padding: 6px 10px;
-  font-size: 12.5px;
+  font-size: var(--fs-12-5);
   transition: all 100ms ease;
 }
 
@@ -389,7 +389,7 @@ input[type="search"]::placeholder {
   border-radius: 4px;
   margin-bottom: 1px;
   cursor: pointer;
-  font-size: 12px;
+  font-size: var(--fs-12);
 }
 
 #font option:hover {
@@ -411,7 +411,7 @@ input[type="search"]::placeholder {
 
 .font-size-control label,
 .font-size-control output {
-  font-size: 11px;
+  font-size: var(--fs-11);
   font-weight: 700;
 }
 
@@ -443,7 +443,7 @@ input[type="search"]::placeholder {
 .preview-label {
   margin-bottom: auto;
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: var(--fs-11-5);
   font-weight: 500;
   position: relative;
   z-index: 1;
@@ -453,7 +453,7 @@ input[type="search"]::placeholder {
 .font-preview strong {
   display: block;
   margin-top: 14px;
-  font-size: clamp(22px, 3.4vw, 26px);
+  font-size: var(--fs-preview-title);
   font-weight: 600;
   line-height: 1.3;
   letter-spacing: -0.01em;
@@ -466,7 +466,7 @@ input[type="search"]::placeholder {
   margin: 10px 0 16px;
   color: var(--preview-ink, var(--muted));
   opacity: 0.8;
-  font-size: var(--preview-font-size, 12px);
+  font-size: var(--preview-font-size);
   position: relative;
   z-index: 1;
 }
@@ -476,7 +476,7 @@ input[type="search"]::placeholder {
   padding-top: 8px;
   border-top: 1px solid var(--line);
   color: var(--muted);
-  font-size: 10px;
+  font-size: var(--fs-10);
   text-overflow: ellipsis;
   white-space: nowrap;
   position: relative;
@@ -486,7 +486,7 @@ input[type="search"]::placeholder {
 .inline-note {
   margin: 8px 0 0;
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: var(--fs-11-5);
 }
 
 .control-grid {
@@ -521,14 +521,14 @@ input[type="search"]::placeholder {
 }
 
 .switch-row strong {
-  font-size: 12px;
+  font-size: var(--fs-12);
   font-weight: 600;
 }
 
 .switch-row small {
   overflow: hidden;
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--fs-11);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -588,7 +588,7 @@ input[type="search"]::placeholder {
 .panel-actions p {
   margin: 0;
   color: var(--muted);
-  font-size: 10px;
+  font-size: var(--fs-10);
 }
 
 .panel-actions-end {
@@ -608,7 +608,7 @@ input[type="search"]::placeholder {
 .button {
   min-height: 34px;
   padding: 6px 14px;
-  font-size: 13px;
+  font-size: var(--fs-13);
   font-weight: 600;
   display: inline-flex;
   align-items: center;
@@ -636,7 +636,7 @@ input[type="search"]::placeholder {
 
 .text-button {
   padding: 4px 8px;
-  font-size: 12px;
+  font-size: var(--fs-12);
 }
 
 .stack-list {
@@ -671,7 +671,7 @@ input[type="search"]::placeholder {
   background: var(--sidebar);
   color: var(--muted);
   font-family: var(--font-display);
-  font-size: 12px;
+  font-size: var(--fs-12);
   font-weight: 600;
 }
 
@@ -690,7 +690,7 @@ input[type="search"]::placeholder {
 
 .list-copy strong {
   overflow: hidden;
-  font-size: 12.5px;
+  font-size: var(--fs-12-5);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -698,7 +698,7 @@ input[type="search"]::placeholder {
 .list-copy small {
   overflow: hidden;
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--fs-11);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -709,7 +709,7 @@ input[type="search"]::placeholder {
   border-radius: 4px;
   background: var(--accent-soft);
   color: var(--accent-strong);
-  font-size: 10.5px;
+  font-size: var(--fs-10-5);
   font-weight: 600;
   line-height: 18px;
 }
@@ -728,7 +728,7 @@ input[type="search"]::placeholder {
   border: 1px solid var(--line);
   border-radius: 6px;
   background: var(--surface-strong);
-  font-size: 11px;
+  font-size: var(--fs-11);
 }
 
 .list-actions .button {
@@ -760,12 +760,12 @@ input[type="search"]::placeholder {
 
 .empty-state strong {
   color: var(--ink-soft);
-  font-size: 12px;
+  font-size: var(--fs-12);
 }
 
 .empty-state p {
   margin: 2px 0 0;
-  font-size: 11.5px;
+  font-size: var(--fs-11-5);
 }
 
 .provider-groups {
@@ -802,7 +802,7 @@ input[type="search"]::placeholder {
 .usage-card-heading h2 {
   margin: 0;
   font-family: var(--font-display);
-  font-size: 12px;
+  font-size: var(--fs-12);
   letter-spacing: -0.02em;
 }
 
@@ -819,7 +819,7 @@ input[type="search"]::placeholder {
   background: #ffffff;
   color: var(--ink);
   font-family: var(--font-display);
-  font-size: 11px;
+  font-size: var(--fs-11);
   font-weight: 600;
 }
 
@@ -891,7 +891,7 @@ input[type="search"]::placeholder {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  font-size: 12px;
+  font-size: var(--fs-12);
 }
 
 .usage-row > span {
@@ -903,7 +903,7 @@ input[type="search"]::placeholder {
 
 .usage-row strong {
   flex: none;
-  font-size: 12px;
+  font-size: var(--fs-12);
 }
 
 .usage-track {
@@ -933,7 +933,7 @@ input[type="search"]::placeholder {
 .usage-note {
   margin: 0;
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: var(--fs-11-5);
 }
 
 .usage-error,
@@ -972,7 +972,7 @@ input[type="search"]::placeholder {
   }
 
   .brand-lockup strong {
-    font-size: 15px;
+    font-size: var(--fs-15);
   }
 
   .settings-nav {
@@ -1106,7 +1106,7 @@ input[type="search"]::placeholder {
 
 .titlebar-title {
   font-family: var(--font-display);
-  font-size: 12px;
+  font-size: var(--fs-12);
   font-weight: 700;
   color: var(--ink-soft);
   letter-spacing: -0.01em;
@@ -1175,7 +1175,7 @@ input[type="search"]::placeholder {
 
 .theme-preset-label {
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: var(--fs-11-5);
   font-weight: 700;
   margin-right: 2px;
 }
@@ -1185,7 +1185,7 @@ input[type="search"]::placeholder {
   border-radius: var(--radius-sm, 8px);
   background: var(--surface);
   color: var(--ink-soft);
-  font-size: 11.5px;
+  font-size: var(--fs-11-5);
   font-weight: 600;
   padding: 4px 10px;
   cursor: pointer;
@@ -1205,7 +1205,7 @@ input[type="search"]::placeholder {
 
 .color-label {
   color: var(--ink-soft);
-  font-size: 11.5px;
+  font-size: var(--fs-11-5);
   font-weight: 700;
 }
 
@@ -1244,7 +1244,7 @@ input[type="password"] {
   border-radius: 6px;
   background: var(--surface-strong);
   padding: 6px 10px;
-  font-size: 12.5px;
+  font-size: var(--fs-12-5);
   transition: all 100ms ease;
 }
 
@@ -1267,13 +1267,13 @@ input[type="password"]:focus {
 }
 
 .login-panel strong {
-  font-size: 12.5px;
+  font-size: var(--fs-12-5);
   color: var(--ink);
 }
 
 .login-hint {
   margin: 0;
-  font-size: 11.5px;
+  font-size: var(--fs-11-5);
   line-height: 1.45;
   color: var(--muted);
 }
@@ -1296,7 +1296,7 @@ input[type="password"]:focus {
   overflow: auto;
   border-radius: 6px;
   background: var(--surface-strong);
-  font-size: 11px;
+  font-size: var(--fs-11);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   color: var(--ink-soft);
@@ -1311,7 +1311,7 @@ input[type="password"]:focus {
 
 .wipe-hint {
   margin: 0 0 10px;
-  font-size: 11.5px;
+  font-size: var(--fs-11-5);
   line-height: 1.5;
   color: var(--muted);
 }

@@ -26,3 +26,16 @@ test("채팅·설정 창은 app-theme.css를 창 CSS보다 먼저 싣는다", ()
     assert.ok(links.indexOf("app-theme.css") < links.indexOf(own), `${html}: app-theme.css가 ${own}보다 앞이어야 한다`);
   }
 });
+
+test("글자 크기 토큰은 이름의 px를 --font-scale에 곱한 값이고, 창 CSS가 쓰는 것은 모두 정의돼 있다", () => {
+  assert.match(themeCss, /--font-scale:\s*1;/);
+  const defined = new Map([...themeCss.matchAll(/--(fs-[\w-]+):\s*([^;]+);/g)].map((match) => [match[1], match[2]]));
+  for (const [name, value] of defined) {
+    if (name === "fs-preview-title") continue;
+    const px = name.slice(3).replace("-", ".");
+    assert.equal(value, `calc(${px}px * var(--font-scale))`, name);
+  }
+  for (const file of ["src/chat.css", "src/settings.css"]) {
+    for (const [, name] of read(file).matchAll(/var\(--(fs-[\w-]+)\)/g)) assert.ok(defined.has(name), `${file}: --${name}`);
+  }
+});
