@@ -1,7 +1,7 @@
 // Codex Desktop 셸에서 켜면 그 앱이 자기 프로세스에 다는 표지 두 개가 물려 들어온다. Agora가 띄우는 Codex CLI가 이것을
 // 자기 패키지 신원으로 알고 Windows 샌드박스를 시작하지 않으므로(CodePet 0c6a255), CLI를 띄울 수 있는 모듈보다 먼저 지운다.
 for (const name of ["CODEX_WINDOWS_REGISTERED_CORE", "CODEX_WINDOWS_SANDBOX_PACKAGE_FAMILY"]) delete process.env[name];
-const { app, BrowserWindow, Menu, Tray, nativeImage, ipcMain, shell, dialog } = require("electron");
+const { app, BrowserWindow, Menu, Tray, nativeImage, ipcMain, shell, dialog, screen } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
 const { createProviderSnapshots } = require("./provider-usage");
@@ -147,6 +147,12 @@ const chatFeature = createChatFeature({
   geminiApi,
   // 내장 기억 전역 스위치(settings.json의 builtinMemory, 없으면 켜짐). 부를 때마다 읽어 설정 저장이 바로 반영된다.
   builtinMemoryOn: () => readSettings().builtinMemory !== false,
+  // 채팅 창 크기·위치·최대화는 settings.json의 chatWindow 칸에 둔다. 설정 저장(settings:save)은 보낸 칸만 합쳐 쓰므로 이 칸을 지우지 않는다.
+  windowState: {
+    read: () => readSettings().chatWindow,
+    write: (value) => writeSettings({ chatWindow: value }),
+    workAreas: () => screen.getAllDisplays().map((display) => display.workArea),
+  },
   anchorMind,
 });
 

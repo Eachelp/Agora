@@ -58,7 +58,7 @@ const { rememberLastDirectory } = require("./dialog-directory");
 // main.js는 createChatFeature() 한 번과 openWindow()/shutdown()만 호출합니다.
 
 function createChatFeature(options) {
-  const { electron, onWindowReady } = options;
+  const { electron, onWindowReady, windowState } = options;
   const { ipcMain, BrowserWindow, shell } = electron;
   const dialog = rememberLastDirectory(electron.dialog);
   // AnchorMind 기억 애드온의 입구(main.js의 createAnchorMind). 없으면(기존 시험 전부) 기능이 통째로 꺼진다.
@@ -353,6 +353,7 @@ function createChatFeature(options) {
     }
     chatWindow = createChatWindow({
       BrowserWindow,
+      windowState,
       onReady: () => {
         if (typeof onWindowReady === "function") onWindowReady(chatWindow);
       },
