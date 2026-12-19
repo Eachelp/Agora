@@ -1,0 +1,58 @@
+/*
+ * 디자인 토큰: 채팅·설정 창이 함께 쓰는 색·반경·그림자·글꼴·크기.
+ * chat.html·settings.html이 창 CSS(chat.css·settings.css)보다 먼저 싣는다. 토큰을 먼저 깔고 창 규칙이 그 위에 쌓인다.
+ * 7색(page·sidebar·surface·ink·muted·accent·line)의 기본값은 src/appearance-settings.js의 DEFAULT_UI_THEME과 같다
+ * (test/app-theme.test.js). 저장된 7색은 렌더러가 :root 인라인 스타일로 덮어 쓴다(appearanceSettings.applyAppearanceVars).
+ */
+:root {
+  color-scheme: light;
+
+  /* 사용자가 바꾸는 7색 */
+  --page: #f6f8fc;
+  --sidebar: #eef2f8;
+  --surface: #ffffff;
+  --ink: #102342;
+  --muted: #64748b;
+  --line: #dbe3ef;
+  --accent: #173f78;
+
+  /* 7색에서 만드는 색 */
+  --surface-strong: var(--surface);
+  --surface-muted: color-mix(in srgb, var(--surface) 70%, var(--page));
+  --ink-soft: color-mix(in srgb, var(--ink) 82%, var(--muted));
+  --line-strong: color-mix(in srgb, var(--ink) 18%, var(--surface));
+  --accent-soft: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  --accent-strong: color-mix(in srgb, var(--accent) 82%, var(--ink));
+  /* 테마 7색만으로 만든 중립 톤. hover 바탕·옅은 면·떠 있는 줄을 파란색 고정값이 아니라
+     글자색(ink)을 얇게 깔아 만들기 때문에 차콜·에메랄드 테마에서도 같은 무게로 읽힌다. */
+  --hover: color-mix(in srgb, var(--ink) 6%, transparent);
+  --hover-strong: color-mix(in srgb, var(--ink) 10%, transparent);
+  --fill-subtle: color-mix(in srgb, var(--ink) 4%, var(--surface));
+
+  /* 상태색 */
+  --danger: #ef4444;
+  --danger-soft: #fef2f2;
+  --danger-ink: #b91c1c;
+
+  /* 그림자 */
+  --shadow: 0 1px 3px rgba(0, 0, 0, 0.05), 0 1px 2px rgba(0, 0, 0, 0.02);
+  --shadow-raised:
+    0 1px 2px color-mix(in srgb, var(--ink) 12%, transparent),
+    0 0 0 1px color-mix(in srgb, var(--ink) 6%, transparent);
+
+  /* 화면 전체가 같은 리듬을 갖도록 컨트롤 높이와 모서리를 한곳에서 정합니다. */
+  --control-h: 32px;
+  --control-h-sm: 26px;
+  --radius-sm: 8px;
+  --radius-md: 10px;
+  --radius-lg: 12px;
+  --radius-pill: 999px;
+
+  /* 글꼴 */
+  --font-body: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+  --font-display: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+
+  /* 설정 창 글꼴 미리보기 카드(settings.js가 테마·글자 크기로 덮어 쓴다) */
+  --preview-bg: rgba(255, 255, 255, 0.9);
+  --preview-ink: #0f172a;
+}

@@ -1,40 +1,3 @@
-:root {
-  color-scheme: light;
-  --page: #f6f8fc;
-  --sidebar: #eef2f8;
-  --surface: #ffffff;
-  --ink: #102342;
-  --ink-soft: color-mix(in srgb, var(--ink) 82%, var(--muted));
-  --muted: #64748b;
-  --line: #dbe3ef;
-  --line-strong: color-mix(in srgb, var(--ink) 18%, var(--surface));
-  --accent: #173f78;
-  --accent-soft: color-mix(in srgb, var(--accent) 12%, var(--surface));
-  --accent-strong: color-mix(in srgb, var(--accent) 82%, var(--ink));
-  --surface-muted: color-mix(in srgb, var(--surface) 70%, var(--page));
-  --danger: #ef4444;
-  --danger-soft: #fef2f2;
-  --danger-ink: #b91c1c;
-  --shadow: 0 1px 3px rgba(0, 0, 0, 0.05), 0 1px 2px rgba(0, 0, 0, 0.02);
-  /* 테마 7색만으로 만든 중립 톤. hover 바탕·옅은 면·떠 있는 줄을 파란색 고정값이 아니라
-     글자색(ink)을 얇게 깔아 만들기 때문에 차콜·에메랄드 테마에서도 같은 무게로 읽힌다. */
-  --hover: color-mix(in srgb, var(--ink) 6%, transparent);
-  --hover-strong: color-mix(in srgb, var(--ink) 10%, transparent);
-  --fill-subtle: color-mix(in srgb, var(--ink) 4%, var(--surface));
-  --shadow-raised:
-    0 1px 2px color-mix(in srgb, var(--ink) 12%, transparent),
-    0 0 0 1px color-mix(in srgb, var(--ink) 6%, transparent);
-  /* 화면 전체가 같은 리듬을 갖도록 컨트롤 높이와 모서리를 한곳에서 정합니다. */
-  --control-h: 32px;
-  --control-h-sm: 26px;
-  --radius-sm: 8px;
-  --radius-md: 10px;
-  --radius-lg: 12px;
-  --radius-pill: 999px;
-  --font-body: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
-  --font-display: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
-}
-
 * {
   box-sizing: border-box;
 }
@@ -3271,16 +3234,6 @@ textarea:focus-visible {
 /* --- Agora shell visual pass ---
    Existing controls and IDs stay intact; this block only changes the shell.
    ponytail: keep the first pass CSS-only so behavior remains on the tested path. */
-:root {
-  --page: #f4f7fb;
-  --sidebar: #eaf2f9;
-  --surface: #ffffff;
-  --ink: #102a43;
-  --muted: #657d94;
-  --line: #d5e1ec;
-  --accent: #0b67a1;
-}
-
 .titlebar {
   background: var(--accent);
   border-bottom-color: var(--accent);

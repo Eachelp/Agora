@@ -612,8 +612,8 @@ test("채팅 화면 컨트롤은 인라인 스타일 없이 공통 크기 토큰
   assert.match(html, /id="btn-workflow"[^>]*>프로젝트 기록/);
 
   // 공통 컨트롤 토큰
-  assert.match(css, /--control-h: 32px/);
-  assert.match(css, /--control-h-sm: 26px/);
+  assert.match(read("src/app-theme.css"), /--control-h: 32px/);
+  assert.match(read("src/app-theme.css"), /--control-h-sm: 26px/);
   assert.match(css, /\.room-controls \{[^}]*grid-template-columns: minmax\(0, 1fr\) auto/s);
   assert.doesNotMatch(css, /\.discussion-button \{\s*\n\s*margin-left: auto;/);
 });

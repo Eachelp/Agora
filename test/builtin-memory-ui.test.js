@@ -551,6 +551,6 @@ test("새 CSS에 색 리터럴과 px 글자 크기가 없다", () => {
   const block = rules.join("\n");
   assert.doesNotMatch(block, /#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(/, "색 리터럴");
   assert.doesNotMatch(block, /font-size:\s*[\d.]+px/, "px 글자 크기");
-  const defined = new Set([...css.slice(0, css.indexOf("* {")).matchAll(/(--[\w-]+):/g)].map((match) => match[1]));
-  for (const [, name] of block.matchAll(/var\((--[\w-]+)/g)) assert.ok(defined.has(name), `${name}은 :root에 없는 변수입니다`);
+  const defined = new Set([...read("src/app-theme.css").matchAll(/(--[\w-]+):/g)].map((match) => match[1]));
+  for (const [, name] of block.matchAll(/var\((--[\w-]+)/g)) assert.ok(defined.has(name), `${name}은 app-theme.css에 없는 변수입니다`);
 });

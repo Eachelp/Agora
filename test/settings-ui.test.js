@@ -33,7 +33,7 @@ test("설정 창은 전체 UI 색상, 글꼴, 세 provider, 사용량을 제공�
   assert.match(settingsHtml, /id="provider-groups"/);
   assert.match(settingsHtml, /id="usage-cards"/);
   assert.match(settingsHtml, new RegExp(`VERSION ${packageJson.version.replaceAll(".", "\\.")}`));
-  assert.match(settingsCss, /--font-body:\s*"Segoe UI Variable"/);
+  assert.match(source("src/app-theme.css"), /--font-body:\s*"Segoe UI Variable"/);
   assert.doesNotMatch(settingsHtml, /<link[^>]+href=["']https?:/);
   assert.doesNotMatch(settingsHtml, /\.\.\/assets\//);
   assert.equal(fs.existsSync(path.join(__dirname, "..", "assets")), false);
