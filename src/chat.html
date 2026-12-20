@@ -57,6 +57,10 @@
             </svg>
           </button>
         </div>
+        <div class="sidebar-search">
+          <input class="sidebar-search-input" id="chat-search" type="text" role="searchbox" placeholder="대화 검색 (Ctrl+K)" aria-label="지난 대화 검색" title="제목과 대화 글에서 찾습니다. 두 글자 이상" autocomplete="off" spellcheck="false" maxlength="100" />
+        </div>
+        <ul class="search-results" id="search-results" aria-label="검색 결과" hidden></ul>
         <ul class="project-list project-tree" id="project-list" aria-label="프로젝트와 채팅 목록"></ul>
         <!-- 하단은 아이콘 칸·이름 칸·끝 칸이 모든 줄에서 같은 자리에 오는 세로 목록이다.
              진단·재탐지는 문제가 생겼을 때 찾는 버튼이라 메뉴에 숨기지 않고 여기 둔다. -->
@@ -128,6 +132,7 @@
               </svg>
             </button>
             <button class="room-title-button" id="session-title" type="button" title="클릭해서 이름 바꾸기 (F2)">세션</button>
+            <button class="room-menu-button" id="btn-room-menu" type="button" title="이 방 메뉴" aria-label="이 방 메뉴" aria-haspopup="menu">⋯</button>
           </div>
           <div class="room-actions">
             <div class="agent-chips" id="agent-chips" aria-label="참여 에이전트"></div>
@@ -275,6 +280,7 @@
     <script src="./renderer/chat/popover.js"></script>
     <script src="./renderer/chat/shell.js"></script>
     <script src="./renderer/chat/sidebar.js"></script>
+    <script src="./renderer/chat/search.js"></script>
     <script src="./renderer/chat/project-settings.js"></script>
     <script src="./renderer/chat/header.js"></script>
     <script src="./renderer/chat/agents.js"></script>

@@ -1062,6 +1062,7 @@ if (typeof ResizeObserver === "function") {
 }
 
 // --- 초기화 ---
+bindSidebarSearch(); bindRoomMenu();
 (async () => {
   if (usageOpen) void loadUsage();
   const full = await call(window.chatApi.state());

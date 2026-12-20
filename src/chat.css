@@ -1482,6 +1482,126 @@ textarea:focus-visible {
   transform: translateY(1px);
 }
 
+/* --- 대화 검색 ---
+   머리줄 아래의 검색 칸. 두 글자 이상 입력하면 결과 목록이 프로젝트 트리 자리를 대신한다(어느 쪽이 보일지는 hidden으로 정한다).
+   맞은 글은 두 줄까지 보이고, 방 머리의 ⋯(방 메뉴) 단추도 이 블록이 정한다. */
+.sidebar-search {
+  flex: none;
+  padding: 0 10px 8px 14px;
+}
+
+.sidebar-search-input {
+  width: 100%;
+  min-width: 0;
+  min-height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--fs-12-5);
+  outline: none;
+}
+
+.sidebar-search-input::placeholder {
+  color: var(--muted);
+}
+
+.sidebar-search-input:focus {
+  border-color: var(--accent);
+}
+
+.search-results {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  list-style: none;
+  margin: 0;
+  padding: 0 10px 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.search-hit {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  min-width: 0;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  text-align: left;
+}
+
+.search-hit:hover {
+  background: var(--hover);
+}
+
+.search-hit-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.search-hit-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink);
+  font-size: var(--fs-12-5);
+  font-weight: 600;
+}
+
+.search-hit-time {
+  flex: none;
+  color: var(--muted);
+  font-size: var(--fs-11);
+  white-space: nowrap;
+}
+
+.search-hit-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  color: var(--ink-soft);
+  font-size: var(--fs-12);
+  line-height: 1.4;
+}
+
+.search-empty {
+  padding: 8px 10px;
+  color: var(--muted);
+  font-size: var(--fs-12);
+}
+
+/* 방 머리의 ⋯: 제목 옆의 작은 정사각형 단추. 오른쪽 단추 줄에 두면 좁은 창(560)에서 혼자 둘째 줄로 밀린다. */
+.room-menu-button {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink-soft);
+}
+
+.room-menu-button:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
 /* --- 프로젝트 트리 ---
    프로젝트(묶음 머리) 아래에 채팅(줄)이 들어간다. 묶음은 상자로 그리지 않고,
    지금 보고 있는 채팅 하나만 목록 위로 떠 있는 흰 줄로 표시한다. */

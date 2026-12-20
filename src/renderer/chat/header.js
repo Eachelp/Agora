@@ -242,3 +242,26 @@ function renderOrchestrationStatus() {
   orchestrationStatusRow.classList.toggle("is-paused", Boolean(pause));
   orchestrationStatusRow.hidden = false;
 }
+
+// 방 머리의 ⋯ 메뉴. 지금은 지금 방을 Markdown으로 저장하는 것 하나다(저장 창과 파일 쓰기는 main: chat-export.js).
+function bindRoomMenu() {
+  const button = document.getElementById("btn-room-menu");
+  button.addEventListener("click", () => {
+    openPopover(button, (target) => {
+      buildPopoverMenu(target, [{
+        label: "Markdown으로 저장",
+        run: () => {
+          closePopover();
+          return exportActiveRoom();
+        },
+      }]);
+    });
+  });
+}
+
+async function exportActiveRoom() {
+  if (!activeSessionId) return;
+  const result = await call(window.chatApi.sessionsExport(activeSessionId));
+  // 저장 창을 취소하면 saved가 거짓이고 알릴 것이 없다.
+  if (result?.saved) flashNotice(`저장했습니다: ${result.name}`, false);
+}

@@ -46,6 +46,8 @@ const INVOKE = Object.freeze({
   SESSIONS_MOVE: "chat:sessions:move",
   SESSIONS_RENAME: "chat:sessions:rename",
   SESSIONS_DELETE: "chat:sessions:delete",
+  SESSIONS_SEARCH: "chat:sessions:search",
+  SESSIONS_EXPORT: "chat:sessions:export",
   SEND: "chat:send",
   STOP: "chat:stop",
   TURN_INTERJECT: "chat:turn:interject",
@@ -147,6 +149,8 @@ contextBridge.exposeInMainWorld("chatApi", {
   sessionsRename: (sessionId, title) =>
     ipcRenderer.invoke(INVOKE.SESSIONS_RENAME, { sessionId, title }),
   sessionsDelete: (sessionId) => ipcRenderer.invoke(INVOKE.SESSIONS_DELETE, { sessionId }),
+  sessionsSearch: (query) => ipcRenderer.invoke(INVOKE.SESSIONS_SEARCH, { query }),
+  sessionsExport: (sessionId) => ipcRenderer.invoke(INVOKE.SESSIONS_EXPORT, { sessionId }),
 
   send: (sessionId, text, attachmentIds, independent = false) =>
     ipcRenderer.invoke(INVOKE.SEND, { sessionId, text, attachmentIds, independent }),

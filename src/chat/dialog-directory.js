@@ -13,6 +13,8 @@ function rememberLastDirectory(dialog) {
       if (!result.canceled && picked) lastDirectory = path.dirname(picked);
       return result;
     },
+    // 저장 창은 받은 그대로 넘긴다(내보내기가 기본 파일 이름만 준다).
+    showSaveDialog: (parent, options) => dialog.showSaveDialog(parent, options),
   };
 }
 
