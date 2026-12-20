@@ -90,6 +90,26 @@ test("방마다 대화 기록을 끝에서부터 정해진 양만 읽는다: 그
   assert.deepEqual(searchTranscripts({ query: "바늘", rooms }).map((hit) => hit.ts), [5], "끝쪽은 찾고 맨 앞은 읽지 않는다");
 });
 
+test("2MiB 경계를 걸친 긴 줄이 있어도 방마다 읽는 바이트는 2MiB를 넘지 않는다", (t) => {
+  const dir = sandbox(t);
+  const rooms = [room(dir, "r1", "긴 줄 방", [user("옛날 바늘", 1), agent("b".repeat(5 * 1024 * 1024), 2), user("요즘 바늘", 3)])];
+  const original = fs.readSync;
+  let bytes = 0;
+  fs.readSync = (...args) => {
+    const read = original(...args);
+    bytes += read;
+    return read;
+  };
+  let hits;
+  try {
+    hits = searchTranscripts({ query: "바늘", rooms });
+  } finally {
+    fs.readSync = original;
+  }
+  assert.deepEqual(hits.map((hit) => hit.ts), [3], "끝쪽 바늘만 찾는다");
+  assert.ok(bytes <= 2 * 1024 * 1024, `읽은 바이트 ${bytes}가 2MiB 이하여야 한다`);
+});
+
 test("방 하나가 결과를 다 차지하지 못하고, 전체는 50건에서 멈추며, 방은 최근 갱신 순이다", (t) => {
   const dir = sandbox(t);
   const many = Array.from({ length: 30 }, (_, index) => user(`바늘 ${index}`, index + 1));

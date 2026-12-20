@@ -20,11 +20,14 @@ function timeOf(ts) {
   return Number.isFinite(date.getTime()) ? `${dateOf(date)} ${pad(date.getHours())}:${pad(date.getMinutes())}` : "시간 미상";
 }
 
-// <방 제목>-<YYYY-MM-DD>.md. 파일 이름에 못 쓰는 글자는 바꾼다. 날짜가 붙으니 Windows 예약 이름(CON.md)은 생기지 않는다.
+// <방 제목>-<YYYY-MM-DD>.md. 파일 이름에 못 쓰는 글자는 바꾼다. 날짜가 붙으니 점 없는 제목(CON)은 Windows 예약 이름이 되지 않고,
+// 첫 점 앞이 예약 이름인 제목(CON.txt)은 밑줄을 앞에 붙인다(Windows는 첫 점 앞을 장치 이름으로 본다).
+const RESERVED_BASE = /^(?:con|prn|aux|nul|com\d|lpt\d)\./i;
+
 function exportFileName(title, ts) {
   const base = Array.from(oneLine(title).replace(/[\u0000-\u001f<>:"/\\|?*]/g, "-").replace(/^[. ]+|[. ]+$/g, ""))
     .slice(0, MAX_FILE_BASE).join("").replace(/[. ]+$/, "");
-  return `${base || "채팅"}-${dateOf(ts)}.md`;
+  return `${RESERVED_BASE.test(base) ? "_" : ""}${base || "채팅"}-${dateOf(ts)}.md`;
 }
 
 function formatRoomMarkdown({ title, projectName, agents, messages, exportedAt }) {

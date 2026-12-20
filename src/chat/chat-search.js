@@ -20,11 +20,12 @@ const CONTEXT_BEFORE = 24;
 const CONTEXT_AFTER = 50;
 
 // 파일 끝에서 줄 단위로 거꾸로 읽는다. UTF-8은 한 줄을 다 모은 뒤에 디코딩한다.
-function* reverseLines(fd, size) {
+// floor보다 앞은 읽지 않는다: 경계를 걸친 긴 줄은 잘린 채 넘어가 JSON으로 읽히지 않고 건너뛴다.
+function* reverseLines(fd, size, floor) {
   let position = size;
   let parts = [];
-  while (position > 0) {
-    const start = Math.max(0, position - READ_BLOCK);
+  while (position > floor) {
+    const start = Math.max(floor, position - READ_BLOCK);
     const block = Buffer.allocUnsafe(position - start);
     const read = fs.readSync(fd, block, 0, block.length, start);
     let end = read;
@@ -38,7 +39,7 @@ function* reverseLines(fd, size) {
     if (end > 0) parts.push(block.subarray(0, end));
     position = start;
   }
-  if (parts.length) yield { raw: Buffer.concat(parts.reverse()), before: 0 };
+  if (parts.length) yield { raw: Buffer.concat(parts.reverse()), before: floor };
 }
 
 const oneLine = (value) => String(value || "").replace(/\s+/g, " ").trim();
@@ -71,8 +72,8 @@ function searchRoom(room, needle) {
   }
   try {
     const size = fs.fstatSync(fd).size;
-    for (const entry of reverseLines(fd, size)) {
-      if (hits.length >= PER_ROOM || size - entry.before > ROOM_BYTES) break;
+    for (const entry of reverseLines(fd, size, Math.max(0, size - ROOM_BYTES))) {
+      if (hits.length >= PER_ROOM) break;
       let event;
       try { event = JSON.parse(entry.raw.toString("utf8")); } catch { continue; }
       const message = searchableText(event);
@@ -100,6 +101,7 @@ function searchTranscripts({ query, rooms }) {
   return results.slice(0, MAX_RESULTS);
 }
 
+// ponytail: 질의마다 워커를 새로 띄우고 앞 질의는 끊지 않는다. 한 질의의 읽기 상한은 방 수 x 2MiB. 저장소가 느린 드라이브면 워커가 오래 남는다. 문제가 되면 이전 워커를 끊고 그 약속은 빈 결과로 닫는다(거절하면 렌더러가 오류 알림을 띄운다).
 function searchRooms(query, rooms) {
   const { Worker } = require("node:worker_threads");
   return new Promise((resolve, reject) => {

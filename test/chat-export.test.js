@@ -98,6 +98,9 @@ test("파일 이름: <방 제목>-<YYYY-MM-DD>.md, 못 쓰는 글자는 바꾼�
   assert.equal(exportFileName("  .점과 공백.  ", day), "점과 공백-2026-12-20.md");
   assert.equal(exportFileName("", day), "채팅-2026-12-20.md");
   assert.equal(exportFileName("CON", day), "CON-2026-12-20.md", "날짜가 붙어 Windows 예약 이름(CON.md)이 되지 않는다");
+  assert.equal(exportFileName("CON.txt", day), "_CON.txt-2026-12-20.md", "첫 점 앞이 예약 이름이면 밑줄을 앞에 붙인다");
+  assert.equal(exportFileName("nul.v2", day), "_nul.v2-2026-12-20.md");
+  assert.equal(exportFileName("concept.txt", day), "concept.txt-2026-12-20.md", "예약 이름이 아니면 그대로");
   assert.equal(exportFileName("가".repeat(300), day).length, 100 + "-2026-12-20.md".length);
   assert.equal(exportFileName("줄\n바꿈\t탭", day), "줄 바꿈 탭-2026-12-20.md");
 });
