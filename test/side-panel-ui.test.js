@@ -101,6 +101,7 @@ test("싣기(shell.js): 꺼져 있으면 아무것도 싣지 않고, 켜진 기�
   context.syncPanelFeatures({ commandRunner: false });
   context.syncPanelFeatures({ commandRunner: true });
   assert.deepEqual(created.map((script) => [script.tag, script.id, script.src]), [["script", "side-panel-script", "./renderer/side-panel.js"]], "틀부터 한 번만 싣는다");
+  assert.equal(created[0].async, false, "넣은 순서대로 실행한다(첫 탭이 늘 같다)");
   created[0].listeners.load[0]();
   await tick();
   assert.deepEqual(created.map((script) => script.id), ["side-panel-script", "command-panel-script"], "명령만 켜졌으면 변경 파일 쪽은 싣지 않는다");

@@ -169,7 +169,8 @@ test("실제 셸: 끝나지 않는 명령도 중지하면 트리째 끝나 stopp
     setTimeout(() => handle.stop(), 400);
   });
   assert.equal(waiting.snapshot().exit.stopped, true);
-  assert.ok(waiting.snapshot().exit.ms < 20000);
+  const { code, signal } = waiting.snapshot().exit;
+  assert.ok(code !== null || signal !== null, "close가 와서 끝났다(기다리다 시간이 다해 끝맺은 것이 아니다)");
   const reading = (await runReal(`${node} -e "process.stdin.on('end', () => console.log('입력 끝')); process.stdin.resume()"`, dir)).snapshot();
   assert.match(reading.text, /입력 끝/);
 });

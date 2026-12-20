@@ -32,14 +32,14 @@ let oemDecoder = null;
 
 function oemText(bytes) {
   if (!oemDecoder) {
-    let page = "";
+    // 코드 페이지를 읽지 못하거나 그 변환기가 없으면 서유럽 코드 페이지로 읽는다(출력 처리 중에 던지지 않는다).
     try {
       const reg = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "reg.exe");
-      page = /OEMCP\s+REG_SZ\s+(\d+)/.exec(execFileSync(reg, ["query", "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Nls\\CodePage", "/v", "OEMCP"], { encoding: "latin1", windowsHide: true }))?.[1];
+      const page = /OEMCP\s+REG_SZ\s+(\d+)/.exec(execFileSync(reg, ["query", "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Nls\\CodePage", "/v", "OEMCP"], { encoding: "latin1", windowsHide: true }))?.[1];
+      oemDecoder = new TextDecoder(OEM_LABELS[page] || "windows-1252");
     } catch {
-      // 읽지 못하면 서유럽 코드 페이지로 읽는다.
+      oemDecoder = new TextDecoder("windows-1252");
     }
-    oemDecoder = new TextDecoder(OEM_LABELS[page] || "windows-1252");
   }
   return oemDecoder.decode(bytes);
 }

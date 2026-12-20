@@ -74,6 +74,8 @@ function loadPanelScript(name) {
     script = document.createElement("script");
     script.id = `${name}-script`;
     script.src = `./renderer/${name}.js`;
+    // 동적으로 넣은 스크립트는 기본으로 먼저 끝나는 순서로 실행된다. 넣은 순서(표의 순서)로 실행해야 첫 탭이 늘 같다.
+    script.async = false;
     script.loaded = new Promise((resolve) => script.addEventListener("load", resolve));
     document.head.append(script);
   }
