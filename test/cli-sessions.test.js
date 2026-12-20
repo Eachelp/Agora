@@ -343,3 +343,29 @@ test("방: 답이 실패한 차례는 세션을 남기지 않아 다음 차례�
   assert.equal(requests[2].cliSession.resume, null, "둘째 차례가 실패해 세션이 꺼내진 채 남지 않았다");
   assert.ok(store.meta.cliSessions.claude, "셋째 차례가 새 세션을 저장했다");
 });
+
+test("방: 승인 뒤 재실행은 세션을 쓰지 않는 새 실행이고, 승인을 기다린 차례는 세션을 남기지 않는다", async () => {
+  const store = fakeStore();
+  const requests = [];
+  const room = new ChatRoom({
+    sessionId: "room-1",
+    agents: AGENTS,
+    meta: { permissionMode: "workspace-write" },
+    cliSessions: createCliSessions({ store, roomId: "room-1", isOn: () => true }),
+    runAgent: (request) => {
+      requests.push(request);
+      const result = request.autoApprove
+        ? { ok: true, text: "승인 후 완료" }
+        : { ok: false, approvalRequired: true, approval: { summary: "명령 권한" } };
+      return { promise: Promise.resolve(result), cancel() {} };
+    },
+  });
+  room.once("approval-request", ({ approvalId }) => room.resolveApproval(approvalId, "approve"));
+  room.sendUserMessage("@claude 실행해줘");
+  await settle(room);
+  assert.equal(requests.length, 2);
+  assert.ok(requests[0].cliSession, "첫 실행은 이어받기 계획이 있다");
+  assert.equal(requests[1].cliSession, undefined, "승인 뒤 재실행은 늘 새 실행");
+  assert.equal(requests[1].prompt, requests[0].cliSession.prompt, "전체 프롬프트로 돈다");
+  assert.equal(store.meta.cliSessions, undefined, "세션이 남지 않는다");
+});
