@@ -321,6 +321,7 @@ test("HTTP 오류는 실패로 돌려주고 키를 담지 않는다", async () =
   const result = await turn.promise;
   assert.equal(result.ok, false);
   assert.match(result.error, /한도/);
+  assert.equal(result.rateLimited, true, "한도 넘기기 제안(room/limit-handoff.js)이 Gemini 한도도 알아본다");
   assert.ok(!result.error.includes("AIzaSecretKey"));
 });
 

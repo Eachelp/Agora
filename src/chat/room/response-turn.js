@@ -562,6 +562,8 @@ class ResponseTurnMethods {
   // 성공한 답 기록: 말풍선을 남기고 고른 기억을 넘긴 뒤, 멘션 호출과 답변 대기를 건다.
   recordTurnReply(turn, context, result, runId) {
     const { agent, responseAgentMeta, orchestrationRole, mentionDepth } = turn;
+    // 답한 참가자는 한도에서 풀린 것이다(room/limit-handoff.js가 넘길 곳을 고를 때 건너뛰지 않게).
+    this.limitedAt.delete(agent.id);
     const reply = this.readTurnReply(turn, context, result);
     if (reply.passed) return { ok: true, discussionSignal: reply.discussionSignal };
     const { text, discussionSignal, remembered, orchestrationControl, controlRequest } = reply;

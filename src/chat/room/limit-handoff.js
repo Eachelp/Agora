@@ -24,6 +24,7 @@ class LimitHandoffMethods {
     const called = parseMentions(request.text, this.agents, GROUP_ALIASES);
     if (called.length !== 1 || called[0] !== agent.id) return;
     const now = Date.now();
+    // 지휘 AI가 켜진 방에서는 지휘 AI가 첫 후보일 수 있다. 누르면 사용자가 @지휘AI를 직접 쓴 것과 같아 지휘가 시작된다.
     const target = this.agents.find((candidate) => candidate.id !== agent.id
       && candidate.available && candidate.enabled !== false
       && now - (this.limitedAt.get(candidate.id) ?? -Infinity) > LIMIT_MEMORY_MS);
@@ -41,15 +42,18 @@ class LimitHandoffMethods {
     const notice = this.messages.find((message) => message.id === noticeId && message.limitHandoff);
     const request = notice && this.messages.find((message) => message.id === notice.limitHandoff.requestId && message.authorType === "user");
     if (!request) return { ok: false, error: "넘길 요청을 찾을 수 없습니다." };
-    if (this.limitHandoffSent.has(noticeId)) return { ok: false, error: "이미 넘긴 요청입니다." };
     const { fromAgentId, toAgentId } = notice.limitHandoff;
+    const text = retargetMention(request.text, this.agents, fromAgentId, toAgentId);
+    // 보냈는지는 제안 뒤의 기록으로 안다. 메모리에만 적어 두면 앱을 다시 켜거나 방을 옮겼다 돌아왔을 때 같은 요청이 한 번 더 간다.
+    if (this.messages.slice(this.messages.indexOf(notice) + 1).some((message) => message.authorType === "user" && message.text === text)) {
+      return { ok: false, error: "이미 넘긴 요청입니다." };
+    }
     const target = this.findAgent(toAgentId);
     if (!target || !target.available || target.enabled === false) {
       return { ok: false, error: "넘길 참가자를 사용할 수 없습니다." };
     }
-    this.limitHandoffSent.add(noticeId);
     this.sendUserMessage({
-      text: retargetMention(request.text, this.agents, fromAgentId, toAgentId),
+      text,
       attachments: request.attachments || [],
       skills: request.skills || [],
     });

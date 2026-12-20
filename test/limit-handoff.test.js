@@ -20,9 +20,10 @@ function makeAgents(patch = {}) {
 }
 
 // replies[id]에 든 결과를 차례로 쓰고, 없으면 평범한 답을 한다.
-function makeRoom(replies = {}, agents = makeAgents()) {
+function makeRoom(replies = {}, agents = makeAgents(), extra = {}) {
   const calls = [];
   const room = new ChatRoom({
+    ...extra,
     agents,
     runAgent: ({ agent }) => {
       calls.push(agent.id);
@@ -75,7 +76,7 @@ test("누르면 같은 요청이 그 참가자 한 명에게만, 첨부·스킬�
   assert.ok(room.messages.some((message) => message.author === "codex" && message.text === "codex 답"));
 });
 
-test("같은 제안은 한 번만 보낸다(방을 옮겼다 돌아와 다시 눌러도 같은 요청이 두 번 가지 않는다)", async () => {
+test("같은 제안은 한 번만 보낸다(방을 옮겼다 돌아오거나 앱을 다시 켜 기록에서 되살린 방에서도 같은 요청이 두 번 가지 않는다)", async () => {
   const { room, calls } = makeRoom({ claude: [LIMITED] });
   room.sendUserMessage("@claude 해 줘");
   await settle(room);
@@ -87,6 +88,38 @@ test("같은 제안은 한 번만 보낸다(방을 옮겼다 돌아와 다시 �
   await settle(room);
   assert.equal(room.messages.filter((message) => message.authorType === "user").length, 2);
   assert.deepEqual(calls, ["claude", "codex"]);
+
+  const restored = makeRoom({}, makeAgents(), { initialMessages: room.messages });
+  const afterRestart = restored.room.sendLimitHandoff(notice.id);
+  assert.equal(afterRestart.ok, false);
+  assert.match(afterRestart.error, /이미 넘긴/);
+  assert.deepEqual(restored.calls, [], "다시 켠 뒤에도 같은 요청을 다시 보내지 않는다");
+});
+
+test("한도에서 풀려 답한 참가자는 곧바로 다시 권할 수 있다", async () => {
+  // claude 한도 -> claude가 다시 정상 답 -> gpt 한도: claude는 방금 답했으니 gpt의 넘길 곳이 된다.
+  const { room } = makeRoom({ claude: [LIMITED, { ok: true, text: "claude 답" }], codex: [LIMITED] }, makeAgents({ agy: { available: false } }));
+  room.sendUserMessage("@claude A");
+  await settle(room);
+  room.sendUserMessage("@claude B");
+  await settle(room);
+  assert.ok(room.messages.some((message) => message.author === "claude" && message.text === "claude 답"), "claude가 풀려 답했다");
+  room.sendUserMessage("@gpt C");
+  await settle(room);
+  const last = noticesOf(room).at(-1);
+  assert.equal(last.limitHandoff.fromAgentId, "codex");
+  assert.equal(last.limitHandoff.toAgentId, "claude");
+});
+
+test("지휘 AI가 켜진 방에서 지휘 AI가 한도에 걸린 것은 제안하지 않는다(지휘를 일으킨 요청은 사용자가 이름으로 부른 한 번이 아니다)", async () => {
+  const meta = { orchestrator: { enabled: true, leadId: "claude" } };
+  for (const text of ["@claude 이거 해 줘", "이거 해 줘"]) {
+    const { room } = makeRoom({ claude: [LIMITED] }, makeAgents(), { meta });
+    room.sendUserMessage(text);
+    await settle(room);
+    assert.ok(room.messages.some((message) => message.error && message.author === "claude"), `${text}: 지휘 AI가 한도에 걸렸다`);
+    assert.deepEqual(noticesOf(room), [], text);
+  }
 });
 
 test("제안하지 않는 경우: 모두를 부른 메시지, 둘 이상을 부른 메시지, 넘길 참가자가 없을 때", async () => {

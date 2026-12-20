@@ -83,10 +83,8 @@ class ChatRoom extends EventEmitter {
     // turnRootId(연쇄를 처음 일으킨 사용자 메시지) → 지금까지 만든 자동 호출 수. keepCalling 합계 상한에 쓴다.
     this.mentionCallCounts = new Map();
     this.keepCallingCeilingNoticed = new Set();
-    // 사용 한도에 걸린 참가자 id → 그때의 시각(room/limit-handoff.js). 한도 넘기기 제안이 같은 참가자를 다시 권하지 않게 한다.
+    // 사용 한도에 걸린 참가자 id → 그때의 시각(room/limit-handoff.js). 한도 넘기기 제안이 같은 참가자를 다시 권하지 않게 한다. 그 참가자가 답하면 지운다.
     this.limitedAt = new Map();
-    // 이미 보낸 한도 넘기기 제안의 메시지 id. 방을 옮겼다 돌아와 다시 눌러도 같은 요청이 두 번 가지 않게 한다(앱을 끄면 비워진다).
-    this.limitHandoffSent = new Set();
     // 브로드캐스트 응답 순서 셔플에 쓰는 난수원. 테스트에서 고정 순서를
     // 만들 수 있도록 주입 가능합니다.
     this.random = typeof options.random === "function" ? options.random : Math.random;

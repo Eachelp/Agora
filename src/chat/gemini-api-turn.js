@@ -220,7 +220,8 @@ function runGeminiTurn({
       const message = error?.status === 429
         ? `Gemini API 한도에 걸렸습니다. 잠시 뒤 다시 시도하세요. ${error.message}`
         : error?.message || String(error);
-      return { ok: false, error: message, output: { toolCalls, usage } };
+      // 한도 넘기기 제안(room/limit-handoff.js)이 읽는 표시. CLI 쪽 한도 결과(chat-agent-runner.js)와 같은 이름이다.
+      return { ok: false, error: message, output: { toolCalls, usage }, ...(error?.status === 429 ? { rateLimited: true } : {}) };
     }
   })();
 
