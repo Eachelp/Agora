@@ -11,7 +11,8 @@ const agy = require("./agy");
 const { AGY_PAUSED_STATUS, AGY_PAUSED_REASON } = require("./agy-policy");
 // API 모드 대체 레코드의 권한 표. def.permissions는 CLI 모드 표라 대화만을 막는다(agy.js).
 const { PERMISSIONS: GEMINI_API_PERMISSIONS } = require("./gemini-api");
-const { parseClaudeHelpModels } = claude;
+const { parseClaudeHelpModels, claudeCatalogModels } = claude;
+const { probeClaudeModelCatalog } = require("./claude-model-catalog");
 const { probeCodexModelCatalog } = codex;
 const { parseModelListing, probeAgyModelCatalog } = agy;
 
@@ -151,6 +152,8 @@ function createCapabilityService(options = {}) {
     (options.runCommand ? null : probeCodexModelCatalog);
   const agyModelProbe = options.agyModelProbe ||
     (options.runCommand ? null : probeAgyModelCatalog);
+  const claudeModelProbe = options.claudeModelProbe ||
+    (options.runCommand ? null : probeClaudeModelCatalog);
   // cache: { get(): object|null, set(object): void } — 저장 위치는 호출자가 결정합니다.
   const cache = options.cache || { get: () => null, set: () => {} };
   const now = typeof options.now === "function" ? options.now : () => Date.now();
@@ -238,6 +241,11 @@ function createCapabilityService(options = {}) {
   // 모델 목록을 CLI 스스로 보고할 수 있는 경우(`agy models`) 프로브로 갱신합니다.
   async function probeModels(def, commandPath, needsShell) {
     if (def.modelsFromHelp) {
+      // CLI에 모델 목록을 먼저 묻고, 받지 못하면(옛 CLI·응답 없음) 지금처럼 도움말의 별칭 목록으로 돌아갑니다.
+      const reported = claudeModelProbe
+        ? await claudeModelProbe(commandPath, needsShell, undefined, { env: probeEnv })
+        : null;
+      if (reported) return claudeCatalogModels(reported);
       const result = await runCommand(commandPath, ["--help"], {
         timeoutMs: MODEL_PROBE_TIMEOUT_MS,
         shell: needsShell,
@@ -354,7 +362,7 @@ function createCapabilityService(options = {}) {
     if (recordFields) Object.assign(record, recordFields({ version: record.version, apiProvider: record.authApiProvider, env }));
 
     const cachedCatalog = catalogFromCache(def, cached);
-    if (!force && cachedCatalog && catalogIsFresh(cached, stat, version)) {
+    if (!force && cachedCatalog && catalogIsFresh(cached, stat, version, detectionOf(def).catalogTtlMs)) {
       applyCatalog(record, cachedCatalog);
       return record;
     }
@@ -388,12 +396,12 @@ function createCapabilityService(options = {}) {
     return { models, modelOptions: cached.modelOptions };
   }
 
-  // 같은 CLI(버전·실행 파일)에서 TTL 안에 조회한 카탈로그만 그대로 신뢰합니다.
-  function catalogIsFresh(cached, stat, version) {
+  // 같은 CLI(버전·실행 파일)에서 TTL 안에 조회한 카탈로그만 그대로 신뢰합니다. 공급자가 따로 정한 수명(Claude: 하루)이 있으면 그것을 씁니다.
+  function catalogIsFresh(cached, stat, version, ttlMs = MODEL_CATALOG_TTL_MS) {
     if (!cached || !stat || cached.version !== version) return false;
     if (cached.mtimeMs !== stat.mtimeMs || cached.size !== stat.size) return false;
     if (!Number.isFinite(cached.probedAt)) return false;
-    return Math.abs(now() - cached.probedAt) < MODEL_CATALOG_TTL_MS;
+    return Math.abs(now() - cached.probedAt) < ttlMs;
   }
 
   function applyCatalog(record, catalog) {

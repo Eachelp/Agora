@@ -1,6 +1,6 @@
 "use strict";
 
-// Claude Code CLI(claude)에 관한 지식: 모델 별칭과 표시명, 공급자 정의, CLI 후보 경로, 명령 인자, 출력(stream-json) 해석.
+// Claude Code CLI(claude)에 관한 지식: 모델 별칭과 표시명, 모델 목록 만들기, 공급자 정의, CLI 후보 경로, 명령 인자, 출력(stream-json) 해석.
 // 탐지 서비스(provider-capabilities.js), 명령 인자 조립(chat/chat-argv.js), 출력 해석기(chat/chat-events.js)가 가져다 쓴다.
 
 const path = require("node:path");
@@ -169,6 +169,18 @@ function parseClaudeHelpModels(helpText) {
   return ["default", ...known, ...discovered];
 }
 
+// CLI가 알려 준 모델 목록(claude-model-catalog.js의 { id, label })으로 탐지 목록(models)을 만듭니다.
+// CLI가 말하지 않은 알려진 별칭은 지우지 않고 뒤에 남깁니다. 위 도움말 파싱과 같은 이유입니다: 목록이 그 계정에서
+// 고를 수 있는 것의 전부라는 보장이 없고, 빠뜨린 별칭을 골라 둔 방이 목록에서 사라지면 resolvedModel이
+// 아무 안내 없이 다른 모델로 옮겨 놓습니다. CLI 목록을 앞에 두므로 CLI가 권하는 순서가 먼저 보입니다.
+function claudeCatalogModels(reported) {
+  const reportedIds = new Set(reported.map((model) => model.id));
+  const leftover = CLAUDE_MODEL_OPTIONS
+    .map((option) => option.id)
+    .filter((id) => id !== "default" && !reportedIds.has(id));
+  return ["default", ...reported, ...leftover];
+}
+
 // Claude 별칭(fable/opus/sonnet/haiku)의 표시명은 여기 한 곳에서만 정합니다. 앞선 것이
 // 이깁니다.
 //   1) 환경변수로 덮어쓴 값: 대개 지금 실행하면 CLI가 쓰는 모델.
@@ -280,11 +292,14 @@ function claudeRecordLabels({ version, apiProvider, env }) {
 }
 
 // 탐지 서비스가 쓰는 설명: 로그인 확인 출력 읽기(readAuthStatus), 실행 확인 뒤 기록에 더할 칸(recordFields),
-// 화면에 보일 모델 표시명(publicModelLabel: 별칭을 실제 모델 이름으로).
+// 화면에 보일 모델 표시명(publicModelLabel: 별칭을 실제 모델 이름으로), 모델 목록을 하루 동안 믿는 시간(catalogTtlMs),
+// 저장해 둔 목록을 다시 쓸 수 있는 목록 규칙의 버전(catalogVersion: 도움말 별칭 목록이던 예전 저장분은 쓰지 않는다).
 const detection = Object.freeze({
   readAuthStatus: readClaudeAuthStatus,
   recordFields: claudeRecordLabels,
   publicModelLabel: claudeAliasDisplayLabel,
+  catalogTtlMs: 24 * 60 * 60 * 1000,
+  catalogVersion: "cli-list-1",
 });
 
 // --- 명령 인자 ---
@@ -587,6 +602,7 @@ module.exports = {
   claudeAliasFallbackLabel,
   claudeObservationContext,
   parseClaudeHelpModels,
+  claudeCatalogModels,
   claudeAliasDisplayLabel,
   claudeArgv,
   invocation,

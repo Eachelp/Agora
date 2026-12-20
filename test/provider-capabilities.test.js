@@ -17,7 +17,9 @@ const {
   claudeResolvedModelLabel,
   claudeAliasFallbackLabel,
   claudeObservationContext,
+  detection: claudeDetection,
 } = require("../src/providers/claude");
+const { roomAgentFromCapability } = require("../src/chat/chat-agents");
 const { AGY_MODEL_OPTIONS_VERSION, collapseEffortVariants, probeAgyModelCatalog } = require("../src/providers/agy");
 
 const WIN_ENV = {
@@ -44,6 +46,7 @@ function makeService({
   helpText = {},
   cacheStore = {},
   codexModelProbe = null,
+  claudeModelProbe = null,
   now = null,
 } = {}) {
   const calls = { runs: [] };
@@ -79,6 +82,7 @@ function makeService({
       },
     },
     ...(codexModelProbe ? { codexModelProbe } : {}),
+    ...(claudeModelProbe ? { claudeModelProbe } : {}),
     ...(now ? { now } : {}),
   });
   return { service, calls };
@@ -256,7 +260,8 @@ test("카탈로그 캐시는 TTL이 지나면 오래된 것으로 보고 뒤에�
   const first = makeService({ files, probes: { [claudePath]: "2.1.198\n" }, helpText, cacheStore, now });
   await first.service.discover();
 
-  clock += MODEL_CATALOG_TTL_MS + 1;
+  // Claude의 목록은 하루 동안 믿는다(claudeDetection.catalogTtlMs). 다른 공급자의 6시간은 아래 Codex 시험이 본다.
+  clock += claudeDetection.catalogTtlMs + 1;
   const second = makeService({ files, probes: { [claudePath]: "2.1.198\n" }, helpText, cacheStore, now });
   const claude = (await second.service.discover()).find((record) => record.id === "claude");
   assert.equal(claude.modelCatalogStale, true);
@@ -440,6 +445,111 @@ test("claude --help의 별칭만 모델 목록에 올리고 전체 이름 예시
   );
   assert.equal(parseClaudeHelpModels("  --model <model>  Model.\n  --effort <e>  x"), null);
   assert.equal(parseClaudeHelpModels(""), null);
+});
+
+// H3: CLI가 알려 주는 모델 목록. 아래 시험은 실제 claude를 부르지 않고 조회 함수를 바꿔 끼운다.
+const CLAUDE_PATH = "C:\\Users\\u\\.local\\bin\\claude.exe";
+const CLI_CATALOG = [
+  { id: "opus", label: "Opus 5" },
+  { id: "claude-opus-5-1", label: "Opus 5.1" },
+  { id: "sonnet", label: "Sonnet 5" },
+];
+
+function makeClaudeService(options = {}) {
+  return makeService({
+    files: new Set([CLAUDE_PATH]),
+    probes: { [CLAUDE_PATH]: "2.1.198\n" },
+    helpText: { [CLAUDE_PATH]: CLAUDE_HELP },
+    ...options,
+  });
+}
+
+const claudeRecord = (records) => records.find((record) => record.id === "claude");
+
+test("Claude 모델 목록은 CLI가 알려 준 것을 쓰고, 알려진 별칭 중 빠진 것은 뒤에 남긴다", async () => {
+  const cacheStore = {};
+  const seen = [];
+  const { service, calls } = makeClaudeService({
+    cacheStore,
+    claudeModelProbe: async (...args) => { seen.push(args); return CLI_CATALOG; },
+  });
+  const claude = claudeRecord(await service.discover());
+  assert.deepEqual(claude.models, ["default", "opus", "claude-opus-5-1", "sonnet", "fable", "haiku"]);
+  assert.deepEqual(claude.modelOptions.map((option) => option.id), claude.models);
+  const byId = Object.fromEntries(claude.modelOptions.map((option) => [option.id, option]));
+  // 앱이 모르는 모델은 CLI가 알려 준 표시명과 지금의 노력 단계를 쓴다. 아는 별칭은 정해 둔 라벨 그대로다.
+  assert.equal(byId["claude-opus-5-1"].label, "Opus 5.1");
+  assert.deepEqual(byId["claude-opus-5-1"].efforts, claude.efforts);
+  assert.equal(byId.opus.label, "Opus");
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0][0], CLAUDE_PATH);
+  assert.equal(countRuns(calls, CLAUDE_PATH, "--help"), 0);
+  assert.equal(cacheStore.value[`claude:${CLAUDE_PATH}`].modelOptionsVersion, claudeDetection.catalogVersion);
+
+  // CLI 목록이 빠뜨린 별칭(haiku)을 골라 둔 방도 조용히 다른 모델로 옮겨 가지 않는다.
+  assert.equal(roomAgentFromCapability(claude, { model: "haiku" }, "chat").model, "haiku");
+});
+
+test("모델 목록 조회가 실패하면 지금처럼 claude --help 목록으로, 그것도 안 되면 고정 목록으로 돌아간다", async () => {
+  const viaHelp = makeClaudeService({ claudeModelProbe: async () => null });
+  const helped = claudeRecord(await viaHelp.service.discover());
+  assert.deepEqual(helped.models, ["default", "fable", "opus", "sonnet", "haiku"]);
+  assert.equal(countRuns(viaHelp.calls, CLAUDE_PATH, "--help"), 1);
+  assert.equal(helped.modelCatalogStale, undefined);
+
+  const bare = makeClaudeService({ helpText: {}, claudeModelProbe: async () => null });
+  const fixed = claudeRecord(await bare.service.discover());
+  assert.deepEqual(fixed.models, ["default", "fable", "opus", "sonnet", "haiku"]);
+  assert.equal(fixed.modelCatalogStale, true);
+});
+
+test("Claude 모델 목록은 하루 동안 캐시를 쓰고, 하루가 지나면 뒤에서 다시 조회한다", async () => {
+  const cacheStore = {};
+  let clock = 9_000_000;
+  const now = () => clock;
+  let probes = 0;
+  let catalog = CLI_CATALOG;
+  const claudeModelProbe = async () => { probes += 1; return catalog; };
+  const start = () => makeClaudeService({ cacheStore, now, claudeModelProbe }).service;
+
+  await start().discover();
+  assert.equal(probes, 1);
+
+  // 6시간(다른 공급자의 목록 수명)이 넘어도 하루 안이면 다시 조회하지 않는다.
+  clock += MODEL_CATALOG_TTL_MS + 60 * 60 * 1000;
+  const within = start();
+  assert.equal(claudeRecord(await within.discover()).modelCatalogStale, undefined);
+  assert.equal(within.hasStaleCatalogs(), false);
+  assert.equal(probes, 1);
+
+  // 하루가 지나면 시작은 막지 않고 마지막 목록으로 응답한 뒤 뒤에서 다시 조회한다.
+  clock += 24 * 60 * 60 * 1000;
+  catalog = [...CLI_CATALOG, { id: "claude-opus-5-2", label: "Opus 5.2" }];
+  const after = start();
+  const stale = claudeRecord(await after.discover());
+  assert.equal(stale.modelCatalogStale, true);
+  assert.equal(probes, 1);
+  assert.equal((await after.refreshStaleCatalogs()).changed, true);
+  assert.equal(probes, 2);
+  assert.ok(after.getRecord("claude").models.includes("claude-opus-5-2"));
+});
+
+test("H3 이전에 --help로 저장해 둔 Claude 목록은 쓰지 않고 지금 CLI에 묻는다", async () => {
+  const cacheStore = {};
+  await makeClaudeService({ cacheStore }).service.discover();
+  const key = `claude:${CLAUDE_PATH}`;
+  assert.deepEqual(cacheStore.value[key].models, ["default", "fable", "opus", "sonnet", "haiku"]);
+  // H3 이전 항목에는 목록 규칙의 버전이 없다.
+  delete cacheStore.value[key].modelOptionsVersion;
+
+  let probes = 0;
+  const { service } = makeClaudeService({
+    cacheStore,
+    claudeModelProbe: async () => { probes += 1; return CLI_CATALOG; },
+  });
+  const claude = claudeRecord(await service.discover());
+  assert.equal(probes, 1);
+  assert.ok(claude.models.includes("claude-opus-5-1"));
 });
 
 test("Claude 별칭은 최신 괄호 없이 계열명만 기본 표시한다", async () => {
