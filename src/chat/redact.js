@@ -227,6 +227,9 @@ function redactSensitiveText(text) {
       /\b([A-Za-z_][A-Za-z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL)[A-Za-z0-9_]*\s*=\s*)(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s\r\n]+)/gi,
       "$1[REDACTED]",
     )
+    // URL의 https://아이디:비밀번호@호스트에서 비밀번호만 가린다. 비밀번호는 /?#·공백·따옴표 앞에서 끝나고
+    // 그 안의 @는 마지막 것까지 비밀번호로 본다(p@ss). 이 글자들이 비밀번호에 없어 시작마다 다음 /까지만 훑는다.
+    .replace(/(:\/\/[^\s:@/?#"'<>]*:)[^\s/?#"'<>]+(?=@)/g, "$1[REDACTED]")
     // 사용자 홈 디렉터리 경로에서 사용자 이름을 숨긴다.
     // 경로 중간의 home·Users 폴더(src/home/index.js)는 홈이 아니므로 앞에 경로 글자가 붙은 것은 남긴다(Agora에서 더함).
     .replace(/C:[\\/]Users[\\/][^\\/\s]+/gi, "~")

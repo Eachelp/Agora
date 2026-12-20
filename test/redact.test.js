@@ -239,3 +239,47 @@ test("쿠키·JWT를 노린 긴 입력도 제한 시간 안에 처리하고 값�
     assert.ok(performance.now() - started < 4000, `${performance.now() - started}ms`);
   }
 });
+
+test("URL의 아이디:비밀번호@ 중 비밀번호만 가리고 아이디와 주소는 남긴다", () => {
+  const cases = [
+    ["git clone https://user:s3cret@github.com/org/repo.git", "git clone https://user:[REDACTED]@github.com/org/repo.git"],
+    ["postgres://admin:p@ss@db.local:5432/app", "postgres://admin:[REDACTED]@db.local:5432/app"],
+    ["https://:onlypass@host/", "https://:[REDACTED]@host/"],
+    ["curl 'https://u:pw@host/x?y=1'", "curl 'https://u:[REDACTED]@host/x?y=1'"],
+    // JSON에 담겨 따옴표로 닫히는 명령도 구조를 깨지 않는다.
+    ['{"cmd":"git clone https://u:pw@host/r.git"}', '{"cmd":"git clone https://u:[REDACTED]@host/r.git"}'],
+    ["https://a:1@x/ and https://b:2@y/", "https://a:[REDACTED]@x/ and https://b:[REDACTED]@y/"],
+    ["https://host/path?next=https://u:pw@evil", "https://host/path?next=https://u:[REDACTED]@evil"],
+  ];
+  for (const [input, expected] of cases) assert.equal(redactSensitiveText(input), expected, input);
+});
+
+test("비밀번호가 없는 URL과 이메일이 든 글은 바꾸지 않는다", () => {
+  const unchanged = [
+    "https://example.com/path?x=1",
+    "http://localhost:3000/api/users",
+    "https://example.com:8080/x@y",
+    "https://user@example.com/repo.git",
+    "ssh://git@github.com:22/org/repo.git",
+    "git@github.com:org/repo.git",
+    "https://example.com/?email=a@b.com",
+    '{"url":"https://host:80","email":"a@b.com"}',
+    "http://[::1]:8080/a",
+    "https://example.com:8080 문의는 me@example.com",
+  ];
+  for (const input of unchanged) assert.equal(redactSensitiveText(input), input);
+});
+
+test("URL 비밀번호를 노린 긴 입력도 선형 시간 안에 처리한다", () => {
+  const inputs = [
+    "://a:".repeat(300_000),
+    "https://u:" + "b".repeat(3_000_000),
+    "https://u:" + "p@".repeat(1_000_000) + "host",
+    "https://a:b://c:d".repeat(100_000),
+  ];
+  for (const input of inputs) {
+    const started = performance.now();
+    redactSensitiveText(input);
+    assert.ok(performance.now() - started < 3000, `${input.slice(0, 20)} ${performance.now() - started}ms`);
+  }
+});
