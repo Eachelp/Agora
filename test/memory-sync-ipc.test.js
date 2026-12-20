@@ -140,7 +140,8 @@ test("기억이 바뀌면 처음 바뀐 때부터 30초 뒤 한 번, 쓰기만 �
   await until(() => fs.existsSync(app.file()), "30초 뒤 쓰기");
   await until(async () => /^폴더에 씀 /.test((await app.list()).sync.status), "상태 줄");
   assert.match((await app.list()).sync.status, /^폴더에 씀 \d\d:\d\d · 쓴 파일 1개$/);
-  assert.deepEqual(JSON.parse(fs.readFileSync(app.file(), "utf8")).records.map((r) => r.text), ["첫 번째 기억", "두 번째 기억"], "두 번의 변경이 한 번에 나갔다");
+  // 같은 ms에 만든 둘은 id(무작위) 순서로 쓰이므로 순서는 보지 않는다.
+  assert.deepEqual(JSON.parse(fs.readFileSync(app.file(), "utf8")).records.map((r) => r.text).sort(), ["두 번째 기억", "첫 번째 기억"], "두 번의 변경이 한 번에 나갔다");
   assert.equal((await app.list()).records.length, 2, "다른 기기의 레코드는 합치지 않았다");
 
   // 앱을 끄면 예약된 쓰기도 일어나지 않는다.
