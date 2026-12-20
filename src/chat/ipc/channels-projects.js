@@ -194,7 +194,8 @@ function registerProjectChannels(ctx) {
       const wasActive = ctx.getActiveSessionId() === sessionId;
       const projectChanged = ctx.projectIdForMeta(currentMeta) !== targetProject.id;
       if (projectChanged) {
-        const patch = { projectId: targetProject.id };
+        // 옛 프로젝트에서 손으로 놓은 순서(order)는 새 프로젝트에서 뜻이 없으니 지운다(undefined는 저장 때 빠진다).
+        const patch = { projectId: targetProject.id, order: undefined };
         // 대화가 프로젝트로 이동하면 항상 대상 프로젝트의 workspace를 상속합니다.
         // 채팅 단위 workspace는 설계에서 제거되었으므로 선택지가 없습니다.
         if (targetProject.workspace) {

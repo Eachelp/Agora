@@ -8,6 +8,7 @@ const {
   UNCATEGORIZED_PROJECT_ID,
   sessionDefaultsFromProject,
 } = require("../../agora/project-store");
+const { orderRooms } = require("../chat-room-layout");
 
 function createSessionList(ctx) {
   function projectIdForMeta(meta) {
@@ -43,7 +44,7 @@ function createSessionList(ctx) {
 
   function listSessionsForProject(projectId) {
     if (!ctx.ensureStore() || !projectId) return [];
-    return ctx.store.listSessions().filter((entry) => projectIdForMeta(entry) === projectId);
+    return orderRooms(ctx.store.listSessions()).filter((entry) => projectIdForMeta(entry) === projectId);
   }
 
   // 프로젝트 workspace 변경을 프로젝트에 속한 모든 세션 meta에 일괄 반영합니다.
@@ -114,7 +115,8 @@ function createSessionList(ctx) {
   function sessionsByProjectPayload() {
     if (!ctx.ensureStore()) return {};
     const grouped = {};
-    for (const entry of ctx.store.listSessions()) {
+    // 고정·손으로 놓은 순서·보관(chat-room-layout.js)은 여기서 정한다. 저장소의 목록은 최근 갱신 순 그대로다(검색 등이 기댄다).
+    for (const entry of orderRooms(ctx.store.listSessions())) {
       const projectId = projectIdForMeta(entry);
       if (!grouped[projectId]) grouped[projectId] = [];
       grouped[projectId].push(withQuestionWaiting(entry));

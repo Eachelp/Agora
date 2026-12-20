@@ -95,3 +95,121 @@ test("저장소: 더 새로운 버전이 만든 방(읽기 전용)에는 쓰지 
   assert.equal(store.setSessionLayout(meta.id, { archived: true }), false);
   assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).archived, undefined);
 });
+
+// ---- IPC: 고정·보관·순서 채널과 사이드바 payload(진짜 저장소) ----
+
+const { createChatFeature } = require("../src/chat/chat-ipc");
+const { readSource } = require("./source-helpers.cjs");
+
+function makeFeature(t) {
+  const handlers = new Map();
+  const feature = createChatFeature({
+    electron: { ipcMain: { handle: (channel, handler) => handlers.set(channel, handler), on() {} }, dialog: {}, BrowserWindow: class BrowserWindow {}, shell: {} },
+    storeRoot: tmpRoot(t),
+    // 이 PC에 설치된 CLI를 찾거나 띄우지 않는다.
+    capabilities: { defs: [], getRecord: () => null, discover: async () => [] },
+  });
+  feature.registerIpcHandlers();
+  return (channel, input = {}) => handlers.get(channel)({}, input);
+}
+
+// 프로젝트 하나에 방 셋(맨 위가 가장 최근)을 만든다. 방 id는 위에서부터 [c, b, a].
+async function threeRooms(t) {
+  const invoke = makeFeature(t);
+  const project = (await invoke("chat:projects:create", { name: "배치 프로젝트" })).activeProjectId;
+  const made = [];
+  for (let n = 0; n < 3; n += 1) {
+    made.push((await invoke("chat:sessions:create", { projectId: project })).activeSessionId);
+    await new Promise((resolve) => setTimeout(resolve, 3));
+  }
+  const [a, b, c] = made;
+  const order = async () => ids((await invoke("chat:state")).sessionsByProject[project]).filter((id) => made.includes(id));
+  return { invoke, project, a, b, c, order };
+}
+
+test("IPC: 고정하면 그 프로젝트 목록의 맨 위로, 풀면 제자리로 돌아간다", async (t) => {
+  const { invoke, a, b, c, order } = await threeRooms(t);
+  assert.deepEqual(await order(), [c, b, a], "처음은 최근 갱신 순");
+  const pinned = await invoke("chat:sessions:pin", { sessionId: a, pinned: true });
+  assert.equal(pinned.ok, true);
+  assert.deepEqual(ids(Object.values(pinned.sessionsByProject).flat()).filter((id) => [a, b, c].includes(id)), [a, c, b]);
+  assert.equal(pinned.sessions.find((entry) => entry.id === a).pinned, true, "활성 프로젝트의 sessions도 같은 순서·칸이다");
+  assert.equal(pinned.sessions[0].id, a);
+  assert.deepEqual(await order(), [a, c, b]);
+  assert.equal((await invoke("chat:sessions:pin", { sessionId: a, pinned: false })).ok, true);
+  assert.deepEqual(await order(), [c, b, a]);
+  assert.equal((await invoke("chat:sessions:pin", { sessionId: "없는-방", pinned: true })).ok, false);
+});
+
+test("IPC: 보관하면 맨 끝으로 가고 고정이 풀리며, 보관한 방은 고정할 수 없고, 되돌리면 목록으로 돌아온다", async (t) => {
+  const { invoke, a, b, c, order } = await threeRooms(t);
+  await invoke("chat:sessions:pin", { sessionId: c, pinned: true });
+  const archived = await invoke("chat:sessions:archive", { sessionId: c, archived: true });
+  assert.equal(archived.ok, true);
+  const entry = Object.values(archived.sessionsByProject).flat().find((item) => item.id === c);
+  assert.deepEqual([entry.archived, entry.pinned], [true, undefined], "보관하면 고정이 풀린다");
+  assert.deepEqual(await order(), [b, a, c]);
+  const refused = await invoke("chat:sessions:pin", { sessionId: c, pinned: true });
+  assert.equal(refused.ok, false);
+  assert.match(refused.error, /보관한 방/);
+  assert.equal((await invoke("chat:sessions:archive", { sessionId: c, archived: false })).ok, true);
+  assert.deepEqual(await order(), [c, b, a], "되돌린 방은 새 방처럼 맨 위에 선다");
+  assert.equal((await invoke("chat:sessions:archive", { sessionId: "없는-방", archived: true })).ok, false);
+});
+
+test("IPC: 끌어서 놓으면 같은 목록 안에서 순서가 바뀌고, 그 뒤 새 방은 맨 위에 선다", async (t) => {
+  const { invoke, project, a, b, c, order } = await threeRooms(t);
+  const moved = await invoke("chat:sessions:reorder", { sessionId: a, targetId: c, before: true });
+  assert.equal(moved.ok, true);
+  assert.deepEqual(await order(), [a, c, b]);
+  assert.equal((await invoke("chat:sessions:reorder", { sessionId: a, targetId: b, before: false })).ok, true);
+  assert.deepEqual(await order(), [c, b, a]);
+  await invoke("chat:sessions:pin", { sessionId: a, pinned: false });
+  await invoke("chat:sessions:archive", { sessionId: a, archived: false });
+  assert.deepEqual(await order(), [c, b, a], "이미 그 상태로 다시 정해도 손으로 놓은 자리는 그대로다");
+  const fresh = (await invoke("chat:sessions:create", { projectId: project })).activeSessionId;
+  const all = ids((await invoke("chat:state")).sessionsByProject[project]);
+  assert.equal(all[0], fresh, "손으로 놓은 방들 위에 새 방이 선다");
+});
+
+test("IPC: 칸이 다른 방(고정·일반, 다른 프로젝트, 보관)끼리, 제자리로의 끌기는 오류이고 아무것도 바꾸지 않는다", async (t) => {
+  const { invoke, a, b, c, order } = await threeRooms(t);
+  await invoke("chat:sessions:pin", { sessionId: a, pinned: true });
+  const other = (await invoke("chat:projects:create", { name: "다른 프로젝트" })).session.meta.id;
+  await invoke("chat:sessions:archive", { sessionId: b, archived: true });
+  const before = await order();
+  for (const input of [
+    { sessionId: a, targetId: c, before: true },
+    { sessionId: c, targetId: a, before: true },
+    { sessionId: c, targetId: other, before: true },
+    { sessionId: c, targetId: b, before: true },
+    { sessionId: b, targetId: c, before: true },
+    { sessionId: c, targetId: c, before: true },
+    { sessionId: c, targetId: a, before: "yes" },
+    { sessionId: c, targetId: "없는-방", before: true },
+  ]) {
+    assert.equal((await invoke("chat:sessions:reorder", input)).ok, false, JSON.stringify(input));
+  }
+  assert.deepEqual(await order(), before);
+});
+
+test("preload는 세 채널을 열고, 조립 구역이 채널을 등록한다", () => {
+  const preload = readSource("src/chat-preload.js");
+  for (const channel of ["pin", "archive", "reorder"]) assert.match(preload, new RegExp(`SESSIONS_${channel.toUpperCase()}: "chat:sessions:${channel}"`));
+  assert.match(preload, /sessionsPin: \(sessionId, pinned\) => ipcRenderer\.invoke\(INVOKE\.SESSIONS_PIN, \{ sessionId, pinned \}\)/);
+  assert.match(preload, /sessionsArchive: \(sessionId, archived\) => ipcRenderer\.invoke\(INVOKE\.SESSIONS_ARCHIVE, \{ sessionId, archived \}\)/);
+  assert.match(preload, /sessionsReorder: \(sessionId, targetId, before\) => ipcRenderer\.invoke\(INVOKE\.SESSIONS_REORDER, \{ sessionId, targetId, before \}\)/);
+  assert.match(readSource("src/chat/chat-ipc.js"), /registerLayoutChannels\(ctx\)/);
+});
+
+test("IPC: 다른 프로젝트로 옮긴 방은 옛 프로젝트에서 놓은 자리를 잃고 새 목록 맨 위에 서며, 고정은 그대로다", async (t) => {
+  const { invoke, a, b, c } = await threeRooms(t);
+  await invoke("chat:sessions:reorder", { sessionId: a, targetId: c, before: true });
+  await invoke("chat:sessions:pin", { sessionId: b, pinned: true });
+  const other = (await invoke("chat:projects:create", { name: "옮겨 갈 프로젝트" })).activeProjectId;
+  for (const id of [a, b]) assert.equal((await invoke("chat:sessions:move", { sessionId: id, projectId: other })).ok, true);
+  const rooms = Object.values((await invoke("chat:state")).sessionsByProject).flat();
+  const [moved, pinned] = [a, b].map((id) => rooms.find((entry) => entry.id === id));
+  assert.equal(moved.order, undefined);
+  assert.deepEqual([pinned.pinned, pinned.order], [true, undefined]);
+});
