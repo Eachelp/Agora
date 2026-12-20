@@ -1,6 +1,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { defaultAgoraHome } = require("../app-paths");
+const { layoutOf } = require("./chat-room-layout");
 
 // .agora 저장소 스키마 버전. 더 새로운 버전이 만든 데이터를 만나면
 // 데이터를 깨뜨리지 않도록 읽기 전용으로 동작합니다.
@@ -330,6 +331,7 @@ class ChatStore {
       permissionMode: meta.permissionMode || "chat",
       status: meta.status || "idle",
       ...(ATTENTION_KINDS.has(meta.attention) ? { attention: meta.attention } : {}),
+      ...layoutOf(meta),
     };
   }
 
@@ -478,6 +480,24 @@ class ChatStore {
     const next = { ...meta };
     if (value) next.attention = value;
     else delete next.attention;
+    writeJsonAtomic(this.metaPath(id), next);
+    const entryIndex = this.index.sessions.findIndex((entry) => entry.id === id);
+    if (entryIndex >= 0) this.index.sessions[entryIndex] = this.indexEntryFrom(next);
+    this.persistIndex();
+    return true;
+  }
+
+  // 방 고정·보관·순서(pinned·archived·order). setSessionAttention처럼 updateMeta를 거치지 않는다: updatedAt이 올라
+  // 고정만 해도 최근 갱신 순서가 바뀐다. 거짓·null은 칸을 지운다. 바뀐 것이 있으면 true.
+  setSessionLayout(id, patch) {
+    const meta = this.readMeta(id);
+    if (!meta || this.readOnly || meta.readOnly) return false;
+    const next = { ...meta };
+    for (const [key, value] of Object.entries(patch)) {
+      if (value) next[key] = value;
+      else delete next[key];
+    }
+    if (Object.keys(patch).every((key) => (next[key] || null) === (meta[key] || null))) return false;
     writeJsonAtomic(this.metaPath(id), next);
     const entryIndex = this.index.sessions.findIndex((entry) => entry.id === id);
     if (entryIndex >= 0) this.index.sessions[entryIndex] = this.indexEntryFrom(next);
