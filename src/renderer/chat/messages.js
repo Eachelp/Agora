@@ -507,7 +507,7 @@ function renderMessage(message) {
 
   body.append(meta, bubble);
 
-  // 말풍선 하단 액션 줄. AI 답에는 복사 2종·쉽게 설명·전달을 두고, 기억하기는 사용자 말에도 둔다
+  // 메시지 하단 액션 줄. AI 답에는 복사 2종·쉽게 설명·전달을 두고, 기억하기는 사용자 말에도 둔다
   // (선호·결정은 사용자 말에서 나온다).
   const actions = document.createElement("div");
   actions.className = "message-actions";

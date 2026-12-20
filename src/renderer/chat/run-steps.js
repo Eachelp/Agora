@@ -40,7 +40,7 @@ function makeStepRow(step) {
   return row;
 }
 
-// 실시간 초안 말풍선 맨 위에 둘 단계 상자를 만들고 live에 붙인다. 단계가 올 때까지 숨겨져 있다.
+// 실시간 초안 맨 위에 둘 단계 상자를 만들고 live에 붙인다. 단계가 올 때까지 숨겨져 있다.
 function makeStepsPanel(live) {
   const panel = document.createElement("div");
   panel.className = "run-steps-live";

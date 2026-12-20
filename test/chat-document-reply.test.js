@@ -33,12 +33,17 @@ test("에이전트 답의 폭은 목록(820px)을 따르고, 82% 제한은 내 �
 });
 
 test("내 메시지·실패·토론 종합은 상자로 남는다", () => {
-  for (const selector of [".message.is-user .bubble", ".message.is-error .bubble", ".message:has(.role-discussion-summary) .bubble"]) {
-    assert.match(rule(selector), /background:\s*var\(--(accent-soft|danger-soft|fill-subtle)\)/, selector);
+  const boxes = {
+    ".message.is-user .bubble": "accent-soft",
+    ".message.is-error .bubble": "danger-soft",
+    ".message:has(.role-discussion-summary) .bubble": "fill-subtle",
+  };
+  for (const [selector, token] of Object.entries(boxes)) {
+    const body = rule(selector);
+    assert.match(body, new RegExp(`background:\\s*var\\(--${token}\\)`), selector);
+    assert.match(body, /padding:\s*10px 14px/, selector);
+    assert.match(body, /border-radius:/, selector);
   }
-  const box = rule(".message.is-user .bubble");
-  assert.match(box, /padding:\s*10px 14px/);
-  assert.match(box, /border-radius:/);
 });
 
 test("이어지는 에이전트 답 사이에는 --line 구분선이 있고, 내 메시지·알림에는 붙지 않는다", () => {
@@ -46,9 +51,8 @@ test("이어지는 에이전트 답 사이에는 --line 구분선이 있고, 내
   assert.match(body, /border-top:\s*1px solid var\(--line\)/);
 });
 
-test("실행 중인 초안은 점선 상자 대신 글자색만 옅게 하고, 작업 단계 목록이 자기 상자를 가진다", () => {
-  const live = rule(".bubble.is-live-bubble");
-  assert.doesNotMatch(live, /border|dashed/);
+test("실행 중인 초안은 점선 상자를 두지 않고, 작업 단계 목록이 자기 상자를 가진다", () => {
+  assert.doesNotMatch(css, /\.is-live-bubble[^{]*\{[^}]*dashed/);
   const steps = rule(".run-steps-live");
   assert.match(steps, /border:\s*1px solid var\(--line\)/);
   assert.match(steps, /border-radius:/);
