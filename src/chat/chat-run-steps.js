@@ -32,6 +32,9 @@ const TOOL_TYPES = new Map([
 ]);
 const PATH_TYPES = new Set(["read", "edit", "write"]);
 
+// 파일을 쓰는 도구인가: 단계 표시가 수정·쓰기로 세는 도구다. 지휘 보고의 "관찰된 변경 파일"(chat-run-telemetry)이 같은 기준을 쓴다.
+const isFileWriteTool = (tool) => ["edit", "write"].includes(TOOL_TYPES.get(String(tool || "").trim().toLowerCase()));
+
 // 가린 다음에 한 줄로 줄이고 자른다(자르고 가리면 잘린 토큰이 가림 패턴에 걸리지 않는다).
 function clean(value, limit) {
   const text = redactSensitiveText(String(value ?? "").slice(0, MAX_RAW)).replace(/\s+/gu, " ").trim();
@@ -115,4 +118,4 @@ function createStepTracker({ workspace = null } = {}) {
   };
 }
 
-module.exports = { createStepTracker };
+module.exports = { createStepTracker, isFileWriteTool };

@@ -1,10 +1,11 @@
 "use strict";
 
+const { isFileWriteTool } = require("./chat-run-steps");
+
 const DEFAULT_RECENT_TOOL_EVENTS = 40;
 const DEFAULT_REPEATED_TARGETS = 10;
-// 파일을 쓰는 도구(Claude의 Edit·Write·MultiEdit). 성공한 호출의 대상을 "실행 중 관찰된 변경 파일"로 모은다.
+// 파일을 쓰는 도구(isFileWriteTool)가 성공한 호출의 대상을 "실행 중 관찰된 변경 파일"로 서로 다른 것 이만큼까지 모은다.
 // 쉘 명령이나 도구 호출이 없는 공급자가 바꾼 파일은 여기서 알 수 없다.
-const FILE_WRITE_TOOLS = /^(?:edit|write|multiedit)$/i;
 const MAX_CHANGED_FILES = 30;
 
 const DEFAULT_LOOP_THRESHOLDS = Object.freeze({
@@ -172,7 +173,7 @@ function createRunTelemetry(options = {}) {
       toolFinished += 1;
       const failed = event.executionStatus === "FAILED" || event.failed === true;
       if (failed) toolFailed += 1;
-      if (!failed && event.target && FILE_WRITE_TOOLS.test(event.tool || "")) changedFiles.add(event.target);
+      if (!failed && event.target && isFileWriteTool(event.tool)) changedFiles.add(event.target);
       if (event.truncated) toolTruncated += 1;
       toolOutputBytes += nonNegativeInteger(event.outputBytes);
       rememberTool(event);
