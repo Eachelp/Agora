@@ -54,7 +54,6 @@ test("PASS는 동의로 세지 않는다: 참가자 한 명이 PASS하면 제안
     { count: 3 },
   );
   assert.equal(result.concluded, false);
-  assert.equal(result.noConsensus, true);
   assert.equal(meta.reason, "no-consensus");
 });
 
@@ -72,7 +71,7 @@ test("새 의견 없이 한 바퀴가 돌면 결론 없이 끝낸다(예산이 �
   const { result, meta, notice } = await discuss({ claude: [`의견 ${CONTINUE}`, PASS], codex: [PASS] });
   assert.equal(result.completed, 3);
   assert.equal(result.concluded, false);
-  assert.equal(result.noConsensus, true);
+  assert.equal(meta.reason, "no-consensus");
   assert.equal(result.truncated, false);
   assert.equal(meta.concluded, false);
   assert.equal(meta.incomplete, true, "결론이 없으니 결론 종합에는 미완성으로 알린다");

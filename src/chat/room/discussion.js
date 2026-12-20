@@ -347,7 +347,7 @@ class DiscussionMethods {
         this.endDiscussionState();
       }
     }
-    return { ok: true, completed, truncated: !concluded && !noConsensus && completed >= budget, concluded, noConsensus, discussionId };
+    return { ok: true, completed, truncated: !concluded && !noConsensus && completed >= budget, concluded, discussionId };
   }
 
   // 토론 상태를 풀고, 토론 동안 미뤄 둔 일반 턴을 큐로 돌려보낸다.

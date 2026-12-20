@@ -636,7 +636,7 @@ test("결론 제안 없이 동의/패스만 오가면 한 바퀴 뒤 결론 없�
   });
   const result = await room.startDiscussion();
   assert.equal(result.concluded, false);
-  assert.equal(result.noConsensus, true);
+  assert.equal(room.messages.findLast((m) => m.discussionMeta).discussionMeta.reason, "no-consensus");
   assert.equal(calls.length, 2);
 });
 
