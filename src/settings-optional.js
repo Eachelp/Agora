@@ -22,7 +22,7 @@ const OPTIONAL_FEATURES = [
   {
     key: "memoryConsolidate",
     title: "AI로 기억 정리",
-    help: "겹치거나 낡은 기억을 AI가 합치고 고치는 제안으로 보여 주고, 제안마다 직접 적용할지 고릅니다.",
+    help: "겹치는 기억을 합치고 고치는 제안을 받습니다.",
     fields: [
       { key: "memoryConsolidateAgent", label: "정리 담당", options: [["", "고르세요"], ["claude", "Claude"], ["codex", "Codex"]] },
     ],
