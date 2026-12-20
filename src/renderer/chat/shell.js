@@ -53,6 +53,7 @@ function finishSidebarResize(event) {
 function applyAppearance(appearance) {
   const root = document.documentElement;
   appearanceSettings.applyUserFont(root, appearance?.fontFamily);
+  appearanceSettings.applyFontScale(root, appearance?.fontSize);
   appearanceSettings.applyUiTheme(root, appearance?.uiTheme);
 
   const nextShowAwaiting = appearance?.showAwaiting !== false;

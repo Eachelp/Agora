@@ -6,6 +6,7 @@ const path = require("node:path");
 const {
   DEFAULT_UI_THEME,
   applyColorScheme,
+  applyFontScale,
   applyUiTheme,
   applyUserFont,
   normalizeColorScheme,
@@ -79,6 +80,23 @@ test("applyUserFont는 글꼴명을 따옴표·역슬래시를 이스케이프�
   assert.equal(root.props.get("--user-font"), '"A\\"B"');
   applyUserFont(root, null);
   assert.equal(root.props.has("--user-font"), false);
+});
+
+test("applyFontScale은 글자 크기를 --font-scale(크기 ÷ 기본 12)로 쓰고, 기본이거나 틀린 값이면 걷는다", () => {
+  const root = fakeRoot();
+  applyFontScale(root, 16);
+  assert.equal(root.props.get("--font-scale"), String(16 / 12));
+  applyFontScale(root, "20");
+  assert.equal(root.props.get("--font-scale"), String(20 / 12));
+  for (const fontSize of [12, "12", 9, 21, "abc", null, undefined]) {
+    applyFontScale(root, 16);
+    applyFontScale(root, fontSize);
+    assert.equal(root.props.has("--font-scale"), false, String(fontSize));
+  }
+  // 배율은 채팅 창만 받는다. 설정 창의 미리보기는 --preview-font-size로 크기를 따로 보여 준다.
+  const read = (file) => fs.readFileSync(path.join(__dirname, "..", file), "utf8");
+  assert.match(read("src/renderer/chat/shell.js"), /appearanceSettings\.applyFontScale\(root, appearance\?\.fontSize\)/);
+  assert.doesNotMatch(read("src/settings.js"), /applyFontScale/);
 });
 
 test("두 창은 appearance-settings.js를 쓰는 스크립트보다 먼저 싣고, 기본 색은 그 파일에만 있다", () => {

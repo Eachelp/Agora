@@ -13,7 +13,9 @@
     return font ? `"${font.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"` : null;
   }
 
-  function normalizeFontSize(value, fallback = 12) {
+  const DEFAULT_FONT_SIZE = 12;
+
+  function normalizeFontSize(value, fallback = DEFAULT_FONT_SIZE) {
     const size = Number(value);
     return Number.isFinite(size) && size >= 10 && size <= 20
       ? Math.round(size)
@@ -94,6 +96,14 @@
     else root.style.removeProperty("--user-font");
   }
 
+  // 글자 크기는 --font-scale(= 크기 ÷ 기본 12)로 쓴다. app-theme.css의 --fs-*가 이 값을 곱한다.
+  // 기본 크기이거나 틀린 값이면 변수를 지워 기본 배율 1로 돌아간다. 채팅 창만 부른다(설정 창은 배율을 받지 않는다).
+  function applyFontScale(root, fontSize) {
+    const size = normalizeFontSize(fontSize);
+    if (size === DEFAULT_FONT_SIZE) root.style.removeProperty("--font-scale");
+    else root.style.setProperty("--font-scale", String(size / DEFAULT_FONT_SIZE));
+  }
+
   // 7색은 --ui-<이름>에 쓴다. app-theme.css의 밝은 :root가 --page: var(--ui-page, 기본값)처럼 이어 받으므로
   // 어두울 때는 이 값이 어두운 토큰을 덮지 못한다(사용자 7색은 밝게의 색이다).
   function applyUiTheme(root, uiTheme) {
@@ -109,6 +119,7 @@
     THEME_PRESETS,
     UI_THEME_KEYS,
     applyColorScheme,
+    applyFontScale,
     applyUiTheme,
     applyUserFont,
     normalizeColorScheme,

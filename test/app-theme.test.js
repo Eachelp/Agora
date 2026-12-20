@@ -50,6 +50,15 @@ test("창 CSS의 transition은 길이·곡선 리터럴 없이 정의된 전환 
   }
 });
 
+test("채팅·설정 창 CSS 모두 prefers-reduced-motion에서 전환·애니메이션을 멈추는 전역 블록이 있다", () => {
+  for (const file of ["src/chat.css", "src/settings.css"]) {
+    const block = /@media \(prefers-reduced-motion: reduce\) \{\s*\*,\s*\*::before,\s*\*::after \{([^}]*)\}/.exec(read(file))?.[1] ?? "";
+    assert.match(block, /transition-duration:\s*0\.01ms !important;/, file);
+    assert.match(block, /animation-duration:\s*0\.01ms !important;/, file);
+    assert.match(block, /animation-iteration-count:\s*1 !important;/, file);
+  }
+});
+
 test("설정 창의 화면 모드 조절기는 시스템·밝게·어둡게 셋이고, 7색 안내 줄은 어둡게로 보일 때만 보인다", () => {
   const html = read("src/settings.html");
   assert.deepEqual([...html.matchAll(/<input type="radio" name="color-scheme" value="(\w+)"/g)].map((match) => match[1]), ["system", "light", "dark"]);
