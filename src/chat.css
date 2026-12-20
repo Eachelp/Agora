@@ -3779,14 +3779,14 @@ h4.md-heading,
 h5.md-heading,
 h6.md-heading { font-size: var(--fs-13); }
 
-/* --- 변경 파일 패널(선택 기능, 6-2a) ---
-   src/renderer/git-panel.js가 켜진 동안에만 만드는 방 머리줄 단추와 대화 오른쪽 패널. 패널은 .chat-main 옆 형제라 머리줄의 줄 바꿈 규칙은 그대로 대화 쪽 폭을 따른다.
-   대화 쪽에 400px을 남길 수 있으면 자리를 차지하고(.git-panel), 아니면 .is-overlay로 대화 위에 겹쳐 뜬다(너비는 JS가 정한다). */
-.git-panel {
-  --git-panel-width: 360px;
+/* --- 오른쪽 패널(선택 기능, 6-2a 변경 파일 · 6-3a 명령) ---
+   src/renderer/side-panel.js가 켜진 기능이 있는 동안에만 만드는 방 머리줄 단추와 대화 오른쪽 패널(기능은 탭 하나씩, 탭이 하나면 탭 줄을 숨긴다). 패널은 .chat-main 옆 형제라 머리줄의 줄 바꿈 규칙은 그대로 대화 쪽 폭을 따른다.
+   대화 쪽에 400px을 남길 수 있으면 자리를 차지하고(.side-panel), 아니면 .is-overlay로 대화 위에 겹쳐 뜬다(너비는 JS가 정한다). */
+.side-panel {
+  --side-panel-width: 360px;
   position: relative;
   flex: none;
-  width: var(--git-panel-width);
+  width: var(--side-panel-width);
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -3794,16 +3794,16 @@ h6.md-heading { font-size: var(--fs-13); }
   background: var(--surface);
 }
 
-.git-panel[hidden] {
+.side-panel[hidden] {
   display: none;
 }
 
 /* 열 때 초점을 받는 자리일 뿐이라 테두리는 그리지 않는다. 안쪽 단추가 각자 초점 표시를 가진다. */
-.git-panel:focus {
+.side-panel:focus {
   outline: none;
 }
 
-.git-panel.is-overlay {
+.side-panel.is-overlay {
   position: absolute;
   top: 0;
   right: 0;
@@ -3812,24 +3812,24 @@ h6.md-heading { font-size: var(--fs-13); }
   box-shadow: var(--shadow-popover);
 }
 
-.git-panel-button[aria-expanded="true"] {
+.side-panel-button[aria-expanded="true"] {
   background: var(--hover);
   color: var(--ink);
 }
 
 /* 단추가 하나 더 서면 한 줄 최소 폭이 36px 늘어 744 대신 780이 된다(단추 30 + 칸 사이 6). */
 @container chat-main (max-width: 780px) {
-  .room-bar:has(.git-panel-button) {
+  .room-bar:has(.side-panel-button) {
     flex-wrap: wrap;
   }
 
-  .room-bar:has(.git-panel-button) .room-info {
+  .room-bar:has(.side-panel-button) .room-info {
     flex: 1 0 100%;
   }
 }
 
 /* 왼쪽 가장자리의 보이지 않는 손잡이. 끌면 너비가 바뀌고, hover·포커스에서만 선이 보인다. */
-.git-panel-resizer {
+.side-panel-resizer {
   position: absolute;
   top: 0;
   bottom: 0;
@@ -3841,7 +3841,7 @@ h6.md-heading { font-size: var(--fs-13); }
   outline: none;
 }
 
-.git-panel-resizer::before {
+.side-panel-resizer::before {
   content: "";
   position: absolute;
   inset: 0 3px;
@@ -3849,12 +3849,12 @@ h6.md-heading { font-size: var(--fs-13); }
   transition: background-color var(--dur-120) var(--ease-out);
 }
 
-.git-panel-resizer:hover::before,
-.git-panel-resizer:focus-visible::before {
+.side-panel-resizer:hover::before,
+.side-panel-resizer:focus-visible::before {
   background: color-mix(in srgb, var(--accent) 45%, transparent);
 }
 
-.git-panel-head {
+.side-panel-head {
   flex: none;
   display: flex;
   align-items: center;
@@ -3863,7 +3863,7 @@ h6.md-heading { font-size: var(--fs-13); }
   border-bottom: 1px solid var(--line);
 }
 
-.git-panel-title {
+.side-panel-title {
   flex: 1;
   min-width: 0;
   display: flex;
@@ -3873,14 +3873,54 @@ h6.md-heading { font-size: var(--fs-13); }
   color: var(--ink);
 }
 
-.git-panel-body {
+.side-panel-body {
   flex: 1;
   min-height: 0;
   display: flex;
   flex-direction: column;
 }
 
-.git-panel-note {
+/* 탭 하나의 칸: 머리줄(.side-panel-head)과 내용. 보이는 탭의 칸만 펼쳐진다. */
+.side-panel-pane {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.side-panel-pane[hidden],
+.side-panel-tabs[hidden] {
+  display: none;
+}
+
+.side-panel-tabs {
+  flex: none;
+  display: flex;
+  gap: 4px;
+  padding: 8px 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.side-panel-tab {
+  padding: 6px 12px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--fs-13);
+}
+
+.side-panel-tab:hover {
+  color: var(--ink);
+}
+
+.side-panel-tab[aria-pressed="true"] {
+  border-bottom-color: var(--accent);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.side-panel-note {
   margin: 0;
   padding: 14px 16px;
   color: var(--muted);
@@ -3888,7 +3928,7 @@ h6.md-heading { font-size: var(--fs-13); }
   line-height: 1.5;
 }
 
-.git-panel-note.is-error {
+.side-panel-note.is-error {
   color: var(--danger-ink);
 }
 

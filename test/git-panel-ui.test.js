@@ -1,70 +1,26 @@
 "use strict";
 
-// 6-2a 변경 파일 패널의 화면: 켜진 동안에만 스크립트를 싣는 것(shell.js의 syncGitPanel), 패널 파일(src/renderer/git-panel.js)의 배치 규칙과 diff 줄 나누기,
+// 6-2a 변경 파일 패널의 화면: 켜진 동안에만 스크립트를 싣는 것(shell.js의 syncPanelFeatures), 패널 파일(src/renderer/git-panel.js)의 배치 규칙과 diff 줄 나누기,
 // 가짜 DOM에서 단추·패널이 만들어지고 걷히는 것과 상태별 안내, main·preload·html·CSS 배선. 실제 그림은 scripts/smoke.js가 본다.
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const vm = require("node:vm");
 const { readSource } = require("./source-helpers.cjs");
+const { FakeElement, loadSidePanel } = require("./fake-dom.cjs");
 
-// --- 가짜 DOM: 패널 파일이 쓰는 만큼만 ---
-
-class FakeElement {
-  constructor(tag, id = "") {
-    Object.assign(this, { tag, id, className: "", textContent: "", title: "", hidden: false, tabIndex: -1, parent: null, children: [], listeners: {}, attrs: {}, dataset: {}, styles: {}, focused: 0, type: "" });
-    this.style = { setProperty: (name, value) => { this.styles[name] = value; } };
-    const classes = () => this.className.split(/\s+/).filter(Boolean);
-    this.classList = {
-      contains: (name) => classes().includes(name),
-      toggle: (name, force) => { this.className = [...classes().filter((c) => c !== name), ...(force ? [name] : [])].join(" "); },
-    };
-  }
-  append(...nodes) { for (const node of nodes) { node.parent = this; this.children.push(node); } }
-  replaceChildren(...nodes) { for (const child of this.children) child.parent = null; this.children = []; this.append(...nodes); }
-  before(node) { node.parent = this.parent; this.parent.children.splice(this.parent.children.indexOf(this), 0, node); }
-  remove() { if (this.parent) this.parent.children = this.parent.children.filter((child) => child !== this); this.parent = null; }
-  setAttribute(name, value) { this.attrs[name] = String(value); }
-  addEventListener(type, handler) { (this.listeners[type] ||= []).push(handler); }
-  async fire(type, event = {}) { for (const handler of this.listeners[type] || []) await handler({ key: "", preventDefault() {}, ...event }); }
-  focus() { this.focused += 1; }
-  walk() { return [this, ...this.children.flatMap((child) => child.walk())]; }
-  all(className) { return this.walk().filter((node) => node.classList.contains(className)); }
-  querySelector(selector) { return this.all(selector.slice(1))[0] || null; }
-  getBoundingClientRect() { return { right: 1000, left: 0 }; }
-}
-
-function loadPanel({ shellWidth = 1000, sidebarWidth = 220, savedWidth, status, diff } = {}) {
-  const roomMenu = new FakeElement("button", "btn-room-menu");
-  const actions = new FakeElement("div");
-  actions.append(roomMenu);
-  const shell = new FakeElement("div", "workspace-shell");
-  shell.clientWidth = shellWidth;
-  const sidebar = new FakeElement("aside", "sidebar");
-  sidebar.offsetWidth = sidebarWidth;
-  shell.append(sidebar);
-  const byId = { "btn-room-menu": roomMenu, "workspace-shell": shell, sidebar };
+function loadPanel({ status, diff, ...options } = {}) {
   const turnHandlers = [];
-  const observers = [];
   const requests = [];
-  const store = savedWidth ? { "agora.chat.gitPanelWidth": String(savedWidth) } : {};
-  const context = {
-    document: { getElementById: (id) => byId[id] || null, createElement: (tag) => new FakeElement(tag) },
-    localStorage: { getItem: (key) => store[key] ?? null, setItem: (key, value) => { store[key] = String(value); } },
-    ResizeObserver: class { constructor(callback) { this.callback = callback; this.watching = []; observers.push(this); } observe(node) { this.watching.push(node); } disconnect() { this.disconnected = true; } },
-    window: {
-      chatApi: {
-        gitStatus: async (sessionId) => { requests.push(["status", sessionId]); return status(sessionId); },
-        gitDiff: async (sessionId, path) => { requests.push(["diff", sessionId, path]); return diff(sessionId, path); },
-        onTurnState: (handler) => { turnHandlers.push(handler); return () => turnHandlers.splice(turnHandlers.indexOf(handler), 1); },
-      },
+  const app = loadSidePanel({
+    ...options,
+    chatApi: {
+      gitStatus: async (sessionId) => { requests.push(["status", sessionId]); return status(sessionId); },
+      gitDiff: async (sessionId, path) => { requests.push(["diff", sessionId, path]); return diff(sessionId, path); },
+      onTurnState: (handler) => { turnHandlers.push(handler); return () => turnHandlers.splice(turnHandlers.indexOf(handler), 1); },
     },
-  };
-  vm.createContext(context);
-  vm.runInContext("let activeSessionId = 'r1';", context);
-  vm.runInContext(readSource("src/renderer/git-panel.js"), context);
-  const panel = () => shell.children.find((child) => child.id === "git-panel");
-  const button = () => actions.children.find((child) => child.id === "btn-git-panel");
-  return { api: context.window.gitPanel, context, roomMenu, actions, shell, panel, button, turnHandlers, observers, requests, store, setSession: (id) => vm.runInContext(`activeSessionId = ${JSON.stringify(id)}`, context) };
+  });
+  app.load("src/renderer/git-panel.js");
+  return { ...app, api: app.context.window.gitPanel, turnHandlers, requests };
 }
 
 const FILES = { ok: true, kind: "ok", truncated: false, files: [
@@ -76,7 +32,7 @@ const tick = () => new Promise((resolve) => setImmediate(resolve));
 const texts = (node, className) => node.all(className).map((child) => child.textContent);
 
 test("배치: 대화 쪽에 400px을 남기면 자리를 차지하고, 모자라면 대화 위에 겹쳐 뜨되 대화 쪽 너비를 넘지 않는다", () => {
-  const { layoutFor } = loadPanel().api;
+  const { layoutFor } = loadPanel().side;
   assert.deepEqual({ ...layoutFor(1000, 220, 360) }, { mode: "dock", width: 360 }, "창 1000: 대화 쪽 780 중 360을 주고 420이 남는다");
   assert.deepEqual({ ...layoutFor(1000, 260, 360) }, { mode: "overlay", width: 360 }, "사이드바를 키워 380만 남으면 겹친다");
   assert.deepEqual({ ...layoutFor(560, 220, 360) }, { mode: "overlay", width: 340 }, "창 560: 대화 쪽 340 전체까지만");
@@ -98,14 +54,15 @@ test("diff 줄 나누기: 첫 @@ 앞 머리는 버리고, 줄 종류를 가르�
 
 test("꺼짐: 켜지 않으면 단추도 패널도 만들지 않고, 스크립트도 싣지 않는다", () => {
   const chatHtml = readSource("src/chat.html");
-  assert.doesNotMatch(chatHtml, /git-panel|gitPanel/, "chat.html은 패널 파일을 싣지 않는다");
-  const { api, panel, button } = loadPanel();
+  assert.doesNotMatch(chatHtml, /side-panel|git-panel|gitPanel/, "chat.html은 패널 파일을 싣지 않는다");
+  const { api, side, panel, button } = loadPanel();
   assert.equal(panel(), undefined);
   assert.equal(button(), undefined);
-  assert.deepEqual(Object.keys(api).sort(), ["diffRows", "layoutFor", "setEnabled", "sync"], "싣는 순간 하는 일은 window.gitPanel을 두는 것뿐이다");
+  assert.deepEqual(Object.keys(api).sort(), ["diffRows", "setEnabled"], "싣는 순간 하는 일은 window.gitPanel을 두는 것뿐이다");
+  assert.deepEqual(Object.keys(side).sort(), ["addTab", "head", "isShown", "layoutFor", "make", "removeTab", "sync"], "틀도 싣는 순간에는 단추·패널을 만들지 않는다");
 });
 
-test("싣기(shell.js): 꺼져 있으면 아무것도 싣지 않고, 켜지면 스크립트를 한 번만 넣고 마지막 값으로 켠다. 이미 실렸으면 setEnabled로 켜고 끈다", () => {
+test("싣기(shell.js): 꺼져 있으면 아무것도 싣지 않고, 켜지면 틀과 기능 스크립트를 차례로 한 번만 넣고 마지막 값으로 켠다. 이미 실렸으면 setEnabled로 켜고 끈다", async () => {
   const head = new FakeElement("head");
   const created = [];
   const calls = [];
@@ -118,34 +75,38 @@ test("싣기(shell.js): 꺼져 있으면 아무것도 싣지 않고, 켜지면 �
   };
   vm.createContext(context);
   vm.runInContext(readSource("src/renderer/chat/shell.js"), context);
-  context.syncGitPanel(false);
+  context.syncPanelFeatures({});
+  context.syncPanelFeatures({ gitPanel: false });
   assert.equal(created.length, 0, "꺼진 채로는 <script>를 만들지 않는다");
 
-  context.syncGitPanel(true);
-  context.syncGitPanel(false);
-  context.syncGitPanel(true);
-  assert.equal(created.length, 1);
-  const [script] = created;
-  assert.deepEqual([script.tag, script.id, script.src], ["script", "git-panel-script", "./renderer/git-panel.js"]);
-  assert.equal(script.dataset.on, "true", "싣는 사이 바뀌면 마지막 값을 쓴다");
+  context.syncPanelFeatures({ gitPanel: true });
+  context.syncPanelFeatures({ gitPanel: false });
+  context.syncPanelFeatures({ gitPanel: true });
+  assert.deepEqual(created.map((script) => [script.tag, script.id, script.src]), [["script", "side-panel-script", "./renderer/side-panel.js"]], "틀부터 한 번만 싣는다");
+  created[0].listeners.load[0]();
+  await tick();
+  assert.deepEqual(created.map((script) => script.id), ["side-panel-script", "git-panel-script"], "틀이 실린 뒤에 기능 파일을 싣는다");
+  assert.equal(created[1].src, "./renderer/git-panel.js");
   context.gitPanel = { setEnabled: (on) => calls.push(on) };
-  script.listeners.load[0]();
-  context.syncGitPanel(false);
-  context.syncGitPanel(true);
-  assert.deepEqual(calls, [true, false, true]);
-  assert.equal(created.length, 1, "다시 싣지 않는다");
-  // 호출하는 곳: 화면 설정을 받을 때마다 신호를 따르고, 방을 옮기면 패널에 알린다.
+  created[1].listeners.load[0]();
+  await tick();
+  assert.equal(calls.at(-1), true, "싣는 사이 바뀌면 마지막 값을 쓴다");
+  context.syncPanelFeatures({ gitPanel: false });
+  context.syncPanelFeatures({ gitPanel: true });
+  assert.deepEqual(calls.slice(-2), [false, true]);
+  assert.equal(created.length, 2, "다시 싣지 않는다");
+  // 호출하는 곳: 화면 설정을 받을 때마다 신호를 따르고, 방을 옮기면 패널 틀에 알린다.
   const shell = readSource("src/renderer/chat/shell.js");
-  assert.match(shell, /syncGitPanel\(appearance\?\.gitPanel === true\);/);
-  assert.match(shell, /activeSessionId = nextId;\n\s+globalThis\.gitPanel\?\.sync\(\);/);
+  assert.match(shell, /syncPanelFeatures\(appearance\);/);
+  assert.match(shell, /activeSessionId = nextId;\n\s+globalThis\.sidePanel\?\.sync\(\);/);
 });
 
 test("켬: 머리줄 ⋯ 앞에 단추, 채팅 옆에 닫힌 패널이 서고, 끄면 둘 다 걷히며 관찰·구독도 끝난다", () => {
   const app = loadPanel();
   app.api.setEnabled(true);
-  assert.deepEqual(app.actions.children.map((child) => child.id), ["btn-git-panel", "btn-room-menu"]);
+  assert.deepEqual(app.actions.children.map((child) => child.id), ["btn-side-panel", "btn-room-menu"]);
   const button = app.button();
-  assert.deepEqual([button.attrs["aria-expanded"], button.attrs["aria-controls"], button.className], ["false", "git-panel", "room-menu-button git-panel-button"]);
+  assert.deepEqual([button.attrs["aria-expanded"], button.attrs["aria-controls"], button.className], ["false", "side-panel", "room-menu-button side-panel-button"]);
   assert.equal(app.panel().hidden, true);
   assert.equal(app.panel().all("button-small").length, 2, "← 목록(숨김)과 새로 고침");
   assert.equal(app.panel().all("button-small").find((node) => node.textContent === "← 목록").hidden, true);
@@ -171,7 +132,7 @@ test("열기: 이 방의 목록을 읽어 파일마다 상태·경로·줄 수�
   assert.equal(app.panel().focused, 1, "열면 초점이 패널로 간다");
   assert.equal(app.button().attrs["aria-expanded"], "true");
   assert.deepEqual(app.requests, [["status", "r1"]]);
-  assert.equal(app.panel().querySelector(".git-panel-note").textContent, "불러오는 중…");
+  assert.equal(app.panel().querySelector(".side-panel-note").textContent, "불러오는 중…");
   await app.button().fire("click");
   assert.equal(app.panel().hidden, true);
   release();
@@ -188,7 +149,7 @@ test("열기: 이 방의 목록을 읽어 파일마다 상태·경로·줄 수�
   assert.deepEqual(texts(panel, "git-file-name"), ["a.js", "새 파일.txt", "old.png"]);
   assert.deepEqual(texts(panel, "is-added"), ["+3"]);
   assert.deepEqual(texts(panel, "is-removed"), ["−1"]);
-  assert.equal(panel.querySelector(".git-panel-title").textContent, "변경 파일 3개");
+  assert.equal(panel.querySelector(".side-panel-title").textContent, "변경 파일 3개");
 });
 
 test("안내: 상태마다 한 줄만 보이고, 오류는 오류 색이며, 변경이 없으면 그렇게 안내한다", async () => {
@@ -205,7 +166,7 @@ test("안내: 상태마다 한 줄만 보이고, 오류는 오류 색이며, 변
     app.api.setEnabled(true);
     await app.button().fire("click");
     await tick();
-    const notes = app.panel().all("git-panel-note");
+    const notes = app.panel().all("side-panel-note");
     assert.equal(notes.length, 1);
     assert.match(notes[0].textContent, pattern);
     assert.equal(notes[0].classList.contains("is-error"), isError);
@@ -230,21 +191,21 @@ test("파일을 누르면 그 파일의 diff를 줄 종류별로 보이고, 바�
   assert.deepEqual(panel.all("git-diff-line").map((line) => [line.className, line.textContent]), [
     ["git-diff-line is-hunk", "@@ -1 +1 @@"], ["git-diff-line is-del", "-a"], ["git-diff-line is-add", "+b"],
   ]);
-  const head = panel.querySelector(".git-panel-title");
+  const head = panel.querySelector(".side-panel-title");
   assert.deepEqual([texts(head, "git-file-dir"), texts(head, "git-file-name"), head.title], [["src/"], ["a.js"], "src/a.js"], "폴더 부분이 먼저 줄고 파일 이름이 남도록 나눠 그린다");
   const back = panel.all("button-small").find((node) => node.textContent === "← 목록");
   assert.equal(back.hidden, false);
   assert.equal(back.focused, 1, "diff로 들어가면 초점이 ← 목록으로 간다");
-  assert.match(texts(panel, "git-panel-note").join(""), /너무 커서 앞부분만/);
+  assert.match(texts(panel, "side-panel-note").join(""), /너무 커서 앞부분만/);
 
   await back.fire("click");
   assert.equal(panel.all("git-file").length, 3);
   assert.equal(back.hidden, true);
   await panel.all("git-file")[1].fire("click");
-  assert.match(panel.querySelector(".git-panel-note").textContent, /바이너리 파일/);
+  assert.match(panel.querySelector(".side-panel-note").textContent, /바이너리 파일/);
   await back.fire("click");
   await panel.all("git-file")[2].fire("click");
-  assert.equal(panel.querySelector(".git-panel-note").classList.contains("is-error"), true);
+  assert.equal(panel.querySelector(".side-panel-note").classList.contains("is-error"), true);
 });
 
 test("새로 고침: 방을 옮길 때와 이 방의 실행이 끝날 때(열려 있을 때만), 새로 고침 단추로 목록을 다시 읽는다", async () => {
@@ -254,7 +215,7 @@ test("새로 고침: 방을 옮길 때와 이 방의 실행이 끝날 때(열려
   turn("r1", { current: "claude", running: [] });
   turn("r1", { current: null, running: [] });
   app.setSession("r2");
-  app.api.sync();
+  app.side.sync();
   assert.deepEqual(app.requests, [], "닫혀 있으면 읽지 않는다");
 
   await app.button().fire("click");
@@ -271,8 +232,8 @@ test("새로 고침: 방을 옮길 때와 이 방의 실행이 끝날 때(열려
   assert.equal(app.panel().all("git-file").length, 1, "자동 새로 고침은 답이 올 때까지 보던 목록을 그대로 둔다(깜박이지 않는다)");
 
   app.setSession("r1");
-  app.api.sync();
-  app.api.sync();
+  app.side.sync();
+  app.side.sync();
   assert.deepEqual(app.requests.at(-1), ["status", "r1"]);
   assert.equal(app.requests.length, 3, "같은 방이면 다시 읽지 않는다");
   await app.panel().all("button-small").find((node) => node.textContent === "새로 고침").fire("click");
@@ -291,30 +252,30 @@ test("너비: 손잡이를 끌거나 화살표 키로 바꾸고, 범위 안에�
   await tick();
   const panel = app.panel();
   const resizer = panel.children[0];
-  assert.equal(panel.styles["--git-panel-width"], "360px");
+  assert.equal(panel.styles["--side-panel-width"], "360px");
   assert.equal(panel.classList.contains("is-overlay"), false);
   assert.deepEqual([resizer.attrs["aria-valuemin"], resizer.attrs["aria-valuemax"], resizer.attrs["aria-valuenow"]], ["280", "640", "360"]);
 
   await resizer.fire("keydown", { key: "ArrowLeft" });
-  assert.equal(panel.styles["--git-panel-width"], "376px");
-  assert.equal(app.store["agora.chat.gitPanelWidth"], "376");
+  assert.equal(panel.styles["--side-panel-width"], "376px");
+  assert.equal(app.store["agora.chat.sidePanelWidth"], "376");
   await resizer.fire("keydown", { key: "ArrowRight" });
   await resizer.fire("keydown", { key: "ArrowRight" });
-  assert.equal(app.store["agora.chat.gitPanelWidth"], "344");
+  assert.equal(app.store["agora.chat.sidePanelWidth"], "344");
   assert.equal(panel.classList.contains("is-overlay"), false);
 
   // 창이 좁아지면(ResizeObserver) 같은 너비로도 겹쳐 뜨고, 값은 대화 쪽 너비를 넘지 않는다.
   app.shell.clientWidth = 560;
   app.observers[0].callback();
   assert.equal(panel.classList.contains("is-overlay"), true);
-  assert.equal(panel.styles["--git-panel-width"], "340px");
-  assert.equal(app.store["agora.chat.gitPanelWidth"], "344", "겹칠 때 줄인 너비는 저장한 값을 바꾸지 않는다");
+  assert.equal(panel.styles["--side-panel-width"], "340px");
+  assert.equal(app.store["agora.chat.sidePanelWidth"], "344", "겹칠 때 줄인 너비는 저장한 값을 바꾸지 않는다");
 
   // 저장된 값에서 시작한다.
   const restarted = loadPanel({ savedWidth: 500, shellWidth: 1600, status: async () => FILES });
   restarted.api.setEnabled(true);
   await restarted.button().fire("click");
-  assert.equal(restarted.panel().styles["--git-panel-width"], "500px");
+  assert.equal(restarted.panel().styles["--side-panel-width"], "500px");
 });
 
 test("닫기: Esc와 닫기 단추는 패널을 닫고 초점을 머리줄 단추로 돌려준다", async () => {
@@ -350,10 +311,10 @@ test("배선: main은 스위치와 화면 신호만 이어 주고, preload 채�
   const css = readSource("src/chat.css");
   const pixels = (selector, property) => Number(new RegExp(`${selector.replace(/[.]/g, "\\.")} \\{[^}]*?\\b${property}: (\\d+)px`).exec(css)?.[1]);
   const one = Number(/@container chat-main \(max-width: (\d+)px\) \{\n\s+\.room-bar \{\n\s+flex-wrap: wrap;/.exec(css)?.[1]);
-  const withButton = Number(/@container chat-main \(max-width: (\d+)px\) \{\n\s+\.room-bar:has\(\.git-panel-button\) \{\n\s+flex-wrap: wrap;/.exec(css)?.[1]);
+  const withButton = Number(/@container chat-main \(max-width: (\d+)px\) \{\n\s+\.room-bar:has\(\.side-panel-button\) \{\n\s+flex-wrap: wrap;/.exec(css)?.[1]);
   assert.equal(one, 744);
   assert.equal(withButton, one + pixels(".room-menu-button", "width") + pixels(".room-controls-actions", "gap"));
-  assert.match(css, /\.room-bar:has\(\.git-panel-button\) \.room-info \{\n\s+flex: 1 0 100%;/);
-  assert.match(css, /\.git-panel\.is-overlay \{\n\s+position: absolute;/);
+  assert.match(css, /\.room-bar:has\(\.side-panel-button\) \.room-info \{\n\s+flex: 1 0 100%;/);
+  assert.match(css, /\.side-panel\.is-overlay \{\n\s+position: absolute;/);
   assert.match(css, /\.workspace-shell \{\n(?:.*\n)*?\s+position: relative;/);
 });

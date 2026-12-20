@@ -56,7 +56,7 @@ function applyAppearance(appearance) {
   appearanceSettings.applyFontScale(root, appearance?.fontSize);
   appearanceSettings.applyUiTheme(root, appearance?.uiTheme);
 
-  syncGitPanel(appearance?.gitPanel === true);
+  syncPanelFeatures(appearance);
   const nextShowAwaiting = appearance?.showAwaiting !== false;
   if (nextShowAwaiting !== showAwaiting) {
     showAwaiting = nextShowAwaiting;
@@ -64,21 +64,37 @@ function applyAppearance(appearance) {
   }
 }
 
-// 변경 파일 패널(선택 기능, 6-2a)은 설정이 켜진 동안에만 화면 파일을 싣는다. 꺼져 있으면 <script>를 넣지 않는다.
-// 파일을 싣고 나면 그 파일의 setEnabled(window.gitPanel)가 단추와 패널을 만들고 걷는다. 싣는 사이에 설정이 바뀌어도 마지막 값을 쓴다(script.dataset.on).
+// 오른쪽 패널의 기능(선택 기능, 6-2a 변경 파일·6-3a 명령)은 설정이 켜진 동안에만 화면 파일을 싣는다. 꺼져 있으면 <script>를 넣지 않는다.
+// 기능 파일은 패널 틀(side-panel.js) 다음에 실려야 해서 틀을 먼저 싣는다. 파일을 싣고 나면 그 파일의 setEnabled가 탭을 만들고 걷는다.
+// 싣는 사이에 설정이 바뀌어도 마지막 값을 쓴다(panelWanted). 기능을 더할 때는 아래 표에 [설정 키, 파일 이름, 전역 이름]을 더한다.
 // 화면 묶음을 vm에서 읽는 시험에는 window가 없어 globalThis로 부른다.
-function syncGitPanel(on) {
-  if (globalThis.gitPanel) return globalThis.gitPanel.setEnabled(on);
-  let script = document.getElementById("git-panel-script");
-  if (!script && !on) return;
-  if (!script) {
-    script = document.createElement("script");
-    script.id = "git-panel-script";
-    script.src = "./renderer/git-panel.js";
-    script.addEventListener("load", () => globalThis.gitPanel.setEnabled(script.dataset.on === "true"));
-    document.head.append(script);
+const PANEL_FEATURES = [["gitPanel", "git-panel", "gitPanel"]];
+const panelScripts = new Map();
+const panelWanted = {};
+
+function loadPanelScript(name) {
+  if (!panelScripts.has(name)) {
+    panelScripts.set(name, new Promise((resolve) => {
+      const script = document.createElement("script");
+      script.id = `${name}-script`;
+      script.src = `./renderer/${name}.js`;
+      script.addEventListener("load", resolve);
+      document.head.append(script);
+    }));
   }
-  script.dataset.on = String(on);
+  return panelScripts.get(name);
+}
+
+function syncPanelFeatures(appearance) {
+  for (const [key, file, name] of PANEL_FEATURES) {
+    const on = appearance?.[key] === true;
+    if (globalThis[name]) {
+      globalThis[name].setEnabled(on);
+      continue;
+    }
+    panelWanted[key] = on;
+    if (on) void loadPanelScript("side-panel").then(() => loadPanelScript(file)).then(() => globalThis[name].setEnabled(panelWanted[key]));
+  }
 }
 
 // 방을 옮길 때 그 방에 묶인 화면 상태를 함께 바꾼다. 쓰던 글은 방별로 보관한다.
@@ -99,7 +115,7 @@ function switchActiveSession(nextId) {
   // 스냅숏 없이 방만 바뀌는 경로도 있어 여기서 먼저 비워야 이전 방 것이 잠깐이라도 새지 않는다.
   orchestration = null;
   activeSessionId = nextId;
-  globalThis.gitPanel?.sync();
+  globalThis.sidePanel?.sync();
   composerInput.value = (nextId && composerDrafts.get(nextId)) || "";
   autoresize();
   // 접어 둔 글의 칩도 새 방 것으로 바로 바꾼다. 스냅숏 없이 방만 바뀌는 경로에서 이전 방 칩이 보이는 채로
