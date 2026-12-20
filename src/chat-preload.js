@@ -55,6 +55,8 @@ const INVOKE = Object.freeze({
   SESSIONS_PIN: "chat:sessions:pin",
   SESSIONS_ARCHIVE: "chat:sessions:archive",
   SESSIONS_REORDER: "chat:sessions:reorder",
+  GIT_STATUS: "chat:git:status",
+  GIT_DIFF: "chat:git:diff",
   SEND: "chat:send",
   SKILLS_LIST: "chat:skills:list",
   STOP: "chat:stop",
@@ -168,6 +170,10 @@ contextBridge.exposeInMainWorld("chatApi", {
   sessionsPin: (sessionId, pinned) => ipcRenderer.invoke(INVOKE.SESSIONS_PIN, { sessionId, pinned }),
   sessionsArchive: (sessionId, archived) => ipcRenderer.invoke(INVOKE.SESSIONS_ARCHIVE, { sessionId, archived }),
   sessionsReorder: (sessionId, targetId, before) => ipcRenderer.invoke(INVOKE.SESSIONS_REORDER, { sessionId, targetId, before }),
+
+  // 변경 파일 패널(선택 기능): 이 방 작업 폴더의 git 변경 목록과 파일 하나의 diff. 읽기 전용이다.
+  gitStatus: (sessionId) => ipcRenderer.invoke(INVOKE.GIT_STATUS, { sessionId }),
+  gitDiff: (sessionId, path) => ipcRenderer.invoke(INVOKE.GIT_DIFF, { sessionId, path }),
 
   send: (sessionId, text, attachmentIds, independent = false) =>
     ipcRenderer.invoke(INVOKE.SEND, { sessionId, text, attachmentIds, independent }),

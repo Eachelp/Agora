@@ -1396,6 +1396,8 @@ textarea:focus-visible {
 }
 
 .workspace-shell {
+  /* 변경 파일 패널이 대화 위에 겹쳐 뜰 때의 기준 */
+  position: relative;
   flex: 1;
   min-width: 0;
   min-height: 0;
@@ -3776,6 +3778,237 @@ h3.md-heading { font-size: var(--fs-14); }
 h4.md-heading,
 h5.md-heading,
 h6.md-heading { font-size: var(--fs-13); }
+
+/* --- 변경 파일 패널(선택 기능, 6-2a) ---
+   src/renderer/git-panel.js가 켜진 동안에만 만드는 방 머리줄 단추와 대화 오른쪽 패널. 패널은 .chat-main 옆 형제라 머리줄의 줄 바꿈 규칙은 그대로 대화 쪽 폭을 따른다.
+   대화 쪽에 400px을 남길 수 있으면 자리를 차지하고(.git-panel), 아니면 .is-overlay로 대화 위에 겹쳐 뜬다(너비는 JS가 정한다). */
+.git-panel {
+  --git-panel-width: 360px;
+  position: relative;
+  flex: none;
+  width: var(--git-panel-width);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-left: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.git-panel[hidden] {
+  display: none;
+}
+
+.git-panel.is-overlay {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 12;
+  box-shadow: var(--shadow-popover);
+}
+
+.git-panel-button[aria-expanded="true"] {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+/* 단추가 하나 더 서면 한 줄 최소 폭이 36px 늘어 744 대신 780이 된다(단추 30 + 칸 사이 6). */
+@container chat-main (max-width: 780px) {
+  .room-bar:has(.git-panel-button) {
+    flex-wrap: wrap;
+  }
+
+  .room-bar:has(.git-panel-button) .room-info {
+    flex: 1 0 100%;
+  }
+}
+
+/* 왼쪽 가장자리의 보이지 않는 손잡이. 끌면 너비가 바뀌고, hover·포커스에서만 선이 보인다. */
+.git-panel-resizer {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -4px;
+  width: 8px;
+  z-index: 1;
+  cursor: col-resize;
+  touch-action: none;
+  outline: none;
+}
+
+.git-panel-resizer::before {
+  content: "";
+  position: absolute;
+  inset: 0 3px;
+  background: transparent;
+  transition: background-color var(--dur-120) var(--ease-out);
+}
+
+.git-panel-resizer:hover::before,
+.git-panel-resizer:focus-visible::before {
+  background: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+.git-panel-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.git-panel-title {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: var(--fs-13);
+  color: var(--ink);
+}
+
+.git-panel-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.git-panel-note {
+  margin: 0;
+  padding: 14px 16px;
+  color: var(--muted);
+  font-size: var(--fs-12);
+  line-height: 1.5;
+}
+
+.git-panel-note.is-error {
+  color: var(--danger-ink);
+}
+
+.git-file-list {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  overflow-y: auto;
+}
+
+.git-file {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink);
+  font-size: var(--fs-12);
+  text-align: left;
+}
+
+.git-file:hover {
+  background: var(--hover);
+}
+
+.git-status {
+  flex: none;
+  width: 16px;
+  text-align: center;
+  font-family: Consolas, "D2Coding", monospace;
+  font-weight: 700;
+  color: var(--ink-soft);
+}
+
+.git-status[data-status="A"],
+.git-status[data-status="?"] {
+  color: var(--ok-ink);
+}
+
+.git-status[data-status="D"],
+.git-status[data-status="U"] {
+  color: var(--danger-ink);
+}
+
+/* 경로(파일 줄과 diff 머리줄): 폴더 부분이 먼저 말줄임으로 줄고, 파일 이름은 그다음에 줄어든다. */
+.git-file-path {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  white-space: nowrap;
+}
+
+.git-file-dir {
+  flex: 0 100 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--muted);
+}
+
+.git-file-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.git-count {
+  flex: none;
+  min-width: 3ch;
+  text-align: right;
+  font-size: var(--fs-11-5);
+  font-variant-numeric: tabular-nums;
+}
+
+.git-count.is-added {
+  color: var(--ok-ink);
+}
+
+.git-count.is-removed {
+  color: var(--danger-ink);
+}
+
+/* diff: 긴 줄은 줄을 바꾸지 않고 가로로 스크롤한다. 줄 바탕은 가장 긴 줄만큼 이어진다. */
+.git-diff {
+  flex: 1;
+  min-height: 0;
+  padding: 4px 0 12px;
+  overflow: auto;
+  font-family: Consolas, "D2Coding", monospace;
+  font-size: var(--fs-11-5);
+  line-height: 1.5;
+}
+
+.git-diff-line {
+  box-sizing: border-box;
+  width: max-content;
+  min-width: 100%;
+  padding: 0 12px;
+  white-space: pre;
+}
+
+.git-diff-line.is-add {
+  background: var(--ok-soft);
+  color: var(--ok-ink);
+}
+
+.git-diff-line.is-del {
+  background: var(--danger-soft);
+  color: var(--danger-ink);
+}
+
+.git-diff-line.is-hunk {
+  background: var(--fill-subtle);
+  color: var(--muted);
+}
+
+.git-diff-line.is-meta {
+  color: var(--muted);
+}
 
 /* 운영체제에서 "애니메이션 줄이기"를 켠 사용자에게는 깜빡임·회전·밀림을 멈춘다.
    실행 중·재탐지 중 같은 상태는 색과 문구로 여전히 드러난다. (설정 창과 같은 규칙) */

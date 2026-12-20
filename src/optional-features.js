@@ -10,6 +10,7 @@ const DEFAULTS = Object.freeze({
   memoryEmbedModel: "",
   memoryConsolidate: false,
   memoryConsolidateAgent: "",
+  gitPanel: false,
 });
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 const MODEL_CHARS = 200;
@@ -42,6 +43,7 @@ function optionalPatch(next, current) {
   if (typeof next.memoryEmbedModel === "string") patch.memoryEmbedModel = next.memoryEmbedModel.trim().slice(0, MODEL_CHARS);
   if (typeof next.memoryConsolidate === "boolean") patch.memoryConsolidate = next.memoryConsolidate;
   if (typeof next.memoryConsolidateAgent === "string") patch.memoryConsolidateAgent = next.memoryConsolidateAgent.trim();
+  if (typeof next.gitPanel === "boolean") patch.gitPanel = next.gitPanel;
   if (patch.memoryEmbedUrl !== undefined && !isLocalEmbedUrl(patch.memoryEmbedUrl)) return { error: LOCAL_ONLY };
   if (patch.memoryConsolidateAgent && !CONSOLIDATE_AGENTS.includes(patch.memoryConsolidateAgent)) return { error: NEED_AGENT };
   const after = optionalState({ ...current, ...patch });

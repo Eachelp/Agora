@@ -315,7 +315,33 @@ async function createFixtures(theme = "default") {
     ["chat:message", { sessionId: ROOM, message: { id: "m-limit-3", authorType: "system", author: "system", ts: at(12),
       text: "Claude가 한도에 걸렸습니다. @codex에게 넘길까요?", limitHandoff: { fromAgentId: "claude", toAgentId: "codex", requestId: "m-limit-1" } } }],
   ];
+  // 변경 파일 패널(선택 기능): 목록·diff와 git 폴더가 아닌 방. smoke-room-3은 git 폴더가 아닌 프로젝트의 방인 셈이다.
+  const gitFiles = [
+    { path: "src/renderer/chat/header.js", status: "M", added: 12, removed: 3 },
+    { path: "src/chat/chat-ipc.js", status: "M", added: 2, removed: 0 },
+    { path: "src/chat/workspace-git.js", status: "?", added: null, removed: null },
+    { path: "src/renderer/chat/some/very/long/directory/name/that/should/shrink/before/the/file/name/with-a-long-file-name.js", status: "M", added: 1, removed: 1 },
+    { path: "docs/오래된 메모.md", status: "D", added: 0, removed: 18 },
+    { path: "build/icon.ico", status: "M", added: null, removed: null },
+  ];
+  const gitDiff = [
+    "@@ -41,7 +41,9 @@ function renderHeader() {",
+    "   const entry = activeSessionEntry();",
+    "   sessionTitleEl.textContent = sessionMeta?.title || entry?.title || \"세션\";",
+    "-  const workspace = activeProjectEntry()?.workspace || null;",
+    "+  const project = activeProjectEntry();",
+    "+  const workspace = project?.workspace || null;",
+    "   workspaceLabel.textContent = workspace ? baseName(workspace) : \"워크스페이스 없음\";",
+    "+  workspaceButton.title = workspace ? workspace + \" · 프로젝트 설정(⋯)에서 변경합니다. 이 줄은 일부러 길게 써서 가로 스크롤이 생기는지 본다\" : \"\";",
+    "@@ -90,3 +92,4 @@ function renderHeader() {",
+    "   renderProviderHealth();",
+    "+  renderMemoryButtons();",
+    "   const discussable = agents.length > 1;",
+    "",
+  ].join("\n");
   const handlers = {
+    "chat:git:status": (_event, input) => (input?.sessionId === "smoke-room-3" ? { ok: true, kind: "not-repo" } : { ok: true, kind: "ok", truncated: false, files: gitFiles }),
+    "chat:git:diff": (_event, input) => (input?.path === "build/icon.ico" ? { ok: true, kind: "binary" } : { ok: true, kind: "text", diff: gitDiff, truncated: false }),
     "chat:skills:list": () => ({ ok: true, skills }),
     "chat:state": () => ({ ok: true, ...state }),
     "chat:providers:refresh": () => ({ ok: true, ...providerPayload }),

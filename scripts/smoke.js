@@ -352,6 +352,17 @@ function runFake() {
     await shoot(consolidate, "settings-optional-consolidate", "(async () => { const toggle = document.querySelector('#optional-memoryConsolidate'); toggle.checked = true; toggle.dispatchEvent(new Event('change'));"
       + "const agent = document.querySelector('#optional-memoryConsolidateAgent'); agent.value = 'claude'; document.querySelector('#optional-features').scrollIntoView({ block: 'center' }); })()", SETTINGS_WIDTHS);
     consolidate.destroy();
+    // 변경 파일 패널 켠 상태(선택 기능): 새 창에서 화면 설정 신호로 켜고(스크립트를 싣는다) 목록, 파일 하나의 diff, git 폴더가 아닌 방의 안내를 찍는다. 1000은 자리를 차지하고 560은 대화 위에 겹친다.
+    const gitChat = await open("chat.html", "chat-preload.js");
+    await until(() => js(gitChat, "document.querySelectorAll('#message-list .message').length > 0"), "패널용 채팅");
+    await js(gitChat, "localStorage.setItem(DOCTOR_SEEN_KEY, 'true')");
+    const enablePanel = "const { appearance } = await window.chatApi.appearanceGet(); applyAppearance({ ...appearance, gitPanel: true });"
+      + "await new Promise((resolve) => setTimeout(resolve, 300)); const toggle = document.getElementById('btn-git-panel');"
+      + "if (toggle.getAttribute('aria-expanded') !== 'true') toggle.click(); await new Promise((resolve) => setTimeout(resolve, 300));";
+    await shoot(gitChat, "chat-git-panel", "(async () => {" + enablePanel + "chatScroll.scrollTop = 0; })()");
+    await shoot(gitChat, "chat-git-panel-diff", "(async () => { if (!document.querySelector('.git-diff')) { document.querySelector('.git-file').click(); await new Promise((resolve) => setTimeout(resolve, 300)); } })()");
+    await shoot(gitChat, "chat-git-panel-notrepo", "(async () => { if (activeSessionId !== 'smoke-room-3') { switchActiveSession('smoke-room-3'); await new Promise((resolve) => setTimeout(resolve, 300)); } })()", [CHAT_WIDTHS[0]]);
+    gitChat.destroy();
     layout.stale = staleRules(used).map((rule) => `${rule.scene} ${rule.kind} ${rule.key}`);
     fs.writeFileSync(path.join(process.env.AGORA_SMOKE_OUT, "layout.json"), JSON.stringify(layout, null, 2));
     console.log(`[smoke] 화면 검사: 실패 ${layout.failures.length}, 알려진 것 ${layout.known.length}, 허용 ${layout.allowed.length}`);

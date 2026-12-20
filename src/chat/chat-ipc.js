@@ -53,6 +53,7 @@ const { registerConversationChannels } = require("./ipc/channels-conversation");
 const { registerRoomSettingsChannels } = require("./ipc/channels-room-settings");
 const { registerSearchChannels } = require("./ipc/channels-search");
 const { registerLayoutChannels } = require("./ipc/channels-layout");
+const { registerGitChannels } = require("./ipc/channels-git");
 const { createProviderUpdates } = require("./ipc/providers");
 const { createSessionList } = require("./ipc/sessions");
 const { createWorkspacePicker } = require("./ipc/workspace-picker");
@@ -349,6 +350,7 @@ function createChatFeature(options) {
     registerAttachmentChannels(ctx);
     registerSearchChannels(ctx);
     registerLayoutChannels(ctx);
+    registerGitChannels(ctx);
   }
 
   function openWindow() {

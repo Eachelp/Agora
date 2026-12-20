@@ -56,11 +56,29 @@ function applyAppearance(appearance) {
   appearanceSettings.applyFontScale(root, appearance?.fontSize);
   appearanceSettings.applyUiTheme(root, appearance?.uiTheme);
 
+  syncGitPanel(appearance?.gitPanel === true);
   const nextShowAwaiting = appearance?.showAwaiting !== false;
   if (nextShowAwaiting !== showAwaiting) {
     showAwaiting = nextShowAwaiting;
     renderAgents();
   }
+}
+
+// 변경 파일 패널(선택 기능, 6-2a)은 설정이 켜진 동안에만 화면 파일을 싣는다. 꺼져 있으면 <script>를 넣지 않는다.
+// 파일을 싣고 나면 그 파일의 setEnabled(window.gitPanel)가 단추와 패널을 만들고 걷는다. 싣는 사이에 설정이 바뀌어도 마지막 값을 쓴다(script.dataset.on).
+// 화면 묶음을 vm에서 읽는 시험에는 window가 없어 globalThis로 부른다.
+function syncGitPanel(on) {
+  if (globalThis.gitPanel) return globalThis.gitPanel.setEnabled(on);
+  let script = document.getElementById("git-panel-script");
+  if (!script && !on) return;
+  if (!script) {
+    script = document.createElement("script");
+    script.id = "git-panel-script";
+    script.src = "./renderer/git-panel.js";
+    script.addEventListener("load", () => globalThis.gitPanel.setEnabled(script.dataset.on === "true"));
+    document.head.append(script);
+  }
+  script.dataset.on = String(on);
 }
 
 // 방을 옮길 때 그 방에 묶인 화면 상태를 함께 바꾼다. 쓰던 글은 방별로 보관한다.
@@ -81,6 +99,7 @@ function switchActiveSession(nextId) {
   // 스냅숏 없이 방만 바뀌는 경로도 있어 여기서 먼저 비워야 이전 방 것이 잠깐이라도 새지 않는다.
   orchestration = null;
   activeSessionId = nextId;
+  globalThis.gitPanel?.sync();
   composerInput.value = (nextId && composerDrafts.get(nextId)) || "";
   autoresize();
   // 접어 둔 글의 칩도 새 방 것으로 바로 바꾼다. 스냅숏 없이 방만 바뀌는 경로에서 이전 방 칩이 보이는 채로

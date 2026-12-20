@@ -13,7 +13,7 @@ const { readSource } = require("./source-helpers.cjs");
 const DEFAULT_URL = "http://127.0.0.1:11434/v1/embeddings";
 const loadedEmbed = () => Object.keys(require.cache).filter((file) => /agora[\\/]memory[\\/]embed\.js$/.test(file));
 const loadedConsolidate = () => Object.keys(require.cache).filter((file) => /agora[\\/]memory[\\/]consolidate\.js$/.test(file));
-const DEFAULTS = { memoryEmbed: false, memoryEmbedUrl: DEFAULT_URL, memoryEmbedModel: "", memoryConsolidate: false, memoryConsolidateAgent: "" };
+const DEFAULTS = { memoryEmbed: false, memoryEmbedUrl: DEFAULT_URL, memoryEmbedModel: "", memoryConsolidate: false, memoryConsolidateAgent: "", gitPanel: false };
 
 test("꺼짐: 설정을 처리해도 embed.js·consolidate.js를 불러오지 않고, 정적 html에는 그 칸이 없다", () => {
   assert.equal(optionalPatch({ memoryEmbed: false, memoryConsolidate: false }, {}).patch.memoryEmbed, false);
@@ -33,7 +33,7 @@ test("기본값: 끔, 로컬 Ollama 주소, 빈 모델. 모양이 다른 칸은 
   assert.deepEqual(optionalState({}), DEFAULTS);
   assert.deepEqual(optionalState({ memoryEmbed: "yes", memoryEmbedUrl: 5, memoryEmbedModel: null, memoryConsolidate: 1, memoryConsolidateAgent: false }), optionalState(undefined));
   assert.deepEqual(optionalState({ memoryEmbed: true, memoryEmbedUrl: "http://localhost:1/e", memoryEmbedModel: "bge-m3", memoryConsolidate: true, memoryConsolidateAgent: "codex" }),
-    { memoryEmbed: true, memoryEmbedUrl: "http://localhost:1/e", memoryEmbedModel: "bge-m3", memoryConsolidate: true, memoryConsolidateAgent: "codex" });
+    { memoryEmbed: true, memoryEmbedUrl: "http://localhost:1/e", memoryEmbedModel: "bge-m3", memoryConsolidate: true, memoryConsolidateAgent: "codex", gitPanel: false });
 });
 
 test("저장 검사: 주소는 localhost·127.0.0.1·[::1]만 받고, 켜려면 모델이 있어야 하며, 끄는 저장은 막지 않는다", () => {
@@ -177,10 +177,10 @@ const OFF = DEFAULTS;
 test("구역(꺼짐): 스위치 줄 하나만 있고 주소·모델 칸·연결 확인은 화면에 없다", () => {
   const ui = loadSection(OFF);
   const ids = ui.root.walk().map((element) => element.id).filter(Boolean);
-  assert.deepEqual(ids, ["optional-features", "optional-memoryEmbed", "optional-memoryConsolidate"]);
+  assert.deepEqual(ids, ["optional-features", "optional-memoryEmbed", "optional-memoryConsolidate", "optional-gitPanel"]);
   assert.equal(ui.root.find("optional-memoryEmbed").checked, false);
   const rows = ui.root.walk().filter((element) => element.className === "switch-row");
-  assert.deepEqual(rows.map((row) => row.children[0].children[0].textContent), ["뜻으로 기억 찾기", "AI로 기억 정리"]);
+  assert.deepEqual(rows.map((row) => row.children[0].children[0].textContent), ["뜻으로 기억 찾기", "AI로 기억 정리", "변경 파일 패널"]);
   assert.deepEqual(rows[0].children[0].children.map((child) => child.textContent), ["뜻으로 기억 찾기", "낱말이 달라도 뜻이 가까운 기억을 함께 고릅니다."]);
   assert.deepEqual(JSON.parse(JSON.stringify(ui.run("optionalSettings()"))), OFF, "칸이 없으면 서버가 보낸 값 그대로다(바뀐 것으로 치지 않는다)");
 });
@@ -261,4 +261,33 @@ test("배선: main.js는 얇은 호출만 하고, 설정 창·preload는 구역�
   assert.match(preload, /embedCheck: \(value\) => ipcRenderer\.invoke\(CHANNELS\.EMBED_CHECK, value\)/);
   assert.match(readSource("src/chat/ipc/project-memory.js"), /require\("\.\.\/\.\.\/agora\/memory\/embed"\)/);
   assert.doesNotMatch(readSource("src/chat/ipc/project-memory.js").split("\n").slice(0, 15).join("\n"), /memory\/embed/, "파일 머리에서 불러오지 않고 켜졌을 때 지연 require한다");
+});
+
+// --- 6-2a 변경 파일 패널: 같은 구역의 둘째 기능(스위치 하나, 입력 칸 없음) ---
+
+test("변경 파일 패널 설정: 기본은 꺼짐이고, 불리언만 받으며, 켜는 데 다른 칸이 필요 없다", () => {
+  assert.equal(optionalState({}).gitPanel, false);
+  assert.equal(optionalState({ gitPanel: "yes" }).gitPanel, false);
+  assert.equal(optionalState({ gitPanel: true }).gitPanel, true);
+  assert.deepEqual(optionalPatch({ gitPanel: true }, {}), { patch: { gitPanel: true } });
+  assert.deepEqual(optionalPatch({ gitPanel: false }, { gitPanel: true }), { patch: { gitPanel: false } });
+  assert.deepEqual(optionalPatch({ gitPanel: "yes" }, {}), { patch: {} });
+});
+
+test("구역(변경 파일 패널): 스위치를 켜면 안내 한 줄만 생기고 입력 칸·연결 확인은 없다", async () => {
+  const ui = loadSection(OFF);
+  const toggle = ui.root.find("optional-gitPanel");
+  const row = ui.root.walk().filter((element) => element.className === "switch-row")[2];
+  assert.deepEqual(row.children[0].children.map((child) => child.textContent), ["변경 파일 패널", "작업 폴더의 변경 파일과 diff를 읽습니다."]);
+  assert.equal(ui.root.walk().filter((element) => element.className === "inline-note").length, 0);
+  toggle.checked = true;
+  await toggle.fire("change");
+  assert.deepEqual(ui.root.walk().filter((element) => element.className === "inline-note").map((element) => element.textContent),
+    ["작업 폴더가 git 저장소일 때만 보입니다. 파일을 바꾸는 git 명령은 쓰지 않습니다."]);
+  assert.equal(ui.root.walk().some((element) => element.className.includes("optional-fields")), false, "빈 칸 묶음을 만들지 않는다");
+  assert.equal(ui.run("optionalSettings()").gitPanel, true);
+  toggle.checked = false;
+  await toggle.fire("change");
+  assert.equal(ui.root.walk().filter((element) => element.className === "inline-note").length, 0);
+  assert.equal(ui.run("optionalSettings()").gitPanel, false);
 });

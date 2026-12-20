@@ -28,6 +28,13 @@ const OPTIONAL_FEATURES = [
     ],
     note: "정리할 기억 내용이 고른 CLI로 보내지고, 실행마다 그 CLI 한도를 씁니다. 프로젝트 기록의 기억 탭에서 [지금 정리]를 누를 때만 실행하며, 도구 없이 대화만으로 돌고 180초까지 기다립니다. 제안은 직접 [적용]한 것만 반영됩니다.",
   },
+  {
+    key: "gitPanel",
+    title: "변경 파일 패널",
+    help: "작업 폴더의 변경 파일과 diff를 읽습니다.",
+    fields: [],
+    note: "작업 폴더가 git 저장소일 때만 보입니다. 파일을 바꾸는 git 명령은 쓰지 않습니다.",
+  },
 ];
 
 // 화면에 있는 칸의 값. 스위치가 꺼져 칸이 없으면 서버가 보낸 값 그대로다(바뀐 것으로 치지 않는다).
@@ -76,7 +83,8 @@ function createOptionalDetail(feature) {
     field.append(createElement("span", "color-label", "연결 상태"), row);
     grid.append(field);
   }
-  detail.append(grid, createElement("p", "inline-note", feature.note));
+  if (feature.fields.length || feature.check) detail.append(grid);
+  detail.append(createElement("p", "inline-note", feature.note));
   return detail;
 }
 
