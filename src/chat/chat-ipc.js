@@ -55,6 +55,7 @@ const { registerSearchChannels } = require("./ipc/channels-search");
 const { registerLayoutChannels } = require("./ipc/channels-layout");
 const { registerGitChannels } = require("./ipc/channels-git");
 const { registerCommandChannels, stopCommand } = require("./ipc/channels-command");
+const { registerBrowserChannels, destroyBrowser } = require("./ipc/channels-browser");
 const { createProviderUpdates } = require("./ipc/providers");
 const { createSessionList } = require("./ipc/sessions");
 const { createWorkspacePicker } = require("./ipc/workspace-picker");
@@ -353,6 +354,7 @@ function createChatFeature(options) {
     registerLayoutChannels(ctx);
     registerGitChannels(ctx);
     registerCommandChannels(ctx);
+    registerBrowserChannels(ctx);
   }
 
   function openWindow() {
@@ -370,8 +372,9 @@ function createChatFeature(options) {
       },
       onClosed: () => {
         chatWindow = null;
-        // 도는 명령의 출력을 받을 창이 없다. 명령도 함께 끝낸다.
+        // 도는 명령의 출력을 받을 창이 없다. 명령도 함께 끝낸다. 웹 뷰도 창과 함께 닫는다.
         stopCommand();
+        destroyBrowser();
       },
     });
     // 창이 뒤에 있는 동안 끝난 방을 보고 있었다면, 다시 앞으로 올 때 그 표시를 걷는다(방을 새로 고르지 않으니 select를 지나지 않는다).

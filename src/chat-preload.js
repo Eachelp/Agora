@@ -59,6 +59,10 @@ const INVOKE = Object.freeze({
   GIT_DIFF: "chat:git:diff",
   COMMAND_RUN: "chat:command:run",
   COMMAND_STOP: "chat:command:stop",
+  BROWSER_GO: "chat:browser:go",
+  BROWSER_NAV: "chat:browser:nav",
+  BROWSER_PLACE: "chat:browser:place",
+  BROWSER_CLOSE: "chat:browser:close",
   SEND: "chat:send",
   SKILLS_LIST: "chat:skills:list",
   STOP: "chat:stop",
@@ -181,6 +185,12 @@ contextBridge.exposeInMainWorld("chatApi", {
   commandRun: (sessionId, command) => ipcRenderer.invoke(INVOKE.COMMAND_RUN, { sessionId, command }),
   commandStop: () => ipcRenderer.invoke(INVOKE.COMMAND_STOP, {}),
 
+  // 내장 브라우저(선택 기능): 주소 칸의 글을 열고, 뒤로·앞으로·새로 고침, 웹 영역의 자리(null이면 숨김), 닫기. 주소와 오류는 onBrowserUpdate로 온다.
+  browserGo: (address) => ipcRenderer.invoke(INVOKE.BROWSER_GO, { address }),
+  browserNav: (action) => ipcRenderer.invoke(INVOKE.BROWSER_NAV, { action }),
+  browserPlace: (bounds) => ipcRenderer.invoke(INVOKE.BROWSER_PLACE, { bounds }),
+  browserClose: () => ipcRenderer.invoke(INVOKE.BROWSER_CLOSE, {}),
+
   send: (sessionId, text, attachmentIds, independent = false) =>
     ipcRenderer.invoke(INVOKE.SEND, { sessionId, text, attachmentIds, independent }),
   listSkills: (sessionId) => ipcRenderer.invoke(INVOKE.SKILLS_LIST, { sessionId }),
@@ -251,6 +261,7 @@ contextBridge.exposeInMainWorld("chatApi", {
   onTyping: (handler) => subscribe("chat:typing", handler),
   onTurnState: (handler) => subscribe("chat:turn-state", handler),
   onCommandUpdate: (handler) => subscribe("chat:command:update", handler),
+  onBrowserUpdate: (handler) => subscribe("chat:browser:update", handler),
   onReset: (handler) => subscribe("chat:reset", handler),
   onRunEvent: (handler) => subscribe("chat:run-event", handler),
   onSessionsChanged: (handler) => subscribe("chat:sessions-changed", handler),

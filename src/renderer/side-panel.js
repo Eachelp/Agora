@@ -1,5 +1,5 @@
 // 오른쪽 패널의 틀(6-2a의 패널을 6-3a에서 기능이 여럿 들어오는 모양으로 뺐다): 방 머리줄의 단추 하나, 채팅 오른쪽의 패널(너비 끌어 조절, 닫기), 기능 탭 줄.
-// 선택 기능이라 chat.html이 싣지 않는다. 켜진 패널 기능(git-panel.js, command-panel.js)이 하나라도 있으면 shell.js가 이 파일을 먼저 싣고,
+// 선택 기능이라 chat.html이 싣지 않는다. 켜진 패널 기능(git-panel.js, command-panel.js, browser-panel.js)이 하나라도 있으면 shell.js가 이 파일을 먼저 싣고,
 // 각 기능 파일은 addTab으로 자기 탭을 더하고 removeTab으로 걷는다. 탭이 하나도 없으면 단추도 패널도 없고, 탭이 하나면 탭 줄을 숨긴다.
 // 탭 하나: { id, label, pane, show(), hide(), sync() }. pane은 기능이 만든 칸이고 머리줄은 head()로 만든다(닫기 단추가 따라온다).
 // show·hide는 그 탭이 보이기 시작·그치는 때(패널을 열고 닫을 때, 탭을 바꿀 때), sync는 방을 옮길 때 열려 있든 아니든 불린다. 셋 다 없어도 된다.
@@ -12,7 +12,7 @@
   const DEFAULT_WIDTH = 360;
   // 패널을 놓고도 대화 쪽에 이만큼은 남아야 패널이 자리를 차지한다. 모자라면 패널이 대화 위에 겹쳐 뜬다.
   const CHAT_MIN = 400;
-  const TAB_ORDER = ["git", "command"];
+  const TAB_ORDER = ["git", "command", "browser"];
 
   // 대화 쪽에 CHAT_MIN을 남길 수 있으면 패널이 자리를 차지하고(dock), 아니면 대화 위에 겹쳐 뜨되 대화 쪽 너비까지만 넓어진다(overlay).
   function layoutFor(shellWidth, sidebarWidth, wanted) {
@@ -101,7 +101,7 @@
     const button = make("button", "room-menu-button side-panel-button", "▤");
     button.type = "button";
     button.id = "btn-side-panel";
-    button.title = "패널 (변경 파일, 명령)";
+    button.title = "패널 (변경 파일, 명령, 브라우저)";
     button.setAttribute("aria-label", "패널");
     button.setAttribute("aria-controls", "side-panel");
     button.setAttribute("aria-expanded", "false");

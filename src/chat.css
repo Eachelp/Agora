@@ -4125,6 +4125,52 @@ h6.md-heading { font-size: var(--fs-13); }
   color: var(--danger-ink);
 }
 
+/* --- 브라우저 탭(6-3b) ---
+   src/renderer/browser-panel.js: 주소 줄(.browser-bar: 뒤로·앞으로·새로 고침과 주소 칸), 안내·오류 한 줄, 웹 영역(.browser-area).
+   웹 페이지는 DOM이 아니라 main이 채팅 창에 얹는 웹 뷰가 그린다. 웹 영역은 그 자리를 알려 주는 빈 칸이라 배경만 둔다. */
+.browser-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.browser-nav:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.browser-address {
+  flex: 1;
+  min-width: 0;
+  box-sizing: border-box;
+  height: var(--control-h-sm);
+  margin-left: 4px;
+  padding: 0 9px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: var(--fs-12-5);
+}
+
+.browser-address::placeholder {
+  color: var(--muted);
+}
+
+.browser-address:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.browser-area {
+  flex: 1;
+  min-height: 0;
+  background: var(--surface);
+}
+
 /* 운영체제에서 "애니메이션 줄이기"를 켠 사용자에게는 깜빡임·회전·밀림을 멈춘다.
    실행 중·재탐지 중 같은 상태는 색과 문구로 여전히 드러난다. (설정 창과 같은 규칙) */
 @media (prefers-reduced-motion: reduce) {

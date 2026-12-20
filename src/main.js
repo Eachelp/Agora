@@ -1,7 +1,7 @@
 // Codex Desktop 셸에서 켜면 그 앱이 자기 프로세스에 다는 표지 두 개가 물려 들어온다. Agora가 띄우는 Codex CLI가 이것을
 // 자기 패키지 신원으로 알고 Windows 샌드박스를 시작하지 않으므로(CodePet 0c6a255), CLI를 띄울 수 있는 모듈보다 먼저 지운다.
 for (const name of ["CODEX_WINDOWS_REGISTERED_CORE", "CODEX_WINDOWS_SANDBOX_PACKAGE_FAMILY"]) delete process.env[name];
-const { app, BrowserWindow, Menu, Notification, Tray, nativeImage, nativeTheme, ipcMain, shell, dialog, screen } = require("electron");
+const { app, BrowserWindow, Menu, Notification, Tray, WebContentsView, nativeImage, nativeTheme, ipcMain, shell, dialog, screen } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
 const { createProviderSnapshots } = require("./provider-usage");
@@ -143,7 +143,7 @@ const anchorMind = createAnchorMind({
 });
 // 채팅 기능은 창·세션·IPC·프로세스 실행을 chat/chat-ipc.js가 조립합니다.
 const chatFeature = createChatFeature({
-  electron: { ipcMain, dialog, BrowserWindow, shell, Notification },
+  electron: { ipcMain, dialog, BrowserWindow, shell, Notification, WebContentsView },
   onWindowReady: () => sendAppearanceToWindows(),
   getAppearance: getAppearancePayload,
   prepareAgent: ({ agent }) => accountSwitching.prepareChatAgent(agent),
@@ -168,6 +168,8 @@ const chatFeature = createChatFeature({
   gitPanelOn: () => optionalState(readSettings()).gitPanel,
   // 명령 실행기 스위치(선택 기능). 꺼져 있으면 채팅 쪽이 실행기 코드를 불러오지 않고 실행을 거절한다.
   commandRunnerOn: () => optionalState(readSettings()).commandRunner,
+  // 내장 브라우저 스위치(선택 기능). 꺼져 있으면 채팅 쪽이 웹 뷰 코드를 불러오지 않고 열기를 거절한다.
+  browserPanelOn: () => optionalState(readSettings()).browserPanel,
   // 기억의 작업 증거 스위치(선택 기능). 꺼져 있으면 기억 쪽이 git 코드를 불러오지 않는다.
   memoryWorkEvidenceOn: () => optionalState(readSettings()).memoryWorkEvidence,
   // 채팅 창 크기·위치·최대화는 settings.json의 chatWindow 칸에 둔다. 설정 저장(settings:save)은 보낸 칸만 합쳐 쓰므로 이 칸을 지우지 않는다.
@@ -650,6 +652,7 @@ function getAppearancePayload() {
     // 변경 파일 패널(선택 기능): 채팅 화면이 패널 스크립트를 싣고 걷는 신호다.
     gitPanel: optionalState(settings).gitPanel,
     commandRunner: optionalState(settings).commandRunner,
+    browserPanel: optionalState(settings).browserPanel,
   };
 }
 

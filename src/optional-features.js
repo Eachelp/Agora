@@ -13,6 +13,7 @@ const DEFAULTS = Object.freeze({
   gitPanel: false,
   memoryWorkEvidence: false,
   commandRunner: false,
+  browserPanel: false,
 });
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 const MODEL_CHARS = 200;
@@ -48,6 +49,7 @@ function optionalPatch(next, current) {
   if (typeof next.gitPanel === "boolean") patch.gitPanel = next.gitPanel;
   if (typeof next.memoryWorkEvidence === "boolean") patch.memoryWorkEvidence = next.memoryWorkEvidence;
   if (typeof next.commandRunner === "boolean") patch.commandRunner = next.commandRunner;
+  if (typeof next.browserPanel === "boolean") patch.browserPanel = next.browserPanel;
   if (patch.memoryEmbedUrl !== undefined && !isLocalEmbedUrl(patch.memoryEmbedUrl)) return { error: LOCAL_ONLY };
   if (patch.memoryConsolidateAgent && !CONSOLIDATE_AGENTS.includes(patch.memoryConsolidateAgent)) return { error: NEED_AGENT };
   const after = optionalState({ ...current, ...patch });

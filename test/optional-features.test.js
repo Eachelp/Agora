@@ -13,7 +13,7 @@ const { readSource } = require("./source-helpers.cjs");
 const DEFAULT_URL = "http://127.0.0.1:11434/v1/embeddings";
 const loadedEmbed = () => Object.keys(require.cache).filter((file) => /agora[\\/]memory[\\/]embed\.js$/.test(file));
 const loadedConsolidate = () => Object.keys(require.cache).filter((file) => /agora[\\/]memory[\\/]consolidate\.js$/.test(file));
-const DEFAULTS = { memoryEmbed: false, memoryEmbedUrl: DEFAULT_URL, memoryEmbedModel: "", memoryConsolidate: false, memoryConsolidateAgent: "", gitPanel: false, memoryWorkEvidence: false, commandRunner: false };
+const DEFAULTS = { memoryEmbed: false, memoryEmbedUrl: DEFAULT_URL, memoryEmbedModel: "", memoryConsolidate: false, memoryConsolidateAgent: "", gitPanel: false, memoryWorkEvidence: false, commandRunner: false, browserPanel: false };
 
 test("꺼짐: 설정을 처리해도 embed.js·consolidate.js를 불러오지 않고, 정적 html에는 그 칸이 없다", () => {
   assert.equal(optionalPatch({ memoryEmbed: false, memoryConsolidate: false }, {}).patch.memoryEmbed, false);
@@ -33,7 +33,7 @@ test("기본값: 끔, 로컬 Ollama 주소, 빈 모델. 모양이 다른 칸은 
   assert.deepEqual(optionalState({}), DEFAULTS);
   assert.deepEqual(optionalState({ memoryEmbed: "yes", memoryEmbedUrl: 5, memoryEmbedModel: null, memoryConsolidate: 1, memoryConsolidateAgent: false }), optionalState(undefined));
   assert.deepEqual(optionalState({ memoryEmbed: true, memoryEmbedUrl: "http://localhost:1/e", memoryEmbedModel: "bge-m3", memoryConsolidate: true, memoryConsolidateAgent: "codex" }),
-    { memoryEmbed: true, memoryEmbedUrl: "http://localhost:1/e", memoryEmbedModel: "bge-m3", memoryConsolidate: true, memoryConsolidateAgent: "codex", gitPanel: false, memoryWorkEvidence: false, commandRunner: false });
+    { memoryEmbed: true, memoryEmbedUrl: "http://localhost:1/e", memoryEmbedModel: "bge-m3", memoryConsolidate: true, memoryConsolidateAgent: "codex", gitPanel: false, memoryWorkEvidence: false, commandRunner: false, browserPanel: false });
 });
 
 test("저장 검사: 주소는 localhost·127.0.0.1·[::1]만 받고, 켜려면 모델이 있어야 하며, 끄는 저장은 막지 않는다", () => {
@@ -177,10 +177,10 @@ const OFF = DEFAULTS;
 test("구역(꺼짐): 스위치 줄 하나만 있고 주소·모델 칸·연결 확인은 화면에 없다", () => {
   const ui = loadSection(OFF);
   const ids = ui.root.walk().map((element) => element.id).filter(Boolean);
-  assert.deepEqual(ids, ["optional-features", "optional-memoryEmbed", "optional-memoryConsolidate", "optional-gitPanel", "optional-memoryWorkEvidence", "optional-commandRunner"]);
+  assert.deepEqual(ids, ["optional-features", "optional-memoryEmbed", "optional-memoryConsolidate", "optional-gitPanel", "optional-memoryWorkEvidence", "optional-commandRunner", "optional-browserPanel"]);
   assert.equal(ui.root.find("optional-memoryEmbed").checked, false);
   const rows = ui.root.walk().filter((element) => element.className === "switch-row");
-  assert.deepEqual(rows.map((row) => row.children[0].children[0].textContent), ["뜻으로 기억 찾기", "AI로 기억 정리", "변경 파일 패널", "기억의 작업 증거", "명령 실행기"]);
+  assert.deepEqual(rows.map((row) => row.children[0].children[0].textContent), ["뜻으로 기억 찾기", "AI로 기억 정리", "변경 파일 패널", "기억의 작업 증거", "명령 실행기", "내장 브라우저"]);
   assert.deepEqual(rows[0].children[0].children.map((child) => child.textContent), ["뜻으로 기억 찾기", "낱말이 달라도 뜻이 가까운 기억을 함께 고릅니다."]);
   assert.deepEqual(JSON.parse(JSON.stringify(ui.run("optionalSettings()"))), OFF, "칸이 없으면 서버가 보낸 값 그대로다(바뀐 것으로 치지 않는다)");
 });
@@ -344,4 +344,31 @@ test("구역(명령 실행기): 스위치를 켜면 권한·대화형 안내만 
   assert.match(notes[0], /입력을 받는 프로그램\(대화형\)은 쓸 수 없습니다/);
   assert.equal(ui.root.walk().some((element) => element.className.includes("optional-fields")), false);
   assert.equal(ui.run("optionalSettings()").commandRunner, true);
+});
+
+// --- 6-3b 내장 브라우저: 같은 구역의 다섯째 기능(스위치 하나, 입력 칸 없음) ---
+
+test("내장 브라우저 설정: 기본은 꺼짐이고, 불리언만 받으며, 다른 패널 기능과 따로 켠다", () => {
+  assert.equal(optionalState({}).browserPanel, false);
+  assert.equal(optionalState({ browserPanel: "yes" }).browserPanel, false);
+  assert.deepEqual([optionalState({ browserPanel: true }).browserPanel, optionalState({ browserPanel: true }).commandRunner, optionalState({ browserPanel: true }).gitPanel], [true, false, false]);
+  assert.deepEqual(optionalPatch({ browserPanel: true }, {}), { patch: { browserPanel: true } });
+  assert.deepEqual(optionalPatch({ browserPanel: false }, { browserPanel: true, commandRunner: true }), { patch: { browserPanel: false } });
+  assert.deepEqual(optionalPatch({ browserPanel: 1 }, {}), { patch: {} });
+});
+
+test("구역(내장 브라우저): 스위치를 켜면 로그인·권한 안내만 생기고 입력 칸·연결 확인은 없다", async () => {
+  const ui = loadSection(OFF);
+  const toggle = ui.root.find("optional-browserPanel");
+  const row = ui.root.walk().filter((element) => element.className === "switch-row")[5];
+  assert.deepEqual(row.children[0].children.map((child) => child.textContent), ["내장 브라우저", "패널에서 웹 페이지를 엽니다."]);
+  toggle.checked = true;
+  await toggle.fire("change");
+  const notes = ui.root.walk().filter((element) => element.className === "inline-note").map((element) => element.textContent);
+  assert.equal(notes.length, 1);
+  assert.match(notes[0], /로그인·쿠키는 앱을 끄면 지워지고/);
+  assert.match(notes[0], /다운로드·알림·카메라 같은 권한과 새 창은 막습니다/);
+  assert.equal(ui.root.walk().some((element) => element.className.includes("optional-fields")), false);
+  assert.equal(ui.run("optionalSettings()").browserPanel, true);
+  assert.equal(ui.run("optionalSettings()").commandRunner, false);
 });
