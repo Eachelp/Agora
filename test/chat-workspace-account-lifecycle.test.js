@@ -201,8 +201,8 @@ test("로그인·로그아웃이 끝나면 그 공급자만 다시 확인해 방
   assert.equal(claudeOf(await invoke("chat:state")).available, false);
 
   await feature.refreshProviderLogin("claude");
-  // 모델 목록까지 다시 조회하지 않는다(버전·로그인은 force 없이도 다시 확인한다).
-  assert.deepEqual(refreshed, [{ id: "claude", options: undefined }]);
+  // Claude는 로그인한 계정에 따라 모델 목록이 다르므로(로그아웃 중에는 별칭뿐) 목록도 다시 조회한다.
+  assert.deepEqual(refreshed, [{ id: "claude", options: { force: true } }]);
   assert.equal(claudeOf(await invoke("chat:state")).available, true);
 
   // 앱 안 로그인(트레이 포함)의 종료, 로그아웃, 이 PC 전체 지우기가 모두 다시 확인을 부른다.

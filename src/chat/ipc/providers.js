@@ -37,11 +37,12 @@ function createProviderUpdates(ctx) {
   }
 
   // 앱 안 로그인·로그아웃이 끝나면 그 공급자만 다시 확인한다. 로그아웃된 CLI는 참가자에서 빠지므로, 이것이 없으면
-  // 다시 로그인해도 다음 재탐지(새로고침·60분·재시작)까지 돌아오지 않는다. 모델 목록은 다시 조회하지 않는다(force 없음).
+  // 다시 로그인해도 다음 재탐지(새로고침·60분·재시작)까지 돌아오지 않는다. Claude는 로그인한 계정에 따라 모델 목록이
+  // 다르다(로그아웃 중에는 별칭뿐이고 고정 id가 빠진다). 로그인이 바뀌면 그 목록을 다시 조회한다. 다른 공급자는 다시 조회하지 않는다.
   async function refreshProviderLogin(providerId) {
     if (ctx.shuttingDown) return;
     try {
-      const records = await ctx.ensureCapabilityService().refreshProvider(providerId);
+      const records = await ctx.ensureCapabilityService().refreshProvider(providerId, providerId === "claude" ? { force: true } : undefined);
       if (!ctx.shuttingDown) publishProviders(records);
     } catch (error) {
       console.warn("[agora] 로그인 상태 재확인 실패:", error?.message || error);

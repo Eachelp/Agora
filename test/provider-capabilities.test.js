@@ -260,8 +260,7 @@ test("카탈로그 캐시는 TTL이 지나면 오래된 것으로 보고 뒤에�
   const first = makeService({ files, probes: { [claudePath]: "2.1.198\n" }, helpText, cacheStore, now });
   await first.service.discover();
 
-  // Claude의 목록은 하루 동안 믿는다(claudeDetection.catalogTtlMs). 다른 공급자의 6시간은 아래 Codex 시험이 본다.
-  clock += claudeDetection.catalogTtlMs + 1;
+  clock += MODEL_CATALOG_TTL_MS + 1;
   const second = makeService({ files, probes: { [claudePath]: "2.1.198\n" }, helpText, cacheStore, now });
   const claude = (await second.service.discover()).find((record) => record.id === "claude");
   assert.equal(claude.modelCatalogStale, true);
@@ -532,6 +531,46 @@ test("Claude 모델 목록은 하루 동안 캐시를 쓰고, 하루가 지나�
   assert.equal((await after.refreshStaleCatalogs()).changed, true);
   assert.equal(probes, 2);
   assert.ok(after.getRecord("claude").models.includes("claude-opus-5-2"));
+});
+
+// 로그아웃한 claude는 별칭 네 개만, 로그인하면 고정 id까지 알려 준다. 도움말 폴백도 별칭뿐이다. 이런 목록을 하루 믿으면
+// 고정 id를 골라 둔 방이 resolvedModel에서 조용히 별칭(다른 모델)으로 옮겨 간다.
+test("로그아웃 중에 받았거나 --help로 받은 Claude 목록은 하루가 아니라 6시간만 믿고, 로그인하면 고정 id가 돌아온다", async () => {
+  const PINNED = "claude-opus-4-8";
+  const full = [...CLI_CATALOG, { id: PINNED, label: "Opus 4.8" }];
+  const aliasesOnly = CLI_CATALOG.filter((model) => !model.id.startsWith("claude-"));
+  const cacheStore = {};
+  let clock = 9_000_000;
+  const now = () => clock;
+  let signedIn = false;
+  const probes = (file, args) => (args[0] === "auth" && !signedIn ? null : "2.1.198\n");
+  const start = (claudeModelProbe, store = cacheStore) => makeClaudeService({ cacheStore: store, now, probes, claudeModelProbe }).service;
+  const claudeProbe = async () => (signedIn ? full : aliasesOnly);
+  const sixHoursPlus = MODEL_CATALOG_TTL_MS + 60 * 60 * 1000;
+
+  const loggedOut = start(claudeProbe);
+  assert.equal(claudeRecord(await loggedOut.discover()).authStatus, "unauthenticated");
+  assert.ok(!loggedOut.getRecord("claude").models.includes(PINNED));
+
+  // 6시간이 지나면 이 목록은 오래된 것이다(하루가 아니다).
+  clock += sixHoursPlus;
+  const later = start(claudeProbe);
+  assert.equal(claudeRecord(await later.discover()).modelCatalogStale, true);
+
+  // 로그인한 뒤 다시 조회하면 고정 id가 목록에 돌아오고, 그 목록은 하루 동안 믿는다.
+  signedIn = true;
+  await later.refreshProvider("claude", { force: true });
+  const record = later.getRecord("claude");
+  assert.ok(record.models.includes(PINNED));
+  assert.equal(roomAgentFromCapability(record, { model: PINNED }, "chat").model, PINNED);
+  clock += sixHoursPlus;
+  assert.equal(claudeRecord(await start(claudeProbe).discover()).modelCatalogStale, undefined);
+
+  // 로그인했어도 조회가 한 번 실패해 --help의 별칭 목록을 받았다면 그것도 6시간만 믿는다.
+  const helpStore = {};
+  await start(async () => null, helpStore).discover();
+  clock += sixHoursPlus;
+  assert.equal(claudeRecord(await start(async () => null, helpStore).discover()).modelCatalogStale, true);
 });
 
 test("H3 이전에 --help로 저장해 둔 Claude 목록은 쓰지 않고 지금 CLI에 묻는다", async () => {

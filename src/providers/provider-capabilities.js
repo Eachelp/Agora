@@ -241,11 +241,6 @@ function createCapabilityService(options = {}) {
   // 모델 목록을 CLI 스스로 보고할 수 있는 경우(`agy models`) 프로브로 갱신합니다.
   async function probeModels(def, commandPath, needsShell) {
     if (def.modelsFromHelp) {
-      // CLI에 모델 목록을 먼저 묻고, 받지 못하면(옛 CLI·응답 없음) 지금처럼 도움말의 별칭 목록으로 돌아갑니다.
-      const reported = claudeModelProbe
-        ? await claudeModelProbe(commandPath, needsShell, undefined, { env: probeEnv })
-        : null;
-      if (reported) return claudeCatalogModels(reported);
       const result = await runCommand(commandPath, ["--help"], {
         timeoutMs: MODEL_PROBE_TIMEOUT_MS,
         shell: needsShell,
@@ -362,7 +357,7 @@ function createCapabilityService(options = {}) {
     if (recordFields) Object.assign(record, recordFields({ version: record.version, apiProvider: record.authApiProvider, env }));
 
     const cachedCatalog = catalogFromCache(def, cached);
-    if (!force && cachedCatalog && catalogIsFresh(cached, stat, version, detectionOf(def).catalogTtlMs)) {
+    if (!force && cachedCatalog && catalogIsFresh(cached, stat, version, def)) {
       applyCatalog(record, cachedCatalog);
       return record;
     }
@@ -396,11 +391,13 @@ function createCapabilityService(options = {}) {
     return { models, modelOptions: cached.modelOptions };
   }
 
-  // 같은 CLI(버전·실행 파일)에서 TTL 안에 조회한 카탈로그만 그대로 신뢰합니다. 공급자가 따로 정한 수명(Claude: 하루)이 있으면 그것을 씁니다.
-  function catalogIsFresh(cached, stat, version, ttlMs = MODEL_CATALOG_TTL_MS) {
+  // 같은 CLI(버전·실행 파일)에서 TTL 안에 조회한 카탈로그만 그대로 신뢰합니다. 로그인한 계정에 CLI가 알려 준 목록(signedInList)은
+  // 공급자가 따로 정한 수명(Claude: 하루)을 받고, 나머지(로그아웃 중의 줄어든 목록, --help 폴백)는 기본 수명입니다.
+  function catalogIsFresh(cached, stat, version, def) {
     if (!cached || !stat || cached.version !== version) return false;
     if (cached.mtimeMs !== stat.mtimeMs || cached.size !== stat.size) return false;
     if (!Number.isFinite(cached.probedAt)) return false;
+    const ttlMs = (cached.signedInList && detectionOf(def).catalogTtlMs) || MODEL_CATALOG_TTL_MS;
     return Math.abs(now() - cached.probedAt) < ttlMs;
   }
 
@@ -428,12 +425,19 @@ function createCapabilityService(options = {}) {
       ];
       return { models: modelOptions.map((option) => option.id), modelOptions };
     }
-    const probedModels = def.id === "agy" && agyModelProbe
-      ? await agyModelProbe(commandPath, needsShell, undefined, { env: probeEnv })
-      : await probeModels(def, commandPath, needsShell);
+    // Claude는 CLI에 모델 목록을 먼저 묻고, 받지 못하면(옛 CLI·응답 없음) 도움말의 별칭 목록(probeModels)으로 돌아갑니다.
+    const reported = def.modelsFromHelp && claudeModelProbe
+      ? await claudeModelProbe(commandPath, needsShell, undefined, { env: probeEnv })
+      : null;
+    const probedModels = reported
+      ? claudeCatalogModels(reported)
+      : def.id === "agy" && agyModelProbe
+        ? await agyModelProbe(commandPath, needsShell, undefined, { env: probeEnv })
+        : await probeModels(def, commandPath, needsShell);
     if (!probedModels) return null;
     const modelOptions = modelOptionsFor(def, probedModels);
     return {
+      fromCli: Boolean(reported),
       // models에는 id만 둡니다. AGY는 노력 변형을 접어 보여주므로 접힌 id와 맞추고,
       // 프로브가 표시명을 함께 돌려준 항목({ id, label })도 여기서 id로 줄어듭니다.
       models: modelOptions.map((option) => option.id),
@@ -468,6 +472,8 @@ function createCapabilityService(options = {}) {
           models: probed.models,
           modelOptions: probed.modelOptions,
           probedAt: now(),
+          // 로그아웃 중의 CLI 목록은 줄어들어 있으니(별칭뿐) 로그인한 계정에 받은 것만 오래 믿는다(catalogIsFresh).
+          ...(probed.fromCli && record.authStatus === "authenticated" ? { signedInList: true } : {}),
           catalogSchemaVersion: CATALOG_SCHEMA_VERSION,
           ...(catalogVersion !== undefined ? { modelOptionsVersion: catalogVersion } : {}),
         },

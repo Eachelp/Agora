@@ -292,7 +292,7 @@ function claudeRecordLabels({ version, apiProvider, env }) {
 }
 
 // 탐지 서비스가 쓰는 설명: 로그인 확인 출력 읽기(readAuthStatus), 실행 확인 뒤 기록에 더할 칸(recordFields),
-// 화면에 보일 모델 표시명(publicModelLabel: 별칭을 실제 모델 이름으로), 모델 목록을 하루 동안 믿는 시간(catalogTtlMs),
+// 화면에 보일 모델 표시명(publicModelLabel: 별칭을 실제 모델 이름으로), 로그인한 계정에 CLI가 알려 준 모델 목록을 하루 동안 믿는 시간(catalogTtlMs. 그 밖의 목록은 기본 수명),
 // 저장해 둔 목록을 다시 쓸 수 있는 목록 규칙의 버전(catalogVersion: 도움말 별칭 목록이던 예전 저장분은 쓰지 않는다).
 const detection = Object.freeze({
   readAuthStatus: readClaudeAuthStatus,
