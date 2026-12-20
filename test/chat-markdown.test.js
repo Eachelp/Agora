@@ -210,3 +210,59 @@ test("아주 깊은 계단 들여쓰기는 상한에서 더 중첩하지 않고 
   assert.deepEqual(texts, Array.from({ length: depth }, (_, level) => `항목${level}`));
   assert.ok(deepest <= 8, `중첩 ${deepest}단`);
 });
+
+test("*기울임*과 ~~취소선~~은 토큰이 되고 곱셈·식별자의 기호와 밑줄은 글로 남는다", () => {
+  const tokens = tokenizeInline("*기울임* 그리고 ~~취소~~ 와 **굵게**");
+  assert.deepEqual(tokens.filter((token) => token.type !== "text"), [
+    { type: "italic", text: "기울임" },
+    { type: "strike", text: "취소" },
+    { type: "bold", text: "굵게" },
+  ]);
+  // stripMarkdown과 같은 낱말 경계 규칙: 숫자·낱말 사이의 *, 공백으로 둘러싸인 *, _밑줄_은 서식이 아니다.
+  for (const text of ["2*3*4 계산", "a*b*c", "x * y * z", "my_var_name 과 _a_", "~/a ~/b 경로", "***"]) {
+    assert.ok(tokenizeInline(text).every((token) => token.type === "text"), text);
+  }
+  // 굵게가 먼저이고, 코드·주소 속 기호는 건드리지 않는다.
+  assert.deepEqual(tokenizeInline("**굵게**").map((token) => token.type), ["bold"]);
+  assert.deepEqual(tokenizeInline("`*a*` https://x.y/*b*").map((token) => token.type), ["code", "text", "link"]);
+});
+
+test("사용자가 쓴 글에서는 기울임·취소선을 해석하지 않고 멘션만 고른다", () => {
+  const { tokenizeMentions } = require("../src/chat-markdown");
+  const tokens = tokenizeMentions("*@claude* 와 ~~쓴 글~~");
+  assert.deepEqual(tokens.map((token) => token.type), ["text", "mention", "text"]);
+  assert.equal(tokens[2].text, "* 와 ~~쓴 글~~");
+});
+
+test("> 인용은 인용 블록이 되고 안의 목록·제목·중첩 인용도 블록으로 읽는다", () => {
+  const blocks = tokenizeBlocks(["앞", "> 첫 줄", "> 둘째 줄 **굵게**", ">", "> - 항목", ">> 중첩", "", "뒤"].join("\n"));
+  assert.deepEqual(blocks.map((block) => block.type), ["paragraph", "quote", "paragraph"]);
+  const [paragraph, list, nested] = blocks[1].children;
+  assert.deepEqual(paragraph.lines.map((line) => line.map((token) => token.type)), [["text"], ["text", "bold"]]);
+  assert.equal(list.type, "list");
+  assert.equal(nested.type, "quote");
+  assert.equal(nested.children[0].lines[0][0].text, "중첩");
+  // 여는 줄 앞 공백 3칸까지는 인용이다. 줄머리가 아닌 >는 글이다.
+  assert.equal(tokenizeBlocks("   > 들여 씀")[0].type, "quote");
+  assert.equal(tokenizeBlocks("a > b")[0].type, "paragraph");
+});
+
+test("인용 속 코드 펜스는 인용이 삼키지 않고 펜스로 남으며, 아주 깊은 중첩은 상한에서 글로 남는다", () => {
+  const blocks = tokenizeBlocks(["> 설명", "> ```js", "> x", "> ```", "끝"].join("\n"));
+  assert.deepEqual(blocks.map((block) => block.type), ["quote", "fence", "paragraph"]);
+  assert.equal(blocks[1].lang, "js");
+  let deepest = 0;
+  const walk = (list, level) => list.forEach((block) => {
+    if (block.type === "quote") { deepest = Math.max(deepest, level + 1); walk(block.children, level + 1); }
+  });
+  walk(tokenizeBlocks(`${">".repeat(60)} 깊다`), 0);
+  assert.ok(deepest > 0 && deepest <= 9, `중첩 ${deepest}단`);
+});
+
+test("표의 :--, --:, :-:는 열 정렬로 읽고, 정렬이 없는 열은 빈 값이다", () => {
+  const [table] = tokenizeBlocks(["| 가 | 나 | 다 | 라 |", "|:--|--:|:-:|---|", "| 1 | 2 | 3 | 4 |"].join("\n"));
+  assert.deepEqual(table.align, ["left", "right", "center", ""]);
+  assert.equal(table.rows[0].length, 4);
+  // 앞뒤 | 가 없는 표도 같다.
+  assert.deepEqual(tokenizeBlocks("a | b\n--: | :-:\n1 | 2")[0].align, ["right", "center"]);
+});

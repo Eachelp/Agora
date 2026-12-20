@@ -244,3 +244,34 @@ test("F19 캐럿이 그대로면 Enter가 멘션을 완성한다", () => {
   assert.equal(view.composerInput.value, "앞글 @claude  뒷글");
   assert.equal(view.sent(), 0);
 });
+
+test("기울임·취소선·인용·표 정렬은 DOM 요소로 그리고 서식 없이 복사는 같은 기호를 걷는다", () => {
+  const { context } = load([
+    INLINE(),
+    section("function renderRichText(", "function renderTextWithMentions("),
+    section("function stripMarkdown(", "// 클릭하면 클립보드에 넣고"),
+  ].join("\n"));
+  const render = (text) => {
+    const container = new UiNode("div");
+    context.renderRichText(container, text);
+    return container;
+  };
+  const p = render("*기울임* ~~취소~~ **굵게**").children[0];
+  assert.deepEqual(p.children.filter((node) => node.tagName !== "#TEXT").map((node) => [node.tagName, node.textContent]),
+    [["EM", "기울임"], ["DEL", "취소"], ["STRONG", "굵게"]]);
+
+  const quote = render("> 인용 줄\n> - 항목\n>> 안쪽").children[0];
+  assert.equal(quote.tagName, "BLOCKQUOTE");
+  assert.equal(quote.className, "md-quote");
+  assert.deepEqual(quote.children.map((node) => node.tagName), ["P", "UL", "BLOCKQUOTE"]);
+
+  const table = render("| 가 | 나 | 다 | 라 |\n|:--|--:|:-:|---|\n| 1 | 2 | 3 | 4 |").children[0];
+  const classes = (cells) => cells.map((cell) => cell.className);
+  assert.deepEqual(classes(table.findAll((node) => node.tagName === "TH")), ["md-align-left", "md-align-right", "md-align-center", ""]);
+  assert.deepEqual(classes(table.findAll((node) => node.tagName === "TD")), ["md-align-left", "md-align-right", "md-align-center", ""]);
+
+  // 복사: 화면이 서식으로 그리는 기호는 걷고, 밑줄·곱셈은 그대로 둔다.
+  assert.equal(context.stripMarkdown("> 인용\n> > 안쪽\n*기울임* ~~취소~~"), "인용\n안쪽\n기울임 취소");
+  assert.equal(context.stripMarkdown("> 앞\n>\n> 뒤"), "앞\n\n뒤");
+  assert.ok(!context.stripMarkdown("|가|나|\n|:--|--:|\n|1|2|").includes(":--"), "정렬 구분선도 걷는다");
+});

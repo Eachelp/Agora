@@ -9,10 +9,10 @@ function renderInlineTokens(container, tokens) {
       code.className = "inline-code";
       code.textContent = token.text;
       container.append(code);
-    } else if (token.type === "bold") {
-      const strong = document.createElement("strong");
-      strong.textContent = token.text;
-      container.append(strong);
+    } else if (token.type === "bold" || token.type === "italic" || token.type === "strike") {
+      const mark = document.createElement({ bold: "strong", italic: "em", strike: "del" }[token.type]);
+      mark.textContent = token.text;
+      container.append(mark);
     } else if (token.type === "file") {
       // 창은 이동하지 않는다. 누르면 main에 열기를 맡기고(무엇을 어떻게 열지는 chat-links.js가 판정), 오른쪽 클릭·Ctrl+클릭은 경로를 복사한다.
       const chip = document.createElement("button");
@@ -139,19 +139,23 @@ function renderBlocks(container, blocks) {
       wrap.className = "table-wrap";
       const table = document.createElement("table");
       table.className = "md-table";
+      // 열 정렬(:--, --:, :-:)은 클래스로 건다. 표기가 없는 열(빈 값)은 기본 정렬이다.
+      const alignClass = (column) => (block.align[column] ? `md-align-${block.align[column]}` : "");
       const thead = document.createElement("thead");
       const headRow = document.createElement("tr");
-      for (const cellTokens of block.header) {
+      block.header.forEach((cellTokens, column) => {
         const th = document.createElement("th");
+        th.className = alignClass(column);
         renderInlineTokens(th, cellTokens);
         headRow.append(th);
-      }
+      });
       thead.append(headRow);
       const tbody = document.createElement("tbody");
       for (const rowTokens of block.rows) {
         const tr = document.createElement("tr");
-        for (const cellTokens of rowTokens) {
+        for (const [column, cellTokens] of rowTokens.entries()) {
           const td = document.createElement("td");
+          td.className = alignClass(column);
           renderInlineTokens(td, cellTokens);
           tr.append(td);
         }
@@ -160,6 +164,11 @@ function renderBlocks(container, blocks) {
       table.append(thead, tbody);
       wrap.append(table);
       container.append(wrap);
+    } else if (block.type === "quote") {
+      const quote = document.createElement("blockquote");
+      quote.className = "md-quote";
+      renderBlocks(quote, block.children);
+      container.append(quote);
     } else if (block.type === "list") {
       const list = document.createElement(block.ordered ? "ol" : "ul");
       list.className = "md-list";
@@ -299,9 +308,9 @@ function stripMarkdown(text) {
   out = out.replace(/(?:https?|file):\/\/[^\s<>"'`]+/g, keep);
   // 제목·인용 기호 제거.
   out = out.replace(/^\s{0,3}#{1,6}\s+/gm, "");
-  out = out.replace(/^\s{0,3}>\s?/gm, "");
-  // 강조 기호 제거. 이 화면이 그리는 서식은 **굵게**뿐이라 _밑줄_ 강조는 건드리지 않고(파일 이름·식별자 보호),
-  // 단어 안의 *는 곱셈 등일 수 있어 단어 경계에서만 지운다.
+  out = out.replace(/^[ \t]{0,3}(?:>[ \t]?)+/gm, "");
+  // 강조 기호 제거. 이 화면이 그리는 서식은 **굵게**·*기울임*·~~취소선~~이라 _밑줄_ 강조는 건드리지 않고(파일 이름·식별자 보호),
+  // 단어 안의 *는 곱셈 등일 수 있어 단어 경계에서만 지운다(chat-markdown.js의 기울임 규칙과 같다).
   out = out.replace(/\*\*\*(.+?)\*\*\*/g, "$1");
   out = out.replace(/\*\*(.+?)\*\*/g, "$1");
   out = out.replace(/(?<![\p{L}\p{N}*])\*(?=\S)([^*\n]+?)(?<=\S)\*(?![\p{L}\p{N}*])/gu, "$1");

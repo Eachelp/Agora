@@ -3359,6 +3359,26 @@ textarea:focus-visible {
   border-bottom: none;
 }
 
+/* 표 열 정렬(:--, --:, :-:)과 인용. 인용은 왼쪽 선과 옅은 글자색으로 본문과 구분한다. */
+.md-table .md-align-right {
+  text-align: right;
+}
+
+.md-table .md-align-center {
+  text-align: center;
+}
+
+.md-quote {
+  margin: 0 0 8px;
+  padding: 2px 0 2px 10px;
+  border-left: 3px solid var(--line);
+  color: var(--ink-soft);
+}
+
+.md-quote:last-child {
+  margin-bottom: 0;
+}
+
 /* 말풍선 안이라 문서용 제목만큼 키우지 않습니다. 단계만 구분되면 충분합니다. */
 .md-heading {
   margin: 12px 0 6px;

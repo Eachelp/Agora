@@ -1,7 +1,8 @@
 // 안전한 마크다운-라이트 토크나이저.
 // HTML을 만들지 않고 토큰만 반환합니다. 렌더링은 chat.js가 DOM API(textContent)로만 수행하므로
 // 에이전트 출력에 어떤 마크업이 있어도 스크립트/HTML로 해석되지 않습니다.
-// 지원: 문단, # 제목, 파이프 표, 순서/비순서 목록(들여 쓴 하위 목록), ```·~~~ 코드 펜스(언어 라벨), `인라인 코드`, **굵게**, http(s) 링크, @멘션.
+// 지원: 문단, # 제목, > 인용(안의 목록·제목·중첩 인용), 파이프 표(열 정렬), 순서/비순서 목록(들여 쓴 하위 목록), ```·~~~ 코드 펜스(언어 라벨),
+// `인라인 코드`, **굵게**, *기울임*, ~~취소선~~, http(s) 링크, @멘션.
 (function attachChatMarkdown(global) {
   // 펜스 앞에는 들여쓰기와 인용 표시(>)가, 여는 줄에는 목록 표시(-, 1.)도 올 수 있습니다(목록·인용 속 코드).
   // 백틱 펜스의 정보 문자열에는 백틱이 없어야 하고(같은 줄에서 닫히면 인라인 코드), ~~~ 펜스는 무엇이든 받습니다.
@@ -13,6 +14,7 @@
   const MAX_LIST_DEPTH = 8;
   const LIST_ITEM = /^(\s*)([-*]|\d+[.)])\s+(.*)$/;
   const HEADING = /^(#{1,6})\s+(.*)$/;
+  const QUOTE_LINE = /^ {0,3}>[ \t]?(.*)$/;
   // 자동 링크 끝의 문장 부호는 주소가 아니라 문장의 일부입니다.
   const URL_TRAILING_PUNCTUATION = /[.,;:!?。、，！？…]+$/u;
 
@@ -68,16 +70,31 @@
   }
 
   // 구분선(---, :--, --:, :--:)만으로 이뤄진 줄이어야 표로 인정합니다.
-  // 정렬 표기는 인식만 하고 쓰지 않습니다(표시 정렬은 CSS가 담당).
   function isTableSeparator(line) {
     if (!line || !line.includes("-")) return false;
     const cells = splitRow(line);
     return cells.length > 0 && cells.every((cell) => /^:?-+:?$/.test(cell));
   }
+
+  // 구분선의 칸마다 열 정렬을 읽습니다. 표기가 없는 열은 빈 값(기본 정렬)입니다.
+  function tableAlign(separator) {
+    return splitRow(separator).map((cell) => {
+      const left = cell.startsWith(":");
+      const right = cell.endsWith(":");
+      return left && right ? "center" : right ? "right" : left ? "left" : "";
+    });
+  }
   // URL 본문: 공백과 따옴표류는 제외하되, 파일 이름에 흔한 괄호쌍은 짝이 맞을 때만 허용합니다.
   // (예: .../기업용 인성검사(BFI)_20260812.xlsx)
   const INLINE_PATTERN =
     /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(\[[^\]\n]*\]\((?:https?|file):\/\/(?:[^\s<>"'`\[\]()]|\([^\s()]*\))+\))|((?:https?|file):\/\/(?:[^\s<>"'`\[\]()]|\([^\s()]*\))+)|(@[\p{L}\p{N}_-]+)/gu;
+  // 사용자가 쓴 글(tokenizeMentions)은 위 패턴만 씁니다. 에이전트 답은 *기울임*·~~취소선~~을 더해 읽습니다.
+  // 기울임은 서식 없이 복사(stripMarkdown)와 같은 낱말 경계 규칙입니다: 2*3*4, a*b*c, x * y * z 의 *는 서식이 아니고
+  // _밑줄_은 파일 이름·식별자(my_var_name)와 구별되지 않아 읽지 않습니다.
+  const FORMAT_PATTERN = new RegExp(
+    `${INLINE_PATTERN.source}|(?<![\\p{L}\\p{N}*])\\*(?=\\S)([^*\\n]+?)(?<=\\S)\\*(?![\\p{L}\\p{N}*])|~~([^~\\n]+)~~`,
+    "gu"
+  );
 
   // 퍼센트 인코딩된 한글 경로(%EB%82%B4…)를 그대로 두면 사람이 읽을 수 없습니다.
   function decodeUrlText(value) {
@@ -113,14 +130,16 @@
     const source = String(text || "");
     const tokens = [];
     let lastIndex = 0;
-    for (const match of source.matchAll(INLINE_PATTERN)) {
+    for (const match of source.matchAll(FORMAT_PATTERN)) {
       if (match.index > lastIndex) {
         tokens.push({ type: "text", text: source.slice(lastIndex, match.index) });
       }
-      const [full, code, bold, markdownLink, link, mention] = match;
+      const [full, code, bold, markdownLink, link, mention, italic, strike] = match;
       let consumed = full;
       if (code) tokens.push({ type: "code", text: code.slice(1, -1) });
       else if (bold) tokens.push({ type: "bold", text: bold.slice(2, -2) });
+      else if (italic) tokens.push({ type: "italic", text: italic });
+      else if (strike) tokens.push({ type: "strike", text: strike });
       else if (markdownLink) {
         // [제목](주소) — 에이전트가 습관적으로 쓰는 문법인데 지금까지는 원문 그대로 보였습니다.
         const split = markdownLink.lastIndexOf("](");
@@ -189,6 +208,20 @@
         continue;
       }
 
+      // 인용: > 로 시작하는 줄이 이어지는 동안 모아 > 를 뗀 글을 블록으로 다시 읽습니다(안의 목록·제목·중첩 인용).
+      // 펜스를 여는 줄('> ```js')은 위의 펜스 규칙이 가져가므로 거기서 끊습니다. 깊이 상한을 넘으면 글로 남습니다.
+      if (depth < MAX_LIST_DEPTH && QUOTE_LINE.test(line)) {
+        flushParagraph();
+        const inner = [];
+        while (index < lines.length && !FENCE_OPEN.test(lines[index]) && QUOTE_LINE.test(lines[index])) {
+          inner.push(lines[index].match(QUOTE_LINE)[1]);
+          index += 1;
+        }
+        const children = tokenizeBlocks(inner.join("\n"), depth + 1);
+        if (children.length > 0) blocks.push({ type: "quote", children });
+        continue;
+      }
+
       const headingMatch = line.match(HEADING);
       if (headingMatch) {
         flushParagraph();
@@ -201,13 +234,14 @@
       if (line.includes("|") && !isTableSeparator(line) && isTableSeparator(lines[index + 1])) {
         flushParagraph();
         const header = splitRow(line).map(tokenizeInline);
+        const align = tableAlign(lines[index + 1]);
         index += 2;
         const rows = [];
         while (index < lines.length && lines[index].includes("|") && lines[index].trim()) {
           rows.push(splitRow(lines[index]).map(tokenizeInline));
           index += 1;
         }
-        blocks.push({ type: "table", header, rows });
+        blocks.push({ type: "table", align, header, rows });
         continue;
       }
 
