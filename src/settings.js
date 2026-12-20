@@ -174,6 +174,7 @@ function renderGeneral({ resetAppearance = false } = {}) {
   $("#show-awaiting").checked = state.appearance?.showAwaiting !== false;
   $("#builtin-memory-enabled").checked = state.builtinMemory !== false;
   $("#chat-attention").checked = state.chatAttention !== false;
+  $("#chat-cli-sessions").checked = state.chatCliSessions !== false;
   const anchorMind = state.anchorMind || {};
   $("#anchormind-enabled").checked = anchorMind.enabled === true;
   $("#anchormind-folder").value = anchorMind.folder || "";
@@ -196,6 +197,7 @@ function currentSettings() {
     showAwaiting: $("#show-awaiting").checked,
     builtinMemory: $("#builtin-memory-enabled").checked,
     chatAttention: $("#chat-attention").checked,
+    chatCliSessions: $("#chat-cli-sessions").checked,
     // 기억 애드온은 칸 넷을 한 묶음으로 보낸다. main이 저장된 값에 덮어 합쳐 화면에 없는 lastConsolidateAt을 지킨다.
     anchorMind: {
       enabled: $("#anchormind-enabled").checked,

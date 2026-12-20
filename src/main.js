@@ -157,6 +157,8 @@ const chatFeature = createChatFeature({
   builtinMemoryOn: () => readSettings().builtinMemory !== false,
   // 채팅 창이 뒤에 있을 때의 OS 알림·깜박임 스위치(settings.json의 chatAttention, 없으면 켜짐). 사이드바 표시는 이 스위치와 무관하다.
   chatAttentionOn: () => readSettings().chatAttention !== false,
+  // 일반 대화의 Claude가 CLI 세션을 이어받는 스위치(settings.json의 chatCliSessions, 없으면 켜짐). 끄면 지금처럼 매번 새 실행이다.
+  cliSessionsOn: () => readSettings().chatCliSessions !== false,
   // 채팅 창 크기·위치·최대화는 settings.json의 chatWindow 칸에 둔다. 설정 저장(settings:save)은 보낸 칸만 합쳐 쓰므로 이 칸을 지우지 않는다.
   windowState: {
     read: () => readSettings().chatWindow,
@@ -395,6 +397,7 @@ function registerIpcHandlers() {
     if (typeof next.builtinMemory === "boolean") patch.builtinMemory = next.builtinMemory;
     if (typeof next.updateCheck === "boolean") patch.updateCheck = next.updateCheck;
     if (typeof next.chatAttention === "boolean") patch.chatAttention = next.chatAttention;
+    if (typeof next.chatCliSessions === "boolean") patch.chatCliSessions = next.chatCliSessions;
     if (typeof next.autoStart === "boolean" && next.autoStart !== isAutoLaunchEnabled()) {
       toggleAutoLaunch();
     }
@@ -691,6 +694,7 @@ async function getSettingsData({ forceUsage = false, refreshGeminiKey = false } 
     builtinMemory: settings.builtinMemory !== false,
     updateCheck: settings.updateCheck !== false,
     chatAttention: settings.chatAttention !== false,
+    chatCliSessions: settings.chatCliSessions !== false,
     anchorMind: { enabled, folder, startCommand, stopCommand, status: anchorMind.status() },
   };
 }

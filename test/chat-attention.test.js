@@ -477,5 +477,5 @@ test("끄는 스위치: 설정 창 일반 탭의 채팅 구역 끝에 한 줄, s
   const chatSection = section.slice(0, section.indexOf("</section>"));
   assert.match(chatSection, /id="show-awaiting"/);
   assert.ok(chatSection.indexOf('id="chat-attention"') > chatSection.indexOf('id="show-awaiting"'), "답변 대기 표시 아래, 구역 끝에 놓는다");
-  assert.equal((chatSection.match(/class="switch-row"/g) || []).length, 2);
+  assert.equal((chatSection.match(/class="switch-row"/g) || []).length, 3, "답변 대기 표시, 알림, CLI 세션 이어 쓰기(4단계 G)");
 });
