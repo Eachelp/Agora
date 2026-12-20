@@ -273,5 +273,9 @@ test("기울임·취소선·인용·표 정렬은 DOM 요소로 그리고 서식
   // 복사: 화면이 서식으로 그리는 기호는 걷고, 밑줄·곱셈은 그대로 둔다.
   assert.equal(context.stripMarkdown("> 인용\n> > 안쪽\n*기울임* ~~취소~~"), "인용\n안쪽\n기울임 취소");
   assert.equal(context.stripMarkdown("> 앞\n>\n> 뒤"), "앞\n\n뒤");
+  // 늘임표 ~~와 수식 안의 *는 서식이 아니므로 복사에서도 그대로 둔다.
+  assert.equal(context.stripMarkdown("좋아요~~ 그럼 내일 봐요~~ ~~ a ~~"), "좋아요~~ 그럼 내일 봐요~~ ~~ a ~~");
+  const math = "$$(AB)^* = B^*A^*$$ 와 \\(f^*(x) = g^*(y)\\) 와 ";
+  assert.equal(context.stripMarkdown(`${math}*기울임*`), `${math}기울임`);
   assert.ok(!context.stripMarkdown("|가|나|\n|:--|--:|\n|1|2|").includes(":--"), "정렬 구분선도 걷는다");
 });

@@ -302,6 +302,8 @@ function stripMarkdown(text) {
   let out = String(text || "");
   out = out.replace(/```[^\n]*\n([\s\S]*?)```/g, (_, code) => keep(code));
   out = out.replace(/`([^`]+)`/g, (_, code) => keep(code));
+  // 한 줄 수식도 그대로 둔다(^*가 기울임 기호로 오인되면 식이 틀려진다. chat-markdown.js의 수식 규칙과 같다).
+  out = out.replace(/\$\$[^\n]+?\$\$|\\\([^\n]+?\\\)|\\\[[^\n]+?\\\]/g, keep);
   // 이미지 → 대체 텍스트, 링크 → 표시 텍스트만.
   out = out.replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1");
   out = out.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1");
@@ -314,7 +316,7 @@ function stripMarkdown(text) {
   out = out.replace(/\*\*\*(.+?)\*\*\*/g, "$1");
   out = out.replace(/\*\*(.+?)\*\*/g, "$1");
   out = out.replace(/(?<![\p{L}\p{N}*])\*(?=\S)([^*\n]+?)(?<=\S)\*(?![\p{L}\p{N}*])/gu, "$1");
-  out = out.replace(/~~(.+?)~~/g, "$1");
+  out = out.replace(/~~(?=\S)(.+?)(?<=\S)~~/g, "$1");
   // 목록 기호는 가운뎃점으로, 수평선은 제거.
   out = out.replace(/^\s{0,3}[-*+]\s+/gm, "· ");
   out = out.replace(/^\s{0,3}(?:[-*_]\s*){3,}$/gm, "");

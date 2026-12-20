@@ -219,12 +219,23 @@ test("*기울임*과 ~~취소선~~은 토큰이 되고 곱셈·식별자의 기�
     { type: "bold", text: "굵게" },
   ]);
   // stripMarkdown과 같은 낱말 경계 규칙: 숫자·낱말 사이의 *, 공백으로 둘러싸인 *, _밑줄_은 서식이 아니다.
-  for (const text of ["2*3*4 계산", "a*b*c", "x * y * z", "my_var_name 과 _a_", "~/a ~/b 경로", "***"]) {
+  // 취소선은 안쪽 가장자리가 공백이면 서식이 아니다(한국어 늘임표 "좋아요~~ 그럼~~").
+  for (const text of ["2*3*4 계산", "a*b*c", "x * y * z", "my_var_name 과 _a_", "~/a ~/b 경로", "***", "좋아요~~ 그럼 내일 봐요~~", "~~ a ~~"]) {
     assert.ok(tokenizeInline(text).every((token) => token.type === "text"), text);
   }
   // 굵게가 먼저이고, 코드·주소 속 기호는 건드리지 않는다.
   assert.deepEqual(tokenizeInline("**굵게**").map((token) => token.type), ["bold"]);
   assert.deepEqual(tokenizeInline("`*a*` https://x.y/*b*").map((token) => token.type), ["code", "text", "link"]);
+});
+
+test("한 줄 안의 수식($$…$$, \\(…\\), \\[…\\])은 안의 *를 기울임으로 읽지 않고 글 하나로 남는다", () => {
+  // KaTeX(renderMathInElement)는 구분자를 한 글 노드 안에서 찾으므로 <em>이 수식을 가르면 원문이 그대로 남는다.
+  for (const text of ["$$(AB)^* = B^*A^*$$", "\\(f^*(x) = g^*(y)\\)", "\\[A^* + B^*C^*\\]", "앞 $$x^*y^*z$$ 뒤"]) {
+    assert.deepEqual(tokenizeInline(text), [{ type: "text", text }], text);
+  }
+  // 수식 밖의 서식은 그대로 읽고, 짝 없는 $$는 수식이 아니다.
+  assert.deepEqual(tokenizeInline("*밖* $$a^*b^*$$ **굵게**").map((token) => token.type), ["italic", "text", "bold"]);
+  assert.deepEqual(tokenizeInline("$$ 한 번만 *기울임*").map((token) => token.type), ["text", "italic"]);
 });
 
 test("사용자가 쓴 글에서는 기울임·취소선을 해석하지 않고 멘션만 고른다", () => {

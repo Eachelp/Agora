@@ -91,8 +91,11 @@
   // 사용자가 쓴 글(tokenizeMentions)은 위 패턴만 씁니다. 에이전트 답은 *기울임*·~~취소선~~을 더해 읽습니다.
   // 기울임은 서식 없이 복사(stripMarkdown)와 같은 낱말 경계 규칙입니다: 2*3*4, a*b*c, x * y * z 의 *는 서식이 아니고
   // _밑줄_은 파일 이름·식별자(my_var_name)와 구별되지 않아 읽지 않습니다.
+  // 취소선은 안쪽 가장자리가 공백이면 서식이 아닙니다(한국어 늘임표 "좋아요~~ 그럼~~").
+  // 한 줄 안의 수식(renderMathInElement 구분자와 같은 $$·\(·\[)은 마지막 대안이 통째로 삼킵니다. 안의 ^*(켤레)를 기울임으로
+  // 읽어 <em>이 글 노드를 가르면 KaTeX가 구분자를 찾지 못합니다. 삼킨 구간은 토큰으로 만들지 않고 글 조각에 그대로 남깁니다.
   const FORMAT_PATTERN = new RegExp(
-    `${INLINE_PATTERN.source}|(?<![\\p{L}\\p{N}*])\\*(?=\\S)([^*\\n]+?)(?<=\\S)\\*(?![\\p{L}\\p{N}*])|~~([^~\\n]+)~~`,
+    `${INLINE_PATTERN.source}|(?<![\\p{L}\\p{N}*])\\*(?=\\S)([^*\\n]+?)(?<=\\S)\\*(?![\\p{L}\\p{N}*])|~~(?=\\S)([^~\\n]+?)(?<=\\S)~~|(\\$\\$[^\\n]+?\\$\\$|\\\\\\([^\\n]+?\\\\\\)|\\\\\\[[^\\n]+?\\\\\\])`,
     "gu"
   );
 
@@ -131,6 +134,7 @@
     const tokens = [];
     let lastIndex = 0;
     for (const match of source.matchAll(FORMAT_PATTERN)) {
+      if (match[8]) continue; // 수식: lastIndex를 두어 앞뒤 글과 한 조각으로 잇는다.
       if (match.index > lastIndex) {
         tokens.push({ type: "text", text: source.slice(lastIndex, match.index) });
       }
