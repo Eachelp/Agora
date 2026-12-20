@@ -349,3 +349,30 @@ test("폴더가 git이라 받은 파일이 CRLF로 바뀌어 있어도(core.auto
   a.store.add(P, input("바뀐 기억"));
   assert.equal((await a.sync()).written, 1, "내용이 바뀌면 쓴다");
 });
+
+test("시계가 어긋난 기기: 시계가 앞선 기기가 만든 기억을 늦은 시계로 지워도, 시계가 늦은 기기의 고정도 양쪽에 남는다", async (t) => {
+  const HOUR = 3600000;
+  const { a, b } = setup(t);
+  // B의 시계가 1시간 빠르다. A가 10분 뒤(자기 시계로) 지워도 지움이 B의 만든 판보다 뒤가 되어야 한다.
+  b.at(HOUR);
+  const fast = b.store.add(P, input("시계가 빠른 기기가 만든 기억", { trust: "user" })).record;
+  await b.sync();
+  await a.sync();
+  a.at(10 * 60000);
+  assert.ok(a.store.markDeleted(P, fast.id));
+  assert.ok(a.store.get(P, fast.id).updatedAt > fast.updatedAt);
+  for (const d of [a, b, a]) await d.sync();
+  assert.equal(b.store.get(P, fast.id).status, "deleted");
+  assert.equal(a.store.get(P, fast.id).status, "deleted", "자기 기기에서도 되돌아가지 않는다");
+
+  // A의 시계가 9시간 늦다(듀얼 부팅의 RTC 시차). 늦은 시계의 고정이 다른 기기에 가고 자기 기기에서도 되돌아가지 않는다.
+  b.at(1000);
+  const slow = b.store.add(P, input("시계가 정상인 기기가 만든 기억", { trust: "user" })).record;
+  await b.sync();
+  await a.sync();
+  a.at(-9 * HOUR);
+  assert.ok(a.store.setPinned(P, slow.id, true));
+  for (const d of [a, b, a]) await d.sync();
+  assert.equal(b.store.get(P, slow.id).pinned, true);
+  assert.equal(a.store.get(P, slow.id).pinned, true, "자기 기기에서도 되돌아가지 않는다");
+});

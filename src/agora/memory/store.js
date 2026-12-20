@@ -203,7 +203,8 @@ function createMemoryStore({ dir, now = Date.now, onChange }) {
     const state = load(scope);
     const target = state.records.get(id);
     if (state.readOnly || target?.status !== "active") return null;
-    return putRecord(scope, state, { ...target, ...change, updatedAt: now() });
+    // 시계가 늦은 기기의 고치기·지우기가 동기화에서 옛 판에 지지 않게, 늘 지금 판보다 뒤의 때를 쓴다.
+    return putRecord(scope, state, { ...target, ...change, updatedAt: Math.max(now(), target.updatedAt + 1) });
   }
 
   const store = {
