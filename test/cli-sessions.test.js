@@ -123,7 +123,6 @@ test("지문이 다르면 세션을 버리고 전체를 보낸다(규칙·맥락
   const cases = [
     ["규칙", { rulesContext: "다른 규칙" }],
     ["프로젝트 맥락", { projectContext: "다른 맥락" }],
-    ["누적 요약", { memoryContext: "새 요약" }],
     ["확정된 결정", { workflowContext: "새 결정" }],
     ["모델", { agent: { ...CLAUDE, model: "opus", effort: "low" } }],
     ["노력", { agent: { ...CLAUDE, model: "haiku", effort: "high" } }],

@@ -191,7 +191,7 @@ test("프로젝트 공통 맥락은 해당 대화의 프롬프트에만 추가�
   assert.doesNotMatch(withoutContext, /프로젝트 공통 맥락/);
 });
 
-test("네 영역이 규칙 회색 맥락 결정보 순서로 나온다", () => {
+test("세 영역이 규칙·맥락·결정 순서로 나온다", () => {
   const prompt = buildAgentPrompt({
     agent: AGENTS[0],
     agents: AGENTS,
@@ -199,16 +199,13 @@ test("네 영역이 규칙 회색 맥락 결정보 순서로 나온다", () => {
     rulesContext: "규칙 A",
     projectContext: "개요 B",
     workflowContext: "결정 C",
-    memoryContext: "요약 D",
   });
   const rulesIdx = prompt.indexOf("현재 규칙");
   const contextIdx = prompt.indexOf("공통 맥락");
   const workflowIdx = prompt.indexOf("확정된 결정");
-  const memoryIdx = prompt.indexOf("누적 요약");
-  assert.ok(rulesIdx > -1 && contextIdx > -1 && workflowIdx > -1 && memoryIdx > -1);
+  assert.ok(rulesIdx > -1 && contextIdx > -1 && workflowIdx > -1);
   assert.ok(rulesIdx < contextIdx);
   assert.ok(contextIdx < workflowIdx);
-  assert.ok(workflowIdx < memoryIdx);
 });
 
 test("규칙이 비어 있으면 규칙 구역이 없다", () => {
@@ -218,39 +215,6 @@ test("규칙이 비어 있으면 규칙 구역이 없다", () => {
     messages: [{ author: "user", authorType: "user", text: "hi" }],
   });
   assert.doesNotMatch(prompt, /현재 규칙/);
-});
-
-test("전체가 상한을 넘으면 요약만 줄고 규칙과 맥락은 온전하다", () => {
-  const rules = "규칙".repeat(2000);
-  const context = "개요".repeat(2000);
-  const memory = "요약본문".repeat(5000);
-  const prompt = buildAgentPrompt({
-    agent: AGENTS[0],
-    agents: AGENTS,
-    messages: [{ author: "user", authorType: "user", text: "hi" }],
-    rulesContext: rules,
-    projectContext: context,
-    memoryContext: memory,
-  });
-  assert.ok(prompt.includes(rules));
-  assert.ok(prompt.includes(context));
-  assert.match(prompt, /누적 요약 앞부분은 생략됨/);
-});
-
-test("\uADDC\uCE59\uACFC \uAC1C\uC694\uAC00 \uC608\uC0B0\uC744 \uB2E4 \uC368\uBC84\uB9AC\uBA74 \uB204\uC801 \uC694\uC57D\uC744 \uC544\uC608 \uB123\uC9C0 \uC54A\uB294\uB2E4", () => {
-  const rules = "\uADDC".repeat(9000);
-  const context = "\uAC1C".repeat(9000);
-  const memory = "\uC694\uC57D\uBCF8\uBB38".repeat(500);
-  const prompt = buildAgentPrompt({
-    agent: AGENTS[0],
-    agents: AGENTS,
-    messages: [{ author: "user", authorType: "user", text: "hi" }],
-    rulesContext: rules,
-    projectContext: context,
-    memoryContext: memory,
-  });
-  assert.ok(!prompt.includes(memory));
-  assert.ok(!prompt.includes("\uD504\uB85C\uC81D\uD2B8 \uB204\uC801 \uC694\uC57D"));
 });
 
 test("토론 태그 지시문이 그대로 남아있다", () => {

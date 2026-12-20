@@ -60,7 +60,6 @@ function buildAgentPrompt({
   maxMessages = DEFAULT_MAX_MESSAGES,
   permissionMode = "chat",
   projectContext = "",
-  memoryContext = "",
   // 기억 블록의 항목 줄(글자 상한은 만드는 쪽이 맞춘다). 비었거나 공백뿐이면 프롬프트는 지금과 글자 하나 다르지 않다.
   memoryBlock = "",
   // 기억을 쓰는 차례인가(방이 정한다. 작업자는 아니다). 참이면 기억 블록 바로 뒤(블록이 비면 그 자리)에 REMEMBER 줄 안내를 넣는다.
@@ -253,7 +252,6 @@ function buildAgentPrompt({
   lines.push(permissionRule(permissionMode));
   lines.push("- 채팅에 어울리게 간결히 답하세요.");
   lines.push("- 대화에서 쓰인 언어로 답하세요.");
-  const MAX_CONTEXT_CHARS = 16000;
   const rules = isSimplify ? "" : String(rulesContext || "").trim();
   if (rules) {
     lines.push("");
@@ -276,28 +274,7 @@ function buildAgentPrompt({
     lines.push(workflow);
     lines.push("=== 확정된 결정과 진행 중 작업 끝 ===");
   }
-  const memoryFull = isSimplify ? "" : String(memoryContext || "").trim();
-  if (memoryFull) {
-    const usedSoFar = rules.length + context.length + workflow.length;
-    const budget = Math.max(0, MAX_CONTEXT_CHARS - usedSoFar);
-    // budget이 0이면 slice(-0)이 문자열 전체를 돌려주므로, 잘라내야 할 상황에
-    // 오히려 전부 들어갑니다. 0일 때는 요약을 아예 넣지 않습니다.
-    const memory = memoryFull.length <= budget
-      ? memoryFull
-      : budget > 0
-        ? `(누적 요약 앞부분은 생략됨)
-${memoryFull.slice(-budget)}`
-        : "";
-    if (memory) {
-      lines.push("");
-      lines.push("=== 프로젝트 누적 요약 ===");
-      lines.push(memory);
-      lines.push("=== 프로젝트 누적 요약 끝 ===");
-      lines.push("- 누적 요약에는 검증되지 않은 기록관 초안이 섞여 있습니다. 확정된 사실·결정·규칙으로 취급하지 말고, 원문 대화와 구분해 사용하세요.");
-    }
-  }
-  // 기억 블록은 누적 요약 바로 뒤에 두고 16,000자 공유 한도(usedSoFar)에는 넣지 않는다(넣으면 기억이 붙는 차례마다 누적 요약이
-  // 잘리는 정도가 달라진다). 기록관 출력은 다시 기억에 저장되므로 결론 종합·기록관·쉽게 설명에는 넣지 않는다(설계 8.1·8.3).
+  // 기억 블록은 워크플로 블록 바로 뒤에 둔다. 기록관 출력은 다시 기억에 저장되므로 결론 종합·기록관·쉽게 설명에는 넣지 않는다(설계 8.1·8.3).
   const [head, notice, end, guide] = MEMORY_FRAME;
   const blockText = isSimplify || isDiscussionSummary ? "" : String(memoryBlock || "").trim();
   if (blockText) lines.push("", head, notice, blockText, end);

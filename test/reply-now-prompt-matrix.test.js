@@ -4,6 +4,7 @@
 // 동시 작업 안내·계약, (2) 답할 메시지 뒤에 다른 답이 끝나 들어와 있는 빠른/독립 발언 턴의 "이번에 답할 메시지" 줄.
 // 이 시험은 그 밖의 모든 프롬프트가 main(v1.3.1)과 글자 하나까지 같음을 지킨다.
 // 예외: 자유 토론 발언(합의 규칙, 4단계 E1)과 미완성 토론 요약의 경고 문구는 그 줄만 바뀌어 해당 항목의 기준값을 현재 소스로 다시 만들었다.
+// 또 하나: 맥락이 있는 쪽(ctx1)은 누적 요약 입력을 뺐다(v1.15.0에서 AnchorMind와 함께 그 프롬프트 입구가 없어졌다). 그 칸의 기준값은 v1.14.1 소스에 같은 입력을 넣어 다시 만들었다.
 //
 //   A. buildAgentPrompt 조합표: 권한 3 × 맥락 × 질문 도구 × 전달·방송·병렬 계약 × 토론·종합·쉽게 설명 …
 //   B. 방(ChatRoom) 시나리오: @모두 연쇄·멘션 호출·이어 발언·멘션 없음·아무도 안 도는 방의 직접 답장·독립 발언·
@@ -54,7 +55,7 @@ function messageSets() {
 const PERMS = ["chat", "workspace-read", "workspace-write"];
 const CONTEXTS = [
   {},
-  { projectContext: "프로젝트 맥락", memoryContext: "누적 요약 ".repeat(40), rulesContext: "규칙 하나", workflowContext: "결정 하나" },
+  { projectContext: "프로젝트 맥락", rulesContext: "규칙 하나", workflowContext: "결정 하나" },
 ];
 
 function* matrixA() {
