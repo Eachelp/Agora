@@ -211,6 +211,7 @@ test("스킬을 붙인 사용자 메시지에는 그 스킬이 칩으로 보이�
     formatTime: () => "",
     renderTextWithMentions: (bubble, text) => { bubble.textContent = text; },
     makeCopyButton: () => document.createElement("button"),
+    makeMessageMenuButton: () => document.createElement("button"),
   };
   vm.createContext(context);
   vm.runInContext(rendererDeclarations("renderMessage", "makeSkillChips"), context);
