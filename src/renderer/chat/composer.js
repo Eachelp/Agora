@@ -270,8 +270,14 @@ function acceptMention(index) {
   composerInput.focus();
 }
 
+// Enter가 열린 목록의 항목을 고르는가. $ 목록은 방향키로 고른 뒤에만이다: 글 속 셸 변수($f·$USER) 뒤의 Enter는 전송이어야 한다. Tab은 늘 고른다.
+function mentionEnterPicks() {
+  return mentionState.kind !== "skill" || mentionState.picked;
+}
+
 function moveMentionSelection(delta) {
   if (!mentionState) return;
+  mentionState.picked = true;
   const count = mentionState.options.length;
   mentionState.index = (mentionState.index + delta + count) % count;
   [...mentionPopup.children].forEach((child, index) => {
@@ -333,9 +339,10 @@ function updateSkillPopup(caret, query) {
     closeMentionPopup();
     return;
   }
-  const previousAlias = mentionState?.kind === "skill" ? mentionState.options[mentionState.index]?.alias : null;
-  const keptIndex = options.findIndex((option) => option.alias === previousAlias);
-  mentionState = { kind: "skill", start: caret - query.length, query, options, index: keptIndex >= 0 ? keptIndex : 0 };
+  const previous = mentionState?.kind === "skill" ? mentionState : null;
+  const keptIndex = options.findIndex((option) => option.alias === previous?.options[previous.index]?.alias);
+  // 방향키로 고른 것은 같은 글을 다시 맞출 때(Enter 앞의 갱신, 낡은 목록 도착)만 남는다. 글자를 치면 다시 고르지 않은 상태.
+  mentionState = { kind: "skill", start: caret - query.length, query, options, index: keptIndex >= 0 ? keptIndex : 0, picked: Boolean(previous?.picked && previous.query === query && keptIndex >= 0) };
 
   mentionPopup.textContent = "";
   options.forEach((option, index) => {

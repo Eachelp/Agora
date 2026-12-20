@@ -190,7 +190,7 @@ test("F23 채팅 창은 새 창 열기를 모두 거절한다", () => {
   assert.deepEqual(handler({ url: "https://example.com/", disposition: "background-tab" }), { action: "deny" });
 });
 
-function loadMention(text, caret) {
+function loadMention(text, caret, extra = {}) {
   const listeners = {};
   const composerInput = {
     value: text,
@@ -203,7 +203,7 @@ function loadMention(text, caret) {
   const { context } = load(
     [
       "var mentionState = null;",
-      rendererDeclarations("closeMentionPopup", "updateMentionPopup", "acceptMention", "moveMentionSelection"),
+      rendererDeclarations("closeMentionPopup", "updateMentionPopup", "acceptMention", "moveMentionSelection", "mentionEnterPicks", "updateSkillPopup"),
       section('composerInput.addEventListener("keydown"', 'composerInput.addEventListener("blur"'),
     ].join("\n"),
     {
@@ -212,10 +212,11 @@ function loadMention(text, caret) {
       mentionTargets: () => [{ alias: "claude", label: "Claude", color: "#111", available: true }],
       autoresize() {},
       sendCurrentMessage() { sent += 1; },
+      ...extra,
     }
   );
-  const press = (key) => {
-    const event = { key, prevented: false, preventDefault() { this.prevented = true; } };
+  const press = (key, keys = {}) => {
+    const event = { key, ...keys, prevented: false, preventDefault() { this.prevented = true; } };
     listeners.keydown(event);
     return event;
   };
@@ -243,6 +244,26 @@ test("F19 캐럿이 그대로면 Enter가 멘션을 완성한다", () => {
   view.press("Enter");
   assert.equal(view.composerInput.value, "앞글 @claude  뒷글");
   assert.equal(view.sent(), 0);
+});
+
+test("F19 $ 스킬 목록: 방향키로 고르기 전의 Enter는 보내기, Shift+Enter는 줄바꿈이고 고른 뒤의 Enter가 스킬을 완성한다", () => {
+  const skillCatalog = { sessionId: "room", at: Date.now(), skills: [{ name: "review", description: "", provider: "claude" }] };
+  const view = loadMention("for f in *.md; do echo $re", 26, { skillCatalog, activeSessionId: "room", agentById: () => null });
+  view.context.updateMentionPopup();
+  assert.equal(view.context.mentionState.kind, "skill");
+
+  const newline = view.press("Enter", { shiftKey: true });
+  assert.equal(newline.prevented, false, "Shift+Enter는 줄바꿈이 그대로 일어난다");
+  assert.equal(view.composerInput.value, "for f in *.md; do echo $re");
+  const enter = view.press("Enter");
+  assert.equal(view.sent(), 1, "$re는 셸 글자일 수 있으니 Enter는 보낸다");
+  assert.equal(enter.prevented, true);
+  assert.equal(view.composerInput.value, "for f in *.md; do echo $re", "낱말을 스킬 이름으로 바꾸지 않는다");
+
+  view.press("ArrowDown");
+  view.press("Enter");
+  assert.equal(view.composerInput.value, "for f in *.md; do echo $review ", "방향키로 고른 뒤의 Enter는 고른다");
+  assert.equal(view.sent(), 1);
 });
 
 test("기울임·취소선·인용·표 정렬은 DOM 요소로 그리고 서식 없이 복사는 같은 기호를 걷는다", () => {

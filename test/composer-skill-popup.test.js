@@ -9,11 +9,11 @@ const { rendererDeclarations } = require("./source-helpers.cjs");
 const { FakeNode, makeDocument } = require("./question-fake-dom.cjs");
 
 const SKILLS = [
-  { name: "review", description: "코드를 검토한다. path 도 본다", provider: "claude", scope: "user" },
-  { name: "tools:lint", description: "린트를 돌린다", provider: "claude", scope: "plugin" },
-  { name: "deploy", description: "배포한다", provider: "codex", scope: "user" },
-  { name: "translate", description: "번역한다", provider: "agy", scope: "user" },
-  { name: "reread", description: "다시 읽는다", provider: "codex", scope: "user" },
+  { name: "review", description: "코드를 검토한다. path 도 본다", provider: "claude" },
+  { name: "tools:lint", description: "린트를 돌린다", provider: "claude" },
+  { name: "deploy", description: "배포한다", provider: "codex" },
+  { name: "translate", description: "번역한다", provider: "agy" },
+  { name: "reread", description: "다시 읽는다", provider: "codex" },
 ];
 
 function load({ skills = SKILLS } = {}) {
@@ -54,7 +54,7 @@ function load({ skills = SKILLS } = {}) {
   vm.createContext(context);
   vm.runInContext(rendererDeclarations(
     "agentById", "mentionTargets", "agentUnavailableReason", "agentUnavailableShort", "closeMentionPopup", "updateMentionPopup",
-    "acceptMention", "moveMentionSelection", "loadSkillCatalog", "updateSkillPopup",
+    "acceptMention", "moveMentionSelection", "mentionEnterPicks", "loadSkillCatalog", "updateSkillPopup",
   ), context);
   const type = async (value) => {
     input.value = value;
@@ -109,6 +109,25 @@ test("$로 열린 목록도 방향키로 고른다", async () => {
   ui.moveMentionSelection(1);
   ui.acceptMention(ui.mentionState.index);
   assert.equal(input.value, "$review ");
+});
+
+test("$ 목록은 방향키로 고르기 전에는 Enter가 고르지 않는다 — 글 속 셸 변수($f·$USER) 뒤의 Enter는 전송이다", async () => {
+  const { ui, type } = load();
+  await type("for f in *.md; do echo $re");
+  assert.equal(ui.mentionPopup.hidden, false, "이름이 맞는 스킬이 있어 목록은 열린다");
+  assert.equal(ui.mentionEnterPicks(), false, "고르지 않았으면 Enter는 목록을 지나쳐 전송으로 간다");
+  ui.moveMentionSelection(1);
+  assert.equal(ui.mentionEnterPicks(), true, "방향키로 고른 뒤에는 Enter가 그 항목을 고른다");
+  ui.updateMentionPopup(); // chat.js의 keydown은 Enter 앞에서 목록을 한 번 더 맞춘다. 같은 글이면 고른 것이 남는다.
+  assert.equal(ui.mentionEnterPicks(), true);
+  await type("for f in *.md; do echo $rev");
+  assert.equal(ui.mentionEnterPicks(), false, "글자를 더 치면 다시 고르지 않은 상태");
+});
+
+test("@ 목록의 Enter는 그대로 고른다", async () => {
+  const { ui, type } = load();
+  await type("@cl");
+  assert.equal(ui.mentionEnterPicks(), true);
 });
 
 test("값·이메일·낱말 가운데의 $는 목록을 열지 않고 읽지도 않는다", async () => {
@@ -196,7 +215,7 @@ test("스킬을 붙인 사용자 메시지에는 그 스킬이 칩으로 보이�
 
   const withSkills = context.renderMessage({
     id: "m1", authorType: "user", author: "user", text: "$review 봐줘", ts: 1,
-    skills: [{ name: "review", description: "코드를 검토한다", provider: "claude", scope: "user" }, { name: "x", provider: "agy" }],
+    skills: [{ name: "review", description: "코드를 검토한다", provider: "claude" }, { name: "x", provider: "agy" }],
   });
   const chips = withSkills.querySelectorAll(".message-skill");
   assert.deepEqual(chips.map((chip) => chip.textContent), ["$review · Claude", "$x · agy"], "참가자 이름이 없으면 공급자 id");

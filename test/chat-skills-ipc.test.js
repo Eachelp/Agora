@@ -66,7 +66,7 @@ test("목록: chat:skills:list는 세 CLI와 방의 작업 폴더 스킬을 경�
   const result = await invoke("chat:skills:list", { sessionId: created.session.meta.id });
   assert.equal(result.ok, true, result.error);
   assert.deepEqual(result.skills.map((skill) => skill.name).sort(), ["deploy", "local-only", "review"]);
-  for (const skill of result.skills) assert.deepEqual(Object.keys(skill).sort(), ["description", "name", "provider", "scope"], "경로는 화면에 가지 않는다");
+  for (const skill of result.skills) assert.deepEqual(Object.keys(skill).sort(), ["description", "name", "provider"], "경로는 화면에 가지 않는다");
 });
 
 test("보내기: 글의 $이름이 스킬이면 내용이 그 메시지에 붙고, 글은 그대로이며 본문의 @호출은 일어나지 않는다", async (t) => {
@@ -90,7 +90,7 @@ test("보내기: 글의 $이름이 스킬이면 내용이 그 메시지에 붙�
   // 지침 본문과 스킬 폴더 경로는 main에 둔다: 새로 오는 메시지와 방을 다시 열 때의 전체 상태 모두 칩에 필요한 칸만 보낸다.
   const reopened = (await invoke("chat:sessions:select", { sessionId })).session.messages.find((message) => message.authorType === "user");
   for (const message of [user, reopened]) {
-    assert.deepEqual(Object.keys(message.skills[0]).sort(), ["description", "name", "provider", "scope"]);
+    assert.deepEqual(Object.keys(message.skills[0]).sort(), ["description", "name", "provider"]);
     assert.doesNotMatch(JSON.stringify(message), /검토 지침|스킬 폴더|agora-skills-home/);
   }
 });

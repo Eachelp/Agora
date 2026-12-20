@@ -10,6 +10,8 @@ const { maskNonCallingText } = require("./chat-mention");
 
 const MAX_SKILLS = 600;
 const MAX_DEPTH = 4;
+// 한 번 찾을 때 열어 보는 폴더 수의 상한. 큰 링크 폴더나 SKILL.md 없는 폴더 더미를 따라가도 main이 동기로 오래 멈추지 않게 한다.
+const MAX_DIRS = 2000;
 // 스킬 하나의 본문 상한. 붙인 스킬은 그 메시지가 대화 창에 있는 동안 매 차례 프롬프트에 실리므로 넘치면 앞부분만 넣는다.
 const MAX_SKILL_BYTES = 48 * 1024;
 const MAX_SKILLS_PER_MESSAGE = 4;
@@ -81,9 +83,11 @@ function parseSkill(text) {
 
 // 스킬 폴더(SKILL.md가 든 폴더)를 찾는다. 심볼릭 링크·정션(npx skills가 만든다)도 따라가되, 링크가 가리키는 실제 폴더는
 // 한 번만 본다(링크가 위쪽 폴더를 가리켜 맴도는 것을 막는다). realpath는 Windows에서 느려 링크에만 쓴다.
+// scan은 { visited, dirs }: 링크로 본 실제 폴더와 지금까지 연 폴더 수(MAX_DIRS에서 멈춘다)를 뿌리들 사이에 함께 센다.
 // SKILL.md 자체는 보통 파일이어야 한다: 작업 폴더는 저장소에서 오므로 링크로 다른 파일을 가리키게 해 둘 수 있다.
-function findSkillFiles(dir, visited, maxDepth = MAX_DEPTH, depth = 0, found = []) {
-  if (depth > maxDepth || found.length >= MAX_SKILLS) return found;
+function findSkillFiles(dir, scan, maxDepth = MAX_DEPTH, depth = 0, found = []) {
+  if (depth > maxDepth || found.length >= MAX_SKILLS || scan.dirs >= MAX_DIRS) return found;
+  scan.dirs += 1;
   let entries;
   try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return found; }
   if (depth > 0 && entries.some((entry) => entry.name === "SKILL.md" && entry.isFile())) {
@@ -96,13 +100,13 @@ function findSkillFiles(dir, visited, maxDepth = MAX_DEPTH, depth = 0, found = [
     if (entry.isSymbolicLink()) {
       try {
         const real = fs.realpathSync(child);
-        if (visited.has(real) || !fs.statSync(real).isDirectory()) continue;
-        visited.add(real);
+        if (scan.visited.has(real) || !fs.statSync(real).isDirectory()) continue;
+        scan.visited.add(real);
       } catch { continue; }
     } else if (!entry.isDirectory()) {
       continue;
     }
-    findSkillFiles(child, visited, maxDepth, depth + 1, found);
+    findSkillFiles(child, scan, maxDepth, depth + 1, found);
   }
   return found;
 }
@@ -135,9 +139,9 @@ function readSkillFile(file, limit) {
 function discoverSkills({ env = process.env, home = os.homedir(), workspace = null } = {}) {
   const skills = [];
   const names = new Set();
-  const visited = new Set();
+  const scan = { visited: new Set(), dirs: 0 };
   for (const root of skillRoots({ env, home, workspace })) {
-    for (const file of findSkillFiles(root.dir, visited, root.depth)) {
+    for (const file of findSkillFiles(root.dir, scan, root.depth)) {
       if (skills.length >= MAX_SKILLS) return skills;
       let parsed;
       try { parsed = parseSkill(readSkillFile(file, 8192).text); } catch { continue; }
@@ -146,15 +150,15 @@ function discoverSkills({ env = process.env, home = os.homedir(), workspace = nu
       const name = root.scope === "plugin" && !base.includes(":") ? `${cleanName(pluginName(root.dir, file))}:${base}` : base;
       if (names.has(name.toLowerCase())) continue;
       names.add(name.toLowerCase());
-      skills.push({ name, description: parsed.description.slice(0, 300), provider: root.provider, scope: root.scope, file });
+      skills.push({ name, description: parsed.description.slice(0, 300), provider: root.provider, file });
     }
   }
   return skills;
 }
 
 // 화면에 보내는 목록 항목: 파일 경로는 main만 안다.
-function publicSkill({ name, description, provider, scope }) {
-  return { name, description, provider, scope };
+function publicSkill({ name, description, provider }) {
+  return { name, description, provider };
 }
 
 // 프롬프트에 붙일 한 스킬의 블록. 읽지 못하면 null(그 스킬은 붙이지 않는다).

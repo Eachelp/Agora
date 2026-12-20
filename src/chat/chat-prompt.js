@@ -429,8 +429,10 @@ ${memoryFull.slice(-budget)}`
       }
       lines.push("=== 최근 대화 ===");
     }
-    // 붙인 스킬($이름)의 지침은 대화 창 안에서 가장 나중에 붙인 메시지 것만 싣는다. 메시지마다 쌓이면 매 차례 프롬프트가 불어난다.
-    const skillHolder = isDiscussionSummary ? null : recent.findLast((message) => message.skills?.length > 0);
+    // 붙인 스킬($이름)의 지침은 가장 나중의 사용자 메시지에 붙은 것만 싣는다("이번 요청에 적용"하는 지침이라, 사용자가 다음 말을 하면 따라가지 않는다).
+    // 그 말에 이어지는 참가자들의 차례에는 계속 실린다.
+    const lastUser = isDiscussionSummary ? null : recent.findLast((message) => message.authorType === "user");
+    const skillHolder = lastUser?.skills?.length > 0 ? lastUser : null;
     for (const message of recent) {
       lines.push(`[${speakerLabel(message, agentsById)}] ${String(message.text || "")}${attachmentSuffix(message)}`);
       if (message === skillHolder) for (const skill of message.skills) lines.push(skill.block);

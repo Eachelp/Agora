@@ -667,7 +667,7 @@ composerInput.addEventListener("keydown", (event) => {
       moveMentionSelection(-1);
       return;
     }
-    if (event.key === "Tab" || event.key === "Enter") {
+    if (event.key === "Tab" || (event.key === "Enter" && mentionEnterPicks())) {
       event.preventDefault();
       acceptMention(mentionState.index);
       return;

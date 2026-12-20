@@ -45,8 +45,6 @@ test("목록: 세 CLI의 폴더와 플러그인·프로젝트 스킬을 읽고, 
   assert.equal(byName.review.provider, "claude", "같은 이름이면 Claude 쪽이 먼저");
   assert.equal(byName.deploy.provider, "codex");
   assert.equal(byName.translate.provider, "agy");
-  assert.equal(byName["tools:lint"].scope, "plugin");
-  assert.equal(byName["local-only"].scope, "project");
   assert.equal(byName.review.description, "코드를 검토한다");
 });
 
@@ -56,7 +54,7 @@ test("목록: 화면으로 가는 항목에는 파일 경로가 없다", (t) => 
   const skills = discoverSkills({ env: {}, home });
   assert.ok(skills.every((skill) => typeof skill.file === "string"), "main은 경로를 안다");
   for (const skill of skills.map(publicSkill)) {
-    assert.deepEqual(Object.keys(skill).sort(), ["description", "name", "provider", "scope"]);
+    assert.deepEqual(Object.keys(skill).sort(), ["description", "name", "provider"]);
   }
 });
 
@@ -96,6 +94,16 @@ test("목록: 링크로 걸린 SKILL.md는 스킬로 읽지 않는다(저장소�
     ? { name: entry.name, isFile: () => false, isDirectory: () => false, isSymbolicLink: () => true }
     : entry)));
   assert.deepEqual(discoverSkills({ env: {}, home }), []);
+});
+
+test("목록: 열어 보는 폴더 수에 상한이 있다 — SKILL.md 없는 폴더가 끝없이 이어져도(큰 링크 폴더) main이 오래 멈추지 않는다", (t) => {
+  const home = fakeHome(t);
+  let opened = 0;
+  // 어느 폴더를 열어도 하위 폴더 8개가 나오는 가짜 트리: 깊이 4만 가도 4천 개가 넘는다.
+  const entries = Array.from({ length: 8 }, (_, index) => ({ name: `d${index}`, isFile: () => false, isDirectory: () => true, isSymbolicLink: () => false }));
+  t.mock.method(fs, "readdirSync", () => { opened += 1; return entries; });
+  assert.deepEqual(discoverSkills({ env: {}, home }), []);
+  assert.ok(opened <= 2000, `연 폴더 ${opened}개`);
 });
 
 test("붙이기: $이름이 정확히 같은 스킬만 붙고, 내용은 본문과 스킬 폴더를 담는다", (t) => {
@@ -162,7 +170,7 @@ test("붙이기: 읽지 못하는 스킬은 붙이지 않는다(칩도 달리지
 
 // ---- 방: 붙인 스킬이 프롬프트에 어떻게 실리는가 ----
 
-const skillEntry = (name, block) => ({ name, provider: "claude", scope: "user", block });
+const skillEntry = (name, block) => ({ name, provider: "claude", block });
 
 test("방: 붙인 스킬 내용은 그 메시지 글 밖에 실려, 글에 든 @호출을 일으키지 않고 글도 그대로다", async () => {
   const { room, calls } = makeRoom({ ids: ["claude", "codex"] });
@@ -177,31 +185,38 @@ test("방: 붙인 스킬 내용은 그 메시지 글 밖에 실려, 글에 든 @
   assert.equal(room.messages.find((message) => message.id === entry.id).skills[0].name, "review");
 });
 
-test("방: 스킬은 가장 나중에 붙인 메시지 것만 이어지는 차례의 프롬프트에 싣는다", async () => {
+test("방: 스킬은 그것을 붙인 사용자 메시지가 가장 나중일 때만 실린다: 같은 차례의 이어지는 답에는 실리고 다음 사용자 메시지에는 안 실린다", async () => {
   const { room, calls } = makeRoom({ ids: ["claude"] });
   room.sendUserMessage({ text: "@claude $one 먼저", skills: [skillEntry("one", "BLOCK-ONE")] });
   await settle();
   calls[0].finish("답1");
   await settle();
-  room.sendUserMessage({ text: "@claude 스킬 없이 이어서" });
+  room.sendUserMessage({ text: "@claude README 번역해 줘" });
   await settle();
-  assert.match(calls[1].prompt, /BLOCK-ONE/, "뒤 메시지에 스킬이 없으면 앞 것이 이어진다");
+  assert.doesNotMatch(calls[1].prompt, /BLOCK-ONE/, "다음 사용자 메시지의 요청에 앞 스킬 지침이 따라붙지 않는다");
   calls[1].finish("답2");
   await settle();
   room.sendUserMessage({ text: "@claude $two 이번엔", skills: [skillEntry("two", "BLOCK-TWO")] });
   await settle();
   assert.match(calls[2].prompt, /BLOCK-TWO/);
-  assert.doesNotMatch(calls[2].prompt, /BLOCK-ONE/, "스킬 내용이 메시지마다 쌓이지 않는다");
+  assert.doesNotMatch(calls[2].prompt, /BLOCK-ONE/);
+
+  const agent = { id: "claude", name: "claude", aliases: ["claude"] };
+  const messages = [
+    { id: "u1", authorType: "user", author: "user", text: "$one 먼저", skills: [skillEntry("one", "BLOCK-ONE")] },
+    { id: "a1", authorType: "agent", author: "codex", text: "다른 참가자의 답" },
+  ];
+  assert.match(buildAgentPrompt({ agent, agents: [agent], messages }), /BLOCK-ONE/, "사용자 글 뒤에 참가자 답이 이어져도 같은 차례다");
 });
 
 test("방: 대화가 길어 앞부분을 요약해 두어도 최근 대화 안의 스킬 내용은 그대로 실린다", () => {
   const agent = { id: "claude", name: "claude", aliases: ["claude"] };
   const messages = Array.from({ length: 30 }, (_, index) => ({
     id: `m${index}`, authorType: index % 2 === 0 ? "user" : "agent", author: index % 2 === 0 ? "user" : "claude", text: `말 ${index}`,
-    ...(index === 26 ? { skills: [skillEntry("review", "BLOCK-LONG")] } : {}),
+    ...(index === 28 ? { skills: [skillEntry("review", "BLOCK-LONG")] } : {}),
   }));
   const prompt = buildAgentPrompt({ agent, agents: [agent], messages });
   assert.match(prompt, /=== 이전 대화 압축 기록 ===/, "요약 창이 켜진 길이");
-  assert.match(prompt, /\[User\] 말 26\nBLOCK-LONG\n/);
+  assert.match(prompt, /\[User\] 말 28\nBLOCK-LONG\n/);
   assert.equal(prompt.split("BLOCK-LONG").length, 2, "한 번만");
 });
