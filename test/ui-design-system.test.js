@@ -7,6 +7,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const { UI_THEME_KEYS } = require("../src/appearance-settings.js");
 
 const SRC = path.join(__dirname, "..", "src");
 const walk = (ext) => fs.readdirSync(SRC, { recursive: true })
@@ -68,6 +69,8 @@ const withoutQuoted = (value) => value.replace(/"[^"]*"|'[^']*'|url\([^)]*\)/g, 
 // 렌더러가 style.setProperty로 채워서 CSS에는 정의가 없는 변수. 이 밖의 var(--x)는 어떤 CSS가 --x:로 정의해야 한다.
 // (--fill·--bar·--sidebar-width는 chat.css가 기본값을 정의하므로 여기에 두지 않는다.)
 const SET_BY_JS = ["--user-font", "--agent-color", "--agent-bg"];
+// 사용자 7색은 applyUiTheme가 --ui-<이름>으로 채우고, app-theme.css의 밝은 :root가 var(--ui-<이름>, 기본값)으로 받는다.
+const UI_VARS = UI_THEME_KEYS.map((key) => `--ui-${key}`);
 
 test("CSS를 읽었고 선언을 풀었다(규칙 시험이 빈 손으로 통과하지 않는다)", () => {
   for (const file of ["app-theme.css", "chat.css", "settings.css"]) assert.ok(DECLS[file]?.length > 50, `${file} 선언이 50개 미만이다`);
@@ -92,7 +95,7 @@ test("app-theme.css 밖의 CSS는 font-size에 px 리터럴을 쓰지 않는다"
 
 test("var(--x)는 CSS가 정의한 변수이거나 렌더러가 채우는 변수만 가리킨다", () => {
   const defined = new Set(FILES.flatMap((file) => DECLS[file].filter(({ prop }) => prop.startsWith("--")).map(({ prop }) => prop)));
-  const undef = (value) => [...value.matchAll(/var\(\s*(--[\w-]+)/g)].map((match) => match[1]).filter((name) => !defined.has(name) && !SET_BY_JS.includes(name));
+  const undef = (value) => [...value.matchAll(/var\(\s*(--[\w-]+)/g)].map((match) => match[1]).filter((name) => !defined.has(name) && !SET_BY_JS.includes(name) && !UI_VARS.includes(name));
   assert.deepEqual(scan(FILES, ({ value }) => undef(value).length > 0 && `${undef(value).join(", ")}가 어느 CSS에도 정의되지 않았다`), []);
 });
 
@@ -100,4 +103,5 @@ test("렌더러가 채우는 변수 목록의 항목은 실제로 JS가 채운�
   const scripts = walk(".js").map(read).join("\n");
   const stale = SET_BY_JS.filter((name) => !new RegExp(`setProperty\\(\\s*["'\`]${name}["'\`]`).test(scripts));
   assert.deepEqual(stale, [], "setProperty로 채우지 않는 항목은 목록에서 뺀다");
+  assert.ok(scripts.includes("setProperty(`--ui-${key}`"), "applyUiTheme가 --ui-<이름>을 채운다");
 });
