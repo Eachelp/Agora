@@ -82,7 +82,7 @@ function renderOptionalFeatures() {
     label.append(text, toggle, knob);
     const grid = createElement("div", "control-grid");
     grid.append(label);
-    const wrap = createElement("div", "optional-feature");
+    const wrap = createElement("div");
     wrap.append(grid);
     let detail = null;
     const syncDetail = () => {

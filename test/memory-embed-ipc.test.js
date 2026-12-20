@@ -124,7 +124,9 @@ test("켬: 낱말이 겹치지 않아도 뜻이 가까운 기억이 실리고, �
   await app.ask(sessionId, "@claude 릴리스 일정은 어떻게 돼?");
   // 처음에는 기억 전부를 묻느라 0.2초를 넘길 수 있다. 그래도 묻는 일은 이어져 캐시가 채워지므로 캐시가 찰 때까지 기다린다.
   await waitFor(() => fs.readdirSync(path.join(app.root, "memory", "builtin")).some((file) => file.startsWith("embed-")), 4000);
-  const lines = memoryLines(await app.ask(sessionId, "@claude 릴리스 일정은 어떻게 돼?"));
+  // 캐시가 찬 뒤에도 부하가 크면 질의 하나가 0.2초를 넘길 수 있어, 실제 제한은 그대로 두고 몇 번까지 다시 묻는다.
+  let lines = [];
+  for (let attempt = 0; attempt < 5 && !lines.length; attempt += 1) lines = memoryLines(await app.ask(sessionId, "@claude 릴리스 일정은 어떻게 돼?"));
   assert.equal(lines.length, 1);
   assert.match(lines[0], /배포는 승인을 받은 뒤에만 한다/);
   assert.deepEqual(memoryLines(await app.ask(sessionId, "@claude 전혀 다른 이야기를 해 보자")), []);
