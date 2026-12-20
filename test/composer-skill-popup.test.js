@@ -150,14 +150,16 @@ test("목록은 한 번 읽어 두고 타자마다 다시 읽지 않는다. 10�
   assert.deepEqual(requests, ["room-1", "room-1"], "새로 만든 스킬이 곧 보인다");
 });
 
-test("목록이 낡아 다시 읽는 동안에도 열린 목록은 닫히지 않아 Enter로 고를 수 있다", async () => {
+test("목록이 낡아 다시 읽는 동안에도 열린 목록은 닫히지 않고 방향키로 고른 것이 남는다", async () => {
   const { ui, input, type, clock, names } = load();
   await type("$rev");
+  ui.moveMentionSelection(1);
   clock.now += 11_000;
-  // chat.js의 keydown은 Enter·Tab 앞에서 목록을 한 번 더 맞춘다. 이때 닫히면 Enter가 전송으로 샌다.
+  // chat.js의 keydown은 Enter·Tab 앞에서 목록을 한 번 더 맞춘다. 이때 닫히면 고른 것이 사라져 Enter가 전송으로 간다.
   ui.updateMentionPopup();
   assert.equal(ui.mentionPopup.hidden, false);
   assert.deepEqual(names(), ["$review"]);
+  assert.equal(ui.mentionEnterPicks(), true);
   ui.acceptMention(ui.mentionState.index);
   assert.equal(input.value, "$review ");
 });

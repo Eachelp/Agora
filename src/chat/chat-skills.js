@@ -12,7 +12,7 @@ const MAX_SKILLS = 600;
 const MAX_DEPTH = 4;
 // 한 번 찾을 때 열어 보는 폴더 수의 상한. 큰 링크 폴더나 SKILL.md 없는 폴더 더미를 따라가도 main이 동기로 오래 멈추지 않게 한다.
 const MAX_DIRS = 2000;
-// 스킬 하나의 본문 상한. 붙인 스킬은 그 메시지가 대화 창에 있는 동안 매 차례 프롬프트에 실리므로 넘치면 앞부분만 넣는다.
+// 스킬 하나의 본문 상한. 붙인 스킬은 그 메시지에 이어지는 차례마다 프롬프트에 실리므로 넘치면 앞부분만 넣는다.
 const MAX_SKILL_BYTES = 48 * 1024;
 const MAX_SKILLS_PER_MESSAGE = 4;
 const SKIP_DIRS = new Set([".git", "node_modules", "__pycache__", ".venv"]);
@@ -191,7 +191,7 @@ function skillNamesIn(text) {
   return names;
 }
 
-// 보낼 글에서 부른 스킬을 찾아 읽는다: [{ name, provider, scope, block }]. $이름이 없으면 폴더를 열지 않는다.
+// 보낼 글에서 부른 스킬을 찾아 읽는다: [{ name, description, provider, block }]. $이름이 없으면 폴더를 열지 않는다.
 function attachSkills(text, options) {
   const names = skillNamesIn(text);
   if (names.length === 0) return [];

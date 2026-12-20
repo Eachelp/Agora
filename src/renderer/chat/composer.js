@@ -290,7 +290,7 @@ function moveMentionSelection(delta) {
 // 입력창에서 $이름까지 쓰면 Claude·Codex·AGY의 스킬 가운데 이름이 맞는 것을 보인다. 고르면 $이름이 글에 들어가고,
 // 보낼 때 main이 그 스킬의 내용을 메시지에 붙인다(스킬 파일은 읽기만 한다).
 // 목록은 방마다 다르다(프로젝트 작업 폴더의 스킬이 더해진다). 새로 만든 스킬이 곧 보이도록 10초가 지나면 다시 읽는다.
-// 같은 방이면 읽는 동안 낡은 목록을 그대로 쓴다(비우면 열려 있던 목록이 닫혀 Enter가 전송으로 샌다). 도착하면 입력창에 아직 있을 때만 다시 맞춘다.
+// 같은 방이면 읽는 동안 낡은 목록을 그대로 쓴다(비우면 열려 있던 목록이 닫혀 방향키로 고른 것이 사라진다). 도착하면 입력창에 아직 있을 때만 다시 맞춘다.
 function loadSkillCatalog(sessionId) {
   const catalog = { sessionId, at: Date.now(), skills: skillCatalog?.sessionId === sessionId ? skillCatalog.skills : [] };
   skillCatalog = catalog;
@@ -319,7 +319,7 @@ function makeSkillChips(skills) {
   return wrap;
 }
 
-// 이름만 본다. 설명까지 찾으면 $PATH 같은 글자에서 Enter가 스킬을 고르는 쪽으로 샌다. 앞부분이 맞는 것이 먼저, 60개까지(스크롤).
+// 이름만 본다. 설명까지 찾으면 $PATH 같은 글자에도 목록이 괜히 뜬다. 앞부분이 맞는 것이 먼저, 60개까지(스크롤).
 function updateSkillPopup(caret, query) {
   if (skillCatalog?.sessionId !== activeSessionId || Date.now() - skillCatalog.at > 10_000) loadSkillCatalog(activeSessionId);
   const needle = query.toLowerCase();
