@@ -116,6 +116,27 @@ test("토론 컨텍스트가 자율 종료 신호와 함께 들어간다", () =>
   assert.match(prompt, /CODEPET_DISCUSSION:CONCLUDE/);
 });
 
+test("자유 토론 프롬프트는 CONCLUDE가 제안이고 전원 AGREE가 필요하며 PASS는 동의가 아니라고 알린다", () => {
+  const free = (discussion) => buildAgentPrompt({
+    agent: AGENTS[0],
+    agents: AGENTS,
+    messages: [message("user", "주제", "user")],
+    discussion,
+  });
+  const plain = free({ turn: 1, maxTurns: 9, proposal: false });
+  assert.match(plain, /다른 참가자 전원이 AGREE해야 끝납니다/);
+  assert.match(plain, /PASS\(동의로 세지 않음\)/);
+  assert.doesNotMatch(plain, /결론 제안이 동의를 기다립니다/);
+  assert.match(free({ turn: 2, maxTurns: 9, proposal: true }), /결론 제안이 동의를 기다립니다/);
+
+  // 구조화 토론의 순서·종료 규칙은 그대로다: 합의 문구가 붙지 않는다.
+  const structured = free({
+    turn: 3, maxTurns: 9, presetId: "shaping", role: { name: "종합", charter: "정리" },
+    cycle: 1, cycleBudget: 1, step: 3, stepCount: 3, finalStep: true, proposal: true,
+  });
+  assert.doesNotMatch(structured, /전원이 AGREE|결론 제안이 동의를 기다립니다/);
+});
+
 test("첨부가 있는 메시지는 첨부 이름이 함께 표기된다", () => {
   const prompt = buildAgentPrompt({
     agent: AGENTS[0],

@@ -86,6 +86,9 @@ test("keepCalling을 켜도 토론 턴과 작업자 턴은 다른 참가자를 �
   await settle();
   assert.match(discussion.calls[0].prompt, /추가 호출할 수 없습니다/);
   discussion.calls[0].finish("의견입니다.\n[[CODEPET_DISCUSSION:CONCLUDE]]");
+  await settle();
+  assert.match(discussion.calls[1].prompt, /추가 호출할 수 없습니다/);
+  discussion.calls[1].finish("동의합니다.\n[[CODEPET_DISCUSSION:AGREE]]");
   await started;
 
   const { room, calls } = withLead({ keepCalling: true });

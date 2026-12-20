@@ -12,9 +12,9 @@ const os = require("node:os");
 const path = require("node:path");
 const { ChatRoom } = require("../src/chat/chat-room");
 const { createChatFeature } = require("../src/chat/chat-ipc");
+const { consensusReply } = require("./discussion-helpers.cjs");
 
 const CONTINUE = "[[CODEPET_DISCUSSION:CONTINUE]]";
-const CONCLUDE = "[[CODEPET_DISCUSSION:CONCLUDE]]";
 const tick = (ms = 10) => new Promise((resolve) => setTimeout(resolve, ms));
 async function waitFor(condition, timeoutMs = 4000) {
   const start = Date.now();
@@ -149,7 +149,7 @@ test("F81: 자동 기록은 끝난 그 토론 구간만 근거로 삼고, 앞선
   const prompts = [];
   const app = startApp(mkRoot(t), ({ agent, prompt }) => {
     prompts.push({ agentId: agent.id, prompt });
-    return done({ ok: true, text: isRecord(prompt) ? "기록 본문" : `의견 ${CONCLUDE}` });
+    return done({ ok: true, text: isRecord(prompt) ? "기록 본문" : consensusReply(prompt) });
   });
   t.after(() => app.quit());
   const { sessionId } = await newProjectSession(app);
@@ -216,7 +216,7 @@ test("F190: 결론 직후 자동 기록이 앱 종료로 끊기면 다음에 그
   const app = startApp(root, ({ prompt }) => {
     calls.push(prompt);
     if (isRecord(prompt)) return never();
-    return done({ ok: true, text: `의견 ${CONCLUDE}` });
+    return done({ ok: true, text: consensusReply(prompt) });
   });
   const { sessionId } = await newProjectSession(app);
   await app.invoke("chat:send", { sessionId, text: "@claude 기록주제DDD" });
@@ -257,7 +257,7 @@ test("F190: 앱 종료가 아닌 실패는 다시 시도하지 않고 대화에 
   const calls = [];
   const app = startApp(root, ({ prompt }) => {
     calls.push(prompt);
-    return isRecord(prompt) ? done({ ok: false, error: "실행 실패" }) : done({ ok: true, text: `의견 ${CONCLUDE}` });
+    return isRecord(prompt) ? done({ ok: false, error: "실행 실패" }) : done({ ok: true, text: consensusReply(prompt) });
   });
   t.after(() => app.quit());
   const { sessionId } = await newProjectSession(app);

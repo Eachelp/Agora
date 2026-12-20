@@ -12,6 +12,7 @@ const path = require("node:path");
 const { createChatFeature } = require("../src/chat/chat-ipc");
 const { UNCATEGORIZED_PROJECT_ID } = require("../src/agora/project-store");
 const { waitFor } = require("./question-helpers.cjs");
+const { consensusReply } = require("./discussion-helpers.cjs");
 const { startFakeAnchorMind, createTestAnchorMind, memoryFragment } = require("./anchormind-helpers.cjs");
 const { chatIpcSource } = require("./source-helpers.cjs");
 
@@ -30,7 +31,6 @@ function fakeRecord(id, name, aliases) {
   };
 }
 
-const CONCLUDE = "[[CODEPET_DISCUSSION:CONCLUDE]]";
 const RECORD = JSON.stringify({
   summary: "배포는 승인을 받은 뒤에만 한다고 정했다.",
   decisions: [
@@ -43,7 +43,7 @@ const RECORD = JSON.stringify({
 // 실제 앱처럼 createChatFeature에 입구(anchorMind)를 넘긴다. 안 넘기면 기존 시험이 쓰는 모양이다.
 // runAgent는 기록관 차례에만 RECORD를, "실패시험"이 든 프롬프트에는 실패를, 그 밖에는 answer()를 주고, 받은 프롬프트를 prompts에 쌓는다.
 // 창은 보낸 알림만 모으고, 폴더 대화 상자는 받은 인자를 dialogCalls에 쌓는다. 같은 저장소를 다시 열려면 root를 넘긴다.
-function makeApp(t, anchorMind, answer = () => `의견 ${CONCLUDE}`, root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "agora-anchormind-ipc-")))) {
+function makeApp(t, anchorMind, answer = consensusReply, root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "agora-anchormind-ipc-")))) {
   const records = [fakeRecord("claude", "Claude", ["claude"]), fakeRecord("codex", "GPT", ["gpt", "codex"])];
   const handlers = new Map();
   const sent = [];
@@ -73,7 +73,7 @@ function makeApp(t, anchorMind, answer = () => `의견 ${CONCLUDE}`, root = fs.r
     runAgent: ({ prompt }) => {
       prompts.push(prompt);
       const failing = prompt.includes("실패시험");
-      return { promise: Promise.resolve(failing ? { ok: false, error: "시험용 실패", text: "" } : { ok: true, text: prompt.includes("토론 기록자") ? RECORD : answer() }), cancel: () => {} };
+      return { promise: Promise.resolve(failing ? { ok: false, error: "시험용 실패", text: "" } : { ok: true, text: prompt.includes("토론 기록자") ? RECORD : answer(prompt) }), cancel: () => {} };
     },
     anchorMind,
   });

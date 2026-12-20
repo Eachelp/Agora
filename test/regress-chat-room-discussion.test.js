@@ -10,6 +10,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { ChatRoom } = require("../src/chat/chat-room");
 const { createChatFeature } = require("../src/chat/chat-ipc");
+const { consensusReply } = require("./discussion-helpers.cjs");
 
 const agents = () => [
   { id: "claude", name: "Claude", aliases: ["claude"], available: true, enabled: true },
@@ -134,7 +135,7 @@ test("F31: 토론 시작 안내 기록이 예외를 던져도 플래그가 남�
 test("F31: IPC 진입점에서 대화 기록 저장이 실패해도 토론이 끝나고 대화가 이어지며 알림이 간다", async (t) => {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "agora-regress-disc-")));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  const app = makeApp(root, { runAgent: ({ agent }) => ({ promise: Promise.resolve({ ok: true, text: `의견 ${CONCLUDE}` }), cancel: () => {} }) });
+  const app = makeApp(root, { runAgent: ({ prompt }) => ({ promise: Promise.resolve({ ok: true, text: consensusReply(prompt) }), cancel: () => {} }) });
   t.after(() => app.quit());
   const sessionId = (await app.invoke("chat:state")).activeSessionId;
   await app.invoke("chat:send", { sessionId, text: "토론 주제" });

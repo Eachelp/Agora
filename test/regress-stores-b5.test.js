@@ -10,6 +10,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { createChatFeature } = require("../src/chat/chat-ipc");
+const { consensusReply } = require("./discussion-helpers.cjs");
 
 function rec(id) {
   return {
@@ -217,7 +218,7 @@ test("F61: 기록 턴이 도는 사이 저장소가 읽기 전용이 돼도 기�
     nextActions: [{ title: "후보작업" }],
   });
   const app = startApp(mkRoot(t), [], (prompt) => {
-    if (!prompt.includes("토론 기록자")) return "의견 [[CODEPET_DISCUSSION:CONCLUDE]]";
+    if (!prompt.includes("토론 기록자")) return consensusReply(prompt);
     live.readOnly = true;
     return recorded;
   });

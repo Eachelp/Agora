@@ -10,6 +10,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { createChatFeature } = require("../src/chat/chat-ipc");
+const { consensusReply } = require("./discussion-helpers.cjs");
 
 const tick = (ms = 10) => new Promise((resolve) => setTimeout(resolve, ms));
 async function waitFor(condition, timeoutMs = 4000) {
@@ -114,7 +115,7 @@ test("다른 대화의 턴이 돌고 있어도 쓰기 방의 토론은 끊기지
   const gate = new Promise((resolve) => { release = resolve; });
   const env = makeApp(t, ({ prompt }) => (prompt.includes("OTHER-TASK")
     ? gate.then(() => ({ ok: true, text: "다른 대화 끝" }))
-    : { ok: true, text: "의견 [[CODEPET_DISCUSSION:CONCLUDE]]" }));
+    : { ok: true, text: consensusReply(prompt) }));
   const { first, second } = await twoWriteSessions(env);
 
   await env.invoke("chat:send", { sessionId: second, text: "@claude OTHER-TASK 오래 걸리는 쓰기" });

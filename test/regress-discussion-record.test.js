@@ -10,6 +10,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { createChatFeature } = require("../src/chat/chat-ipc");
+const { consensusReply } = require("./discussion-helpers.cjs");
 const { chatRendererSource } = require("./source-helpers.cjs");
 
 function fakeRecord(id, name, aliases) {
@@ -27,10 +28,9 @@ function fakeRecord(id, name, aliases) {
   };
 }
 
-const CONCLUDE = "[[CODEPET_DISCUSSION:CONCLUDE]]";
 const isRecord = (prompt) => prompt.includes("토론 기록자");
 
-function makeFeature(root, calls) {
+function makeFeature(root, calls, answer) {
   const records = [
     fakeRecord("claude", "Claude", ["claude"]),
     fakeRecord("codex", "GPT", ["gpt", "codex"]),
@@ -52,7 +52,7 @@ function makeFeature(root, calls) {
     },
     runAgent: ({ agent, prompt }) => {
       calls.push({ agentId: agent.id, model: agent.model, effort: agent.effort, prompt });
-      const text = isRecord(prompt) ? "기록 본문" : `의견 ${CONCLUDE}`;
+      const text = isRecord(prompt) ? "기록 본문" : answer(prompt);
       return { promise: Promise.resolve({ ok: true, text }), cancel: () => {} };
     },
   });
@@ -71,10 +71,10 @@ async function waitFor(condition, timeoutMs = 3000) {
 }
 
 // 새 프로젝트를 만들고, 디스크의 프로젝트 JSON에 옛 키를 심은 뒤 토론할 준비를 한다.
-async function setup({ legacy = {}, patch = null } = {}) {
+async function setup({ legacy = {}, patch = null, answer = consensusReply } = {}) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "agora-discussion-record-")));
   const calls = [];
-  const feature = makeFeature(root, calls);
+  const feature = makeFeature(root, calls, answer);
   const created = await feature.invoke("chat:projects:create", { name: "기록 시험" });
   const projectId = created.activeProjectId;
   const file = path.join(root, "projects", `${projectId}.json`);
@@ -146,6 +146,15 @@ test("recordAgent가 옛 역할보다 우선하고, 그 에이전트의 현재 �
   assert.equal(records[0].agentId, "claude");
   assert.equal(records[0].model, "m-claude");
   assert.equal(records[0].effort, "low");
+});
+
+// 첫 토론 턴만 의견(CONTINUE)을 내고 이후는 PASS만 하므로, 전원이 조용해지는 한 바퀴 뒤 결론 없이 끝난다.
+const noConsensusReply = (prompt) => (!prompt.includes("자율 토론") ? "답" : prompt.includes("자율 토론 1/") ? "의견 [[CODEPET_DISCUSSION:CONTINUE]]" : "[[CODEPET_DISCUSSION:PASS]]");
+
+test("결론 없이 끝난 자유 토론은 기록 담당이 정해져 있어도 기록 호출·저장이 없다", async () => {
+  const ctx = await setup({ patch: { recordAgent: "claude" }, answer: noConsensusReply });
+  await notRecorded(ctx, FREE);
+  assert.equal(ctx.calls.length, 3, "예산(4턴)이 아니라 한 바퀴가 돈 3턴째에 끝나야 합니다");
 });
 
 test('recordAgent ""는 옛 역할이 있어도 기록을 끈다', async () => {

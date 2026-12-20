@@ -571,12 +571,15 @@ test("멘션 호출도 비활성·미설치 에이전트는 건너뛴다", async
   assert.deepEqual(calls.map((call) => call.agentId), ["claude"]);
 });
 
-test("자율 토론은 차례로 말하고 결론 신호에서 즉시 끝난다", async () => {
+test("자율 토론은 차례로 말하고, 결론 제안에 나머지가 동의하면 끝난다", async () => {
   const calls = [];
   const room = new ChatRoom({
     agents: makeAgents(),
     runAgent: fakeRunner({
-      claude: [{ ok: true, text: "첫 의견\n[[CODEPET_DISCUSSION:CONTINUE]]" }],
+      claude: [
+        { ok: true, text: "첫 의견\n[[CODEPET_DISCUSSION:CONTINUE]]" },
+        { ok: true, text: "동의합니다\n[[CODEPET_DISCUSSION:AGREE]]" },
+      ],
       codex: [{ ok: true, text: "최종 결론\n[[CODEPET_DISCUSSION:CONCLUDE]]" }],
     }, calls),
   });
@@ -586,7 +589,7 @@ test("자율 토론은 차례로 말하고 결론 신호에서 즉시 끝난다"
   assert.equal(result.ok, true);
   assert.deepEqual(
     calls.map((call) => call.agentId),
-    ["claude", "codex"]
+    ["claude", "codex", "claude"]
   );
   assert.match(calls[0].prompt, /자율 토론 1\/9턴/);
   assert.equal(result.concluded, true);
@@ -603,8 +606,8 @@ test("자율 토론은 방 권한과 앞선 transcript를 전달한다", async (
     runAgent: ({ agent, prompt, permissionMode }) => {
       calls.push({ agentId: agent.id, prompt, permissionMode });
       const text = agent.id === "claude"
-        ? "첫 토론 의견\n[[CODEPET_DISCUSSION:CONTINUE]]"
-        : "두 번째 토론 의견\n[[CODEPET_DISCUSSION:CONCLUDE]]";
+        ? "첫 토론 의견\n[[CODEPET_DISCUSSION:CONCLUDE]]"
+        : "두 번째 토론 의견\n[[CODEPET_DISCUSSION:AGREE]]";
       return { promise: Promise.resolve({ ok: true, text }), cancel: () => {} };
     },
   });
@@ -622,7 +625,7 @@ test("자율 토론은 방 권한과 앞선 transcript를 전달한다", async (
   assert.match(calls[1].prompt, /첫 토론 의견/);
 });
 
-test("모든 참가자가 새 내용 없이 동의/패스하면 토론을 끝낸다", async () => {
+test("결론 제안 없이 동의/패스만 오가면 한 바퀴 뒤 결론 없이 토론을 끝낸다", async () => {
   const calls = [];
   const room = new ChatRoom({
     agents: makeAgents(),
@@ -632,7 +635,8 @@ test("모든 참가자가 새 내용 없이 동의/패스하면 토론을 끝낸
     }, calls),
   });
   const result = await room.startDiscussion();
-  assert.equal(result.concluded, true);
+  assert.equal(result.concluded, false);
+  assert.equal(result.noConsensus, true);
   assert.equal(calls.length, 2);
 });
 
@@ -749,6 +753,7 @@ test("토론 종료 시 discussionMeta가 남고 summarizeDiscussion으로 결�
     runAgent: fakeRunner({
       claude: [
         { ok: true, text: "첫 토론 의견\n[[CODEPET_DISCUSSION:CONTINUE]]" },
+        { ok: true, text: "동의\n[[CODEPET_DISCUSSION:AGREE]]" },
         { ok: true, text: "## 논의 주제\n주제\n## 공통 합의점\n합의" },
       ],
       codex: [{ ok: true, text: "두 번째 의견 및 결론\n[[CODEPET_DISCUSSION:CONCLUDE]]" }],

@@ -71,7 +71,7 @@ class DiscussionMethods {
     });
   }
 
-  // 자율 토론: 차례대로 말하되 합의/패스/결론 신호에 따라 일찍 끝냅니다.
+  // 자율 토론: 차례대로 말하고, 나머지 전원이 동의하면 끝냅니다. CONCLUDE는 결론 제안이고 PASS는 동의가 아닙니다.
   // V1.5: options.protocol이 있으면 구조화 토론이다 — Preset이 정한 임시
   // 역할·발언 순서·cycle 수를 따르고, 모델 출력은 그 순서를 바꿀 수 없다.
   async startDiscussion(options = {}) {
@@ -168,7 +168,12 @@ class DiscussionMethods {
     const generation = this.generation;
     let completed = 0;
     let successfulSteps = 0;
+    // 자유 토론의 합의: 마지막 기여(CONTINUE·CONCLUDE) 뒤에 명시적으로 동의한 참가자 집합이다. 결론을 제안한 사람은 동의한 것으로 친다.
+    // PASS는 기권이라 세지 않는다. 마지막 기여 뒤 새 의견 없이 답한 참가자(quiet)가 전원이면 한 바퀴가 돈 것이라 결론 없이 끝낸다. 구조화 토론은 이 규칙을 쓰지 않는다.
     const agreed = new Set();
+    let proposal = false;
+    const quiet = new Set();
+    let noConsensus = false;
     let concluded = false;
     let failures = 0;
     let wasStopped = false;
@@ -203,7 +208,7 @@ class DiscussionMethods {
                 finalStep: isFinalStep(protocol, turn),
                 topicMessageId: startMessageId,
               }
-            : { turn, maxTurns: budget, topicMessageId: startMessageId },
+            : { turn, maxTurns: budget, topicMessageId: startMessageId, proposal },
         });
         completed += 1;
         if (outcome?.ok) successfulSteps += 1;
@@ -232,22 +237,31 @@ class DiscussionMethods {
           }
           continue;
         }
-        if (signal === "CONCLUDE") { concluded = true; break; }
-        // 실패한 턴은 합의 여부를 알려 주지 않으므로 건드리지 않는다. 합의는 "참가자별
-        // 최신 성공 신호가 AGREE/PASS"인 사람의 집합으로 세어, 한 명이 두 번 동의해도
-        // 다른 참가자가 아직 답하지 않았다면 끝나지 않게 한다.
+        // 실패한 턴은 합의 여부를 알려 주지 않으므로 건드리지 않는다. 합의는 사람 집합으로 세어,
+        // 한 명이 두 번 동의해도 다른 참가자가 아직 답하지 않았다면 끝나지 않게 한다.
         if (outcome?.ok) {
-          if (signal === "AGREE" || signal === "PASS") agreed.add(agent.id);
-          else agreed.delete(agent.id);
+          if (signal === "CONTINUE" || signal === "CONCLUDE") {
+            proposal = signal === "CONCLUDE";
+            agreed.clear();
+            if (proposal) agreed.add(agent.id);
+            quiet.clear();
+          } else {
+            if (signal === "AGREE") agreed.add(agent.id);
+            quiet.add(agent.id);
+          }
         }
-        // 한도로 빠진 참가자를 뺀 나머지가 둘 이상이고 그 전원이 합의했을 때만 끝낸다.
+        // 한도로 빠진 참가자를 뺀 나머지가 둘 이상일 때만 센다. 그 전원이 동의했으면 끝내고, 새 기여 없이
+        // 한 바퀴가 지났는데 동의하지 않았다면 더 이어 가도 결론이 달라지지 않으니 결론 없이 끝낸다.
         const remainingPool = pool.filter((candidate) => !limitedIds.has(candidate.id));
-        if (remainingPool.length >= 2 && remainingPool.every((candidate) => agreed.has(candidate.id))) { concluded = true; break; }
+        if (remainingPool.length >= 2) {
+          if (remainingPool.every((candidate) => agreed.has(candidate.id))) { concluded = true; break; }
+          if (remainingPool.every((candidate) => quiet.has(candidate.id))) { noConsensus = true; break; }
+        }
       }
     } finally {
       if (generation !== this.generation) wasStopped = true;
       const endMessageId = this.messages[this.messages.length - 1]?.id || startMessageId;
-      const incomplete = Boolean(wasStopped || (!concluded && completed >= budget) || failures > 0);
+      const incomplete = Boolean(wasStopped || noConsensus || (!concluded && completed >= budget) || failures > 0);
       // "failed"는 구조화 토론의 즉시 중단(단계 실패로 break)과, 자유토론에서
       // 한도에 걸리지 않은 참가자가 한 명만 남아 더 이어갈 수 없을 때 쓴다.
       // 자유토론은 한 명이 실패해도
@@ -260,10 +274,12 @@ class DiscussionMethods {
         ? "interrupted"
         : (structuredFailure || allFailed || poolExhausted)
           ? "failed"
-          : (!concluded && completed >= budget)
-            ? "budget"
-            : "concluded";
-      // 표시 문구도 같은 우선순위(interrupted > failed > budget > concluded).
+          : noConsensus
+            ? "no-consensus"
+            : (!concluded && completed >= budget)
+              ? "budget"
+              : "concluded";
+      // 표시 문구도 같은 우선순위(interrupted > failed > no-consensus > budget > concluded).
       const budgetText = failures > 0
         ? `토론 실행 예산(${budget}회)에 도달해 여기서 마쳤습니다. (일부 응답 실패 포함)`
         : `토론 실행 예산(${budget}회)에 도달해 여기서 마쳤습니다.`;
@@ -275,6 +291,8 @@ class DiscussionMethods {
             ? "모든 에이전트 응답이 실패해 토론을 마쳤습니다."
             : poolExhausted
               ? "사용 한도에 걸리지 않은 참가자가 한 명뿐이라 토론을 여기서 마쳤습니다."
+            : noConsensus
+              ? "새 의견 없이 한 바퀴가 지났지만 전원이 동의하지 않아 결론 없이 토론을 마쳤습니다."
             : (!concluded && completed >= budget)
               ? budgetText
             : "참가자들이 합의하거나 결론에 도달해 토론을 마쳤습니다.";
@@ -329,7 +347,7 @@ class DiscussionMethods {
         this.endDiscussionState();
       }
     }
-    return { ok: true, completed, truncated: !concluded && completed >= budget, concluded, discussionId };
+    return { ok: true, completed, truncated: !concluded && !noConsensus && completed >= budget, concluded, noConsensus, discussionId };
   }
 
   // 토론 상태를 풀고, 토론 동안 미뤄 둔 일반 턴을 큐로 돌려보낸다.
