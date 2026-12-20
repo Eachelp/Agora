@@ -47,6 +47,8 @@ function createRunAgent(ctx) {
       autoApprove = false,
       grantDirs = [],
       userQuestion = null,
+      // 이어받기 대상인 일반 대화 차례만 { resumeId }를 싣는다(chat/cli-sessions.js). 없으면 지금처럼 기록을 남기지 않는 새 실행이다.
+      cliSession = null,
       // 지휘·작업자 차례면 방이 { id, role, round, stage, stageTotal }을 싣는다. 실행 요약(runs.jsonl)에 남긴다.
       orchestration = null,
       // 승인 뒤 다시 실행하면 방이 승인을 요청한 앞 실행의 runId를 싣는다. 실행 요약에 남겨 한 차례의 두 줄을 잇는다.
@@ -128,6 +130,7 @@ function createRunAgent(ctx) {
         // 승인 카드에서 허락한 폴더. 쓰기 권한에서만 연다(argv가 다시 막는다).
         extraDirs: permissionMode === "workspace-write" ? grantDirs : [],
         userQuestion,
+        cliSession,
       });
       if (!invocation.ok) {
         return {
@@ -149,6 +152,8 @@ function createRunAgent(ctx) {
 
       const hardOutputLimitBytes = ctx.resolveHardOutputLimit();
 
+      // 출력에서 읽은 CLI 세션 id. 방이 답을 기록한 뒤 저장한다.
+      let cliSessionId = null;
       const harnessInvocation = {
         commandPath: record.commandPath,
         needsShell: record.needsShell,
@@ -157,7 +162,7 @@ function createRunAgent(ctx) {
         promptTransport: invocation.promptTransport,
         cwd: invocation.cwd,
         outputFile,
-        parseLine: createLineParser(agent.id),
+        parseLine: createLineParser(agent.id, cliSession ? { onSessionId: (id) => { cliSessionId = id; } } : {}),
         onEvent: emitEvent,
         timeoutMs: ctx.options.timeoutMs,
         // 출력이 길다는 이유로 실행을 죽이지 않습니다. hard limit은 사용자가
@@ -171,7 +176,7 @@ function createRunAgent(ctx) {
       // 이 실행에만 더하는 환경 변수(Claude의 MCP 시간 제한·백그라운드 작업 대기 상한 해제, Windows AGY의 자동 업데이트 끄기). → chat-argv.js agentRunEnv
       const extraEnv = agentRunEnv({ providerId: agent.id, questionToolAttached: invocation.questionToolAttached });
       if (extraEnv) harnessInvocation.extraEnv = extraEnv;
-      // 대화 턴은 매번 새 CLI 프로세스로 돈다(세션을 이어 붙이지 않는다).
+      // 프로세스는 턴마다 새로 띄운다. 이어받기 대상 차례만 CLI 세션을 이어 붙인다(cliSession).
       const run = ctx.harnessAdapter.runTurn({ invocation: harnessInvocation });
       return {
         promise: run.promise.then((result) => {
@@ -196,7 +201,7 @@ function createRunAgent(ctx) {
             retryOf,
           });
           return enrichedResult.ok
-            ? { ...enrichedResult, deliveries: invocation.deliveries, metricsPersisted }
+            ? { ...enrichedResult, deliveries: invocation.deliveries, metricsPersisted, ...(cliSessionId ? { cliSessionId } : {}) }
             : { ...enrichedResult, metricsPersisted };
         }),
         cancel: run.cancel,

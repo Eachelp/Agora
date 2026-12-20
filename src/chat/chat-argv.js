@@ -15,6 +15,8 @@ const PERMISSION_RANK = Object.freeze({
   "workspace-write": 2,
 });
 const INLINE_TEXT_LIMIT = 16 * 1024;
+// 이어받을 CLI 세션 id. CLI 출력과 방 메타(사용자가 고칠 수 있는 파일)에서 온 값이라 UUID 모양만 인자로 보낸다(셸 래퍼 .cmd 경유 주입 차단).
+const SESSION_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const SAFE_OPTION_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,63}$/;
 const AUTO_APPROVE_FLAGS = new Set([
@@ -146,6 +148,7 @@ function buildAgentInvocation(input = {}) {
     autoApprove = false,
     extraDirs = [],
     userQuestion = null, // { server: {command,args,env}, serverKey, toolName } — user-question-run.js가 만든다
+    cliSession = null, // { resumeId } — 이어받기 대상 차례만(chat/cli-sessions.js). 공급자 파일의 argv가 읽는다
   } = input;
 
   if (!provider || provider.status !== "cli") {
@@ -174,6 +177,9 @@ function buildAgentInvocation(input = {}) {
   }
   if (!chatCwd) {
     return { ok: false, error: "채팅 전용 작업 디렉터리가 없습니다." };
+  }
+  if (cliSession?.resumeId != null && !SESSION_ID_PATTERN.test(String(cliSession.resumeId))) {
+    return { ok: false, error: "이어받을 세션 id 형식이 올바르지 않습니다." };
   }
 
   // 모든 CLI 실행이 지나는 권한 관문. 지원하지 않는 권한(CLI 모드 Gemini의 대화만, providers/agy.js)은 인자를 만들기 전에 거절한다.
@@ -224,6 +230,7 @@ function buildAgentInvocation(input = {}) {
     imagePaths,
     autoApprove,
     extraDirs: grantedDirs,
+    cliSession,
   });
 
   // 질문 도구는 공급자 파일에 질문 도구 인자가 있고(Claude·Codex. AGY에는 실행 단위 MCP 설정 수단이 없다) CLI를 직접
@@ -252,6 +259,7 @@ function buildAgentInvocation(input = {}) {
 module.exports = {
   PERMISSION_MODES,
   PERMISSION_RANK,
+  SESSION_ID_PATTERN,
   QUESTION_TOOL_TIMEOUT_SEC,
   CLAUDE_BACKGROUND_WAIT_ENV,
   agentRunEnv,
