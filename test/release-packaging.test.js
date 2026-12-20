@@ -101,3 +101,15 @@ test("CI는 main push와 수동 dispatch에서만 자동 실행되고 3-OS matri
   assert.match(ciWorkflow, /npm ci/);
   assert.match(ciWorkflow, /npm test/);
 });
+
+// 앱의 새 버전 알림(src/app-updates.js)은 내려받는 쪽이 대조할 수 있게 릴리스에 체크섬을 붙인다.
+// 공개(draft=false) 직전, required 패키지가 다 붙은 뒤에 만든다. 늦게 붙을 수 있는 macOS dmg는 목록에 없을 수 있다.
+test("release workflow attaches SHA256SUMS before publishing", () => {
+  const publishJob = releaseWorkflow.slice(releaseWorkflow.indexOf("publish:"));
+  const sums = publishJob.indexOf("SHA256SUMS");
+  assert.ok(sums > 0, "publish 작업에 SHA256SUMS가 있다");
+  assert.ok(sums < publishJob.indexOf("--draft=false"), "공개 전에 붙인다");
+  assert.match(publishJob, /gh release download "\$TAG" --pattern "Agora-\*"/);
+  assert.match(publishJob, /sha256sum Agora-\* > SHA256SUMS/);
+  assert.match(publishJob, /gh release upload "\$TAG" SHA256SUMS --clobber/);
+});
