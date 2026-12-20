@@ -18,6 +18,10 @@ const LIMITS = Object.freeze({
   "src/chat.js": 1075,
   "src/settings.js": 937,
 });
+// CSS는 기본 상한 없이 지금 줄 수로 못 박는다(chat.css 하나가 4천 줄을 넘는다). 늘리기 전에 나눌 자리를 찾는다.
+const CSS_LIMITS = Object.freeze({
+  "src/chat.css": 4177,
+});
 
 function sourceFiles(dir = path.join(ROOT, "src"), found = []) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -60,3 +64,12 @@ test("상한 표는 실제 파일과 맞고, 크게 줄어든 파일의 상한�
   assert.deepEqual(stale, []);
 });
 
+test("큰 CSS 파일은 줄 수 상한을 넘지 않고, 줄어들면 상한도 함께 낮춘다", () => {
+  const problems = [];
+  for (const [rel, limit] of Object.entries(CSS_LIMITS)) {
+    const lines = lineCount(rel);
+    if (lines > limit) problems.push(rel + ": " + lines + "줄 > 상한 " + limit + "줄");
+    else if (limit - lines > SLACK) problems.push(rel + ": " + lines + "줄로 줄었습니다. 상한 " + limit + "줄을 낮추세요.");
+  }
+  assert.deepEqual(problems, []);
+});
