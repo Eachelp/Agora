@@ -194,7 +194,7 @@ function runFake() {
     // main.js가 시작할 때 하는 일(설정값을 nativeTheme에 둔다). 가짜 IPC 쪽은 main이 없으니 여기서 한다.
     applyColorScheme(nativeTheme, process.env.AGORA_SMOKE_THEME === "dark" ? "dark" : "light");
     const { createFixtures } = require("./smoke-fixtures");
-    const { handlers, liveEvents, stepEvents, cliModeEvents } = await createFixtures(process.env.AGORA_SMOKE_THEME);
+    const { handlers, liveEvents, stepEvents, codeEvents, cliModeEvents } = await createFixtures(process.env.AGORA_SMOKE_THEME);
     // preload에 적힌 채널은 모두 답한다. 고정 자료가 없는 채널은 { ok: true }.
     const channels = new Set();
     for (const file of ["chat-preload.js", "settings-preload.js"]) {
@@ -286,6 +286,10 @@ function runFake() {
     await shoot(chat, "chat-attention", "(async () => { const { appearance } = await window.chatApi.appearanceGet(); applyAppearance(appearance); const mark = (id, patch) => Object.assign(Object.values(sessionsByProject).flat().find((entry) => entry.id === id), patch);"
       + "mark('smoke-room-2', { attention: 'done' }); mark('smoke-room-3', { attention: 'failed' }); mark('smoke-room-4', { attention: 'approval' }); mark('smoke-room-5', { status: 'running' });"
       + "closedProjects.add('p-report'); closedProjects.add('uncategorized'); renderProjects(); chatScroll.scrollTop = 0; })()", [CHAT_WIDTHS[0]]);
+    // 코드 강조: 칠해지는 언어마다 블록 하나가 든 답을 맨 아래에 두고 폭 1000만 찍는다.
+    for (const [channel, payload] of codeEvents) chat.webContents.send(channel, payload);
+    await until(() => js(chat, "document.body.textContent.includes('열 번째 방')"), "코드 강조");
+    await shoot(chat, "chat-code-highlight", "chatScroll.scrollTop = chatScroll.scrollHeight", [CHAT_WIDTHS[0]]);
     // 대화 검색: 사이드바 검색 칸에 두 글자를 넣으면 입력이 멈춘 뒤(250ms) 결과 목록이 프로젝트 트리를 대신한다. 폭 1000만 찍는다.
     await shoot(chat, "chat-search", "(async () => { const box = document.getElementById('chat-search'); box.value = '기억'; box.dispatchEvent(new Event('input'));"
       + "await new Promise((resolve) => setTimeout(resolve, 700)); })()", [CHAT_WIDTHS[0]]);

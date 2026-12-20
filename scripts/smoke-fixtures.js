@@ -265,6 +265,33 @@ async function createFixtures(theme = "default") {
     ["chat:message", { sessionId: ROOM, message: { id: "m9", authorType: "agent", author: "claude", runId: "run-steps-done", ts: at(10),
       text: "시험이 한 번 실패해서 단계 형식을 고친 뒤 다시 통과했습니다.", agentMeta: { model: "opus", effort: "high" } } }],
   ];
+  // 코드 강조: 한 화면에 들어가도록 언어마다 한 줄짜리 블록(json·diff는 시험이 본다).
+  const CODE_REPLY = [
+    "```ts",
+    "const count = (text: string) => text.split(\"\\n\").length; // 1 이상",
+    "```",
+    "",
+    "```python",
+    "total = sum(i for i in items if i is not None) or 0  # 합계",
+    "```",
+    "",
+    "```bash",
+    "if [ -f package.json ]; then npm test; fi  # 시험",
+    "```",
+    "",
+    "```css",
+    ".code-block { margin: 8px 0; color: #9ece6a; /* 강조 */ }",
+    "```",
+    "",
+    "```html",
+    "<a href=\"https://example.com\" target=\"_blank\">링크</a> <!-- 바깥 글 -->",
+    "```",
+    "",
+    "```sql",
+    "SELECT name FROM rooms WHERE id = 10 -- 열 번째 방",
+    "```",
+  ].join("\n");
+  const codeEvents = [["chat:message", { sessionId: ROOM, message: { id: "m10", authorType: "agent", author: "claude", ts: at(11), text: CODE_REPLY } }]];
   const handlers = {
     "chat:state": () => ({ ok: true, ...state }),
     "chat:providers:refresh": () => ({ ok: true, ...providerPayload }),
@@ -286,7 +313,7 @@ async function createFixtures(theme = "default") {
   };
   // API 모드를 끈 뒤 main이 밀어 주는 참가자 목록.
   const cliModeEvents = [["chat:agents", { sessionId: ROOM, agents: cliAgents }]];
-  return { handlers, liveEvents, stepEvents, cliModeEvents };
+  return { handlers, liveEvents, stepEvents, codeEvents, cliModeEvents };
 }
 
 module.exports = { CUSTOM_UI_THEME, createFixtures };
