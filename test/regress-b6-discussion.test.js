@@ -265,7 +265,7 @@ test("F190: 앱 종료가 아닌 실패는 다시 시도하지 않고 대화에 
   await waitFor(() => calls.length >= 1);
   await tick(50);
   await app.invoke("chat:discussion:start", { sessionId, agentIds: ["claude", "codex"], turnBudget: 3 });
-  // 안내는 내장·AnchorMind 둘 다에서 보이는 [기억하기]를 가리킨다(11.3).
+  // 안내는 메시지에 보이는 [기억하기]를 가리킨다(11.3).
   await waitFor(async () => (await app.invoke("chat:state")).session.messages.some((m) => /^토론 자동 기록을 만들지 못했습니다\. .*필요한 것을 \[기억하기\]로 남겨 주세요\.$/.test(m.text || "")));
 
   const meta = JSON.parse(fs.readFileSync(path.join(root, "sessions", sessionId, "meta.json"), "utf8"));

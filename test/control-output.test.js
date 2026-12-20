@@ -208,7 +208,7 @@ test("parseControlOutput: 마커가 없으면 null", () => {
 });
 
 // 내장 기억(설계 4.2): 근거·범위·대체 칸은 내용 부분에 그대로 담기고, 칸 나누기는 내장 경로(intake.js)만 한다.
-// 그래서 AnchorMind로 가는 { type, content }는 v1.6.1과 같다.
+// 그래서 REMEMBER 줄을 읽는 쪽이 받는 { type, content }는 v1.6.1과 같다.
 test("확장 칸이 붙은 줄도 v1.6.1과 같은 { type, content }를 낸다", () => {
   const { parseRememberLines } = require("../src/chat/control-output");
   const content = "보고서는 표로 정리한다 | 근거: 표로 정리해 줘 | 범위: 개인 | 대체: #1b9d6bcd";

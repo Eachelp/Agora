@@ -589,7 +589,7 @@ function renderMessage(message) {
     rememberBtn.textContent = "기억하기";
     rememberBtn.addEventListener("click", (event) => {
       event.stopPropagation();
-      (activeProjectEntry()?.memoryMode === "anchormind" ? openRememberPopover : openBuiltinRememberPopover)(rememberBtn, message);
+      openBuiltinRememberPopover(rememberBtn, message);
     });
     actions.append(rememberBtn, makeMessageMenuButton(message));
     // AI 답의 동작 줄은 위에서 붙였고, 사용자 말에는 기억하기·⋯ 메뉴만 있는 줄을 여기서 붙인다.

@@ -47,7 +47,6 @@ const sessionTitleEl = document.getElementById("session-title");
 const workspaceButton = document.getElementById("btn-workspace");
 const workspaceLabel = document.getElementById("workspace-label");
 const permissionSelect = document.getElementById("permission-select");
-const anchorMindStatusEl = document.getElementById("anchormind-status");
 const discussionButton = document.getElementById("btn-discussion");
 const orchestratorChip = document.getElementById("btn-orchestrator");
 const chkKeepCalling = document.getElementById("chk-keep-calling");
@@ -243,17 +242,8 @@ let revealedSessionId = null;
 // '새 채팅' 줄, Ctrl/⌘+N이 전부 여기로 온다.
 let creatingChat = false;
 
-// --- 헤더 --- 함수: renderer/chat/header.js, anchormind.js, memory.js
-
-// 방 머리줄의 AnchorMind 기억 상태. 앱 전체 스위치와 이 프로젝트의 스위치가 모두 켜졌을 때만 보인다(값이 없으면 꺼짐).
+// --- 헤더 --- 함수: renderer/chat/header.js, memory.js
 // 기억하기 버튼은 방식이 끔이 아닐 때 보이고, 메시지는 다시 그리지 않으므로 목록의 is-memory 표시를 CSS가 본다(memory.js).
-let anchorMindStatus = null;
-const ANCHORMIND_STATE_LABELS = Object.freeze({
-  connected: "기억 · 연결됨",
-  starting: "기억 · 켜는 중",
-  off: "기억 · 꺼짐",
-  error: "기억 · 오류",
-});
 
 orchestratorChip.addEventListener("click", () => openOrchestratorPopover(orchestratorChip));
 
@@ -263,7 +253,7 @@ if (chkKeepCalling) {
   });
 }
 
-// --- 에이전트 칩 + 팝오버 --- 함수: renderer/chat/agents.js, popover.js, workflow-popover.js, anchormind.js
+// --- 에이전트 칩 + 팝오버 --- 함수: renderer/chat/agents.js, popover.js, workflow-popover.js
 
 const POPOVER_VARIANTS = ["is-project-settings", "is-new-project", "is-workflow", "is-menu", "is-usage", "is-agent", "is-orchestrator", "is-remember"];
 
@@ -307,17 +297,17 @@ window.addEventListener("resize", () => {
   if (!popover.hidden) closePopover();
 });
 
-// AnchorMind 기억 유형. 사람이 고르는 것은 다섯 가지이고, episode(요약)는 기록관만 남겨 목록에서 보이기만 한다.
-const ANCHORMIND_TYPE_LABELS = Object.freeze({
+// 기억 유형. 사람이 고르는 것은 다섯 가지이고, summary(요약)는 기록 담당만 남겨 목록에서 보이기만 한다.
+const MEMORY_TYPE_LABELS = Object.freeze({
   fact: "사실",
   decision: "결정",
   procedure: "절차",
   error: "에러",
   preference: "선호",
-  episode: "요약",
+  summary: "요약",
 });
-// AnchorMind는 episode 밖의 기억을 300자에서 잘라 저장한다. 화면도 그 길이까지만 받는다.
-const ANCHORMIND_MAX_CHARS = 300;
+// 내장 기억은 기억 한 건을 300자에서 잘라 저장한다(store.js TEXT_LIMIT). 화면도 그 길이까지만 받는다.
+const MEMORY_MAX_CHARS = 300;
 
 const WORKFLOW_STATUS_LABELS = Object.freeze({
   todo: "할 일",
@@ -973,17 +963,6 @@ window.chatApi.onProviders?.((payload) => {
     flashNotice("모델 목록을 새로 불러왔습니다. 모델 선택을 다시 열면 반영됩니다.", false);
   }
 });
-// 기억(AnchorMind) 상태는 시작할 때 한 번 묻고, 그 뒤로는 바뀔 때마다 main이 밀어 준다.
-window.chatApi.onAnchorMindStatus?.((status) => {
-  anchorMindStatus = status;
-  renderAnchorMindStatus();
-});
-call(window.chatApi.anchorMindStatus?.()).then((result) => {
-  if (!result) return;
-  anchorMindStatus = result.status;
-  renderAnchorMindStatus();
-});
-
 approvalApprove.addEventListener("click", () => answerApproval("approve"));
 approvalDeny.addEventListener("click", () => answerApproval("deny"));
 window.chatApi.onApprovalRequest((payload) => {

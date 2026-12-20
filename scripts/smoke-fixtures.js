@@ -368,7 +368,6 @@ async function createFixtures(theme = "default") {
     "chat:gemini-api-mode:set": () => ({ ok: true, ...cli.payload }),
     "chat:appearance:get": () => ({ ok: true, appearance }),
     "chat:usage": () => ({ ok: true, data: usage }),
-    "chat:anchormind:status": () => ({ ok: true, status: settings.anchorMind.status }),
     "chat:memories:list": () => ({ ok: true, ...memories }),
     // AI 기억 정리(선택 기능): 기본은 꺼짐이고, 켠 장면이 memories.consolidate를 잠시 켠다. 제안은 합치기 하나와 고치기 하나.
     "chat:memories:consolidate": () => ({ ok: true, groups: 2, rejected: 0, proposals: [

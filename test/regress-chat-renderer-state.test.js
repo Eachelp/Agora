@@ -90,8 +90,6 @@ function loadWorkflowPopover() {
     window: {
       chatApi: {
         rulesRead: async () => ({ rules: context.rulesOnDisk, history: "" }),
-        memoryRead: async () => ({ content: "" }),
-        memoryAppend: async () => ({ memory: "저장된 기록" }),
         decisionsResolve: () => {
           context.resolves += 1;
           return new Promise((resolve) => { context.pending = resolve; });
@@ -102,7 +100,7 @@ function loadWorkflowPopover() {
   vm.createContext(context);
   vm.runInContext(
     rendererDeclarations(
-      "WORKFLOW_STATUS_LABELS", "workflowAgentLabel", "workflowTextarea", "makeDeliveryBadge", "loadAnchorMindPanel", "liftPopoverIntoView",
+      "WORKFLOW_STATUS_LABELS", "workflowAgentLabel", "workflowTextarea", "makeDeliveryBadge", "liftPopoverIntoView",
       "workflowView", "workflowResume", "refreshWorkflowPopover", "openWorkflowPopover"
     ),
     context
@@ -203,20 +201,6 @@ test("F12 고치다 취소한 작업 입력은 다시 그릴 때 빈 '새 작업
   await approveFirstProposal(view);
   assert.equal(taskForm().hidden, true, "취소한 입력은 초안이 아니므로 빈 새 작업 폼이 다시 열리면 안 된다");
   assert.equal(title().value, "");
-});
-
-test("F12 기억을 추가한 입력은 저장됐으므로 다시 그릴 때 초안으로 이어지지 않는다", async () => {
-  const view = loadWorkflowPopover();
-  view.context.openWorkflowPopover({ getBoundingClientRect: () => ({}) });
-  await tick();
-  const memoryInput = () => view.popover.find((node) => node.tagName === "TEXTAREA" && node.placeholder === "사람이 직접 남길 중요한 맥락");
-  memoryInput().type_("남길 맥락");
-  view.popover.find((node) => node.tagName === "BUTTON" && node.textContent === "기억 추가").click();
-  await tick();
-  assert.equal(memoryInput().value, "", "저장하면 입력칸이 비워진다");
-
-  await approveFirstProposal(view);
-  assert.equal(memoryInput().dataset.dirty, undefined, "저장한 입력은 미저장 초안으로 남으면 안 된다");
 });
 
 test("F14 접힌 시스템 알림은 뒤에 다른 메시지가 붙어도 다시 펼칠 수 있다", () => {

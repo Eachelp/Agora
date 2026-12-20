@@ -2,7 +2,7 @@
 
 // 내장 기억 화면(설계 11): 프로젝트 기록의 "기억" 탭, 메시지의 [기억하기], 기억 탭 채널(chat:memories:*).
 // 화면은 chat.js 묶음의 실제 함수를 격리된 컨텍스트에서 돌리고 DOM·IPC만 대체한다. 채널은 실제 처리기를 가짜 ctx에 달고
-// 실제 store(임시 폴더)로 돌린다. AnchorMind 화면은 anchormind-ui.test.js가 본다.
+// 실제 store(임시 폴더)로 돌린다.
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -46,7 +46,7 @@ function load(globals) {
   };
   vm.createContext(context);
   vm.runInContext([
-    rendererDeclarations("call", "liftPopoverIntoView", "ANCHORMIND_TYPE_LABELS", "ANCHORMIND_MAX_CHARS", "anchorMindFields", "workflowTextarea", ...MEMORY_NAMES),
+    rendererDeclarations("call", "liftPopoverIntoView", "MEMORY_TYPE_LABELS", "MEMORY_MAX_CHARS", "workflowTextarea", ...MEMORY_NAMES),
     section("function stripMarkdown(", "// 클릭하면 클립보드에 넣고"),
   ].join("\n"), context);
   return context;
@@ -211,11 +211,6 @@ test("기억 탭: 자세히는 출처·근거·대화 이름·이전 판을 한 
   assert.equal(off.text("popover-status")[0], "지금은 대화에 실리지 않음 · 프로젝트 설정의 기억 방식과 설정의 내장 기억을 확인하세요");
   assert.equal(cls(off.panel, "popover-status")[0].classList.contains("is-warning"), true);
   assert.deepEqual(labels(off.cards()[0]), ["고치기", "풀기", "지우기", "자세히"]);
-  // AnchorMind 프로젝트는 사용자가 고칠 일이 없으므로 경고가 아니라 안내로 보인다.
-  const anchorMind = openTab(P, { reply: { mode: "anchormind" } });
-  await settle();
-  assert.equal(anchorMind.text("popover-status")[0], "AnchorMind 방식이라 내장 기억은 대화에 싣지 않음");
-  assert.equal(cls(anchorMind.panel, "popover-status")[0].classList.contains("is-warning"), false);
   const readOnly = openTab(P, { reply: { readOnly: true } });
   await settle();
   assert.deepEqual(labels(readOnly.cards()[0]), ["자세히"]);
@@ -280,7 +275,7 @@ test("기억 탭: 범위·자세히 단추가 상태를 알리고, 깨어 있는
   assert.match(cls(bare.cards()[1], "memory-detail")[0].textContent, /^출처 · 알 수 없음 · /);
 });
 
-test("[기억하기]는 방식에 따라 팝오버가 갈리고 is-memory로 보인다", async () => {
+test("[기억하기]는 is-memory로 보이고 내장 팝오버를 연다", async () => {
   // 목록의 is-memory: 이 프로젝트의 기억 방식이 끔이 아닐 때만. 프로젝트가 없거나 방식을 모르면 숨는다.
   const messageList = new UiNode("ol");
   let project = null;
@@ -288,7 +283,7 @@ test("[기억하기]는 방식에 따라 팝오버가 갈리고 is-memory로 보
   const shown = () => messageList.classList.contains("is-memory");
   ui.renderMemoryButtons();
   assert.equal(shown(), false, "프로젝트가 없으면 숨는다");
-  for (const [memoryMode, expected] of [["builtin", true], ["anchormind", true], ["off", false], [undefined, false]]) {
+  for (const [memoryMode, expected] of [["builtin", true], ["off", false], [undefined, false]]) {
     project = { id: "p", memoryMode };
     ui.renderMemoryButtons();
     assert.equal(shown(), expected, String(memoryMode));
@@ -296,31 +291,23 @@ test("[기억하기]는 방식에 따라 팝오버가 갈리고 is-memory로 보
   assert.match(section("function renderHeader()", "const orchestrator = sessionMeta?.orchestrator"), /renderMemoryButtons\(\);/);
   assert.match(section("window.chatApi.onSessionsChanged(", "window.chatApi.onWorkflowChanged("), /renderMemoryButtons\(\);/, "설정 창 스위치는 머리줄을 거치지 않고 목록만 보낸다");
 
-  // 단추 하나가 방식에 따라 다른 팝오버를 연다. 방식은 누르는 때의 프로젝트에서 읽는다.
+  // 단추를 누르면 내장 팝오버가 열린다.
   const added = [];
-  const remember = [];
-  let entry = { id: "p", memoryMode: "anchormind" };
+  const entry = { id: "p", memoryMode: "builtin" };
   let result = { ok: true, action: "added" };
   const bubble = load({
     activeProjectEntry: () => entry, activeProjectId: "p", activeSessionId: "room-a", sessionMeta: { id: "room-a" }, agentById: () => null, chatOnlyBlock: () => null,
     formatTime: () => "12:00", renderTextWithMentions: (node, text) => { node.textContent = text; }, renderAgentMessageContent: (node, message) => { node.textContent = message.text; },
     renderFailedMessage: (node, message) => { node.textContent = message.text; }, makeAgentAvatar: () => new UiNode("span"),
-    window: { chatApi: {
-      anchorMindRemember: async (...args) => { remember.push(args); return { ok: true }; },
-      memoriesAdd: async (...args) => { added.push(args); return result; },
-    } },
+    window: { chatApi: { memoriesAdd: async (...args) => { added.push(args); return result; } } },
   });
   vm.runInContext([
     section("function makeCopyButton(", "// 같은 시스템 알림이 연달아 오면"),
-    rendererDeclarations("makeMessageMenuButton", "openRememberPopover"),
+    rendererDeclarations("makeMessageMenuButton"),
   ].join("\n"), bubble);
   const message = { id: "a1", authorType: "agent", author: "claude", text: "**배포는** 승인 뒤에만 한다. ".repeat(40), ts: 1 };
   const open = () => { press(button(bubble.renderMessage(message), "기억하기")); };
   assert.equal(button(bubble.renderMessage(message), "기억하기").title, "이 메시지를 다듬어 기억으로 저장");
-  open();
-  assert.equal(cls(bubble.popover, "popover-head")[0].textContent, "AnchorMind에 기억하기", "AnchorMind 프로젝트는 v1.6.1 팝오버를 그대로 연다");
-
-  entry = { id: "p", memoryMode: "builtin" };
   open();
   assert.equal(cls(bubble.popover, "popover-head")[0].textContent, "기억하기");
   assert.equal(bubble.popover.classList.contains("is-remember"), true);
@@ -343,7 +330,6 @@ test("[기억하기]는 방식에 따라 팝오버가 갈리고 is-memory로 보
   assert.deepEqual(plain(added), [["p", "user", "preference", "답변은 존댓말로 쓴다", "room-a", "a1"]]);
   assert.equal(bubble.popover.hidden, true);
   assert.deepEqual(plain(bubble.notices.at(-1)), { text: "기억했습니다.", isError: false });
-  assert.deepEqual(remember, []);
 
   // 이미 있는 글이면 새로 만들지 않고 쓰임만 늘었다고 알린다. 실패하면 고친 글을 둔 채 다시 누를 수 있다.
   result = { ok: true, action: "deduped" };

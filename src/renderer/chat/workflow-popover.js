@@ -60,8 +60,6 @@ function openWorkflowPopover(anchor) {
       ["memories", "기억"],
       ["decisions", "결정"],
       ["tasks", "작업"],
-      // AnchorMind 기억은 이 프로젝트와 앱 전체 스위치를 모두 켰을 때만 맨 뒤에 둔다.
-      ...(project.anchorMindEnabled === true && anchorMindStatus?.enabled === true ? [["anchormind", "AnchorMind"]] : []),
     ];
     for (const [id, label] of tabDefs) {
       const button = document.createElement("button");
@@ -83,12 +81,11 @@ function openWorkflowPopover(anchor) {
         tabPanels[key].classList.toggle("is-active", key === id);
       }
       if (id === "memories") loadMemoryPanel(tabPanels.memories, project);
-      if (id === "anchormind") loadAnchorMindPanel(tabPanels.anchormind, project.id);
       liftPopoverIntoView(); // 내장·끔 프로젝트는 첫 탭이 짧아 자리가 단추 아래에 잡히므로, 긴 탭으로 옮기면 창 밖으로 자란다
     }
     root.append(tabBar, ...Object.values(tabPanels));
 
-    // === 개요·규칙 탭: 개요 · 현재 규칙 · 누적 요약 ===
+    // === 개요·규칙 탭: 개요 · 현재 규칙 ===
     const overviewSection = document.createElement("section");
     overviewSection.className = "workflow-section";
     const overviewTitle = document.createElement("strong");
@@ -159,67 +156,7 @@ function openWorkflowPopover(anchor) {
       }
     });
 
-    const memorySection = document.createElement("section");
-    memorySection.className = "workflow-section";
-    memorySection.hidden = project.memoryMode !== "anchormind"; // 누적 요약(Memory Bank)은 AnchorMind 프로젝트에만 있다(설계 11.1)
-    const memoryTitle = document.createElement("strong");
-    memoryTitle.append(
-      document.createTextNode("누적 요약 "),
-      makeDeliveryBadge("partial")
-    );
-    const memoryHint = document.createElement("p");
-    memoryHint.className = "popover-hint";
-    memoryHint.textContent = "사람이 직접 추가한 기록과 기록관이 만든 초안이 이 프로젝트에 누적됩니다. 길어지면 오래된 순으로 일부만 전달됩니다.";
-    const memoryPreviewLabel = document.createElement("p");
-    memoryPreviewLabel.className = "workflow-field-label";
-    memoryPreviewLabel.textContent = "\uD604\uC7AC \uAE30\uB85D (\uC77D\uAE30 \uC804\uC6A9)";
-    const memoryPreview = document.createElement("textarea");
-    memoryPreview.className = "project-context-input memory-preview";
-    memoryPreview.rows = 6;
-    memoryPreview.readOnly = true;
-    memoryPreview.placeholder = "아직 기록이 없습니다.";
-    const memoryInputLabel = document.createElement("p");
-    memoryInputLabel.className = "workflow-field-label";
-    memoryInputLabel.textContent = "\uC0C8 \uAE30\uB85D \uCD94\uAC00";
-    const memoryInput = document.createElement("textarea");
-    memoryInput.className = "project-context-input";
-    memoryInput.rows = 3;
-    memoryInput.maxLength = 24000;
-    memoryInput.placeholder = "사람이 직접 남길 중요한 맥락";
-    const memoryActions = document.createElement("div");
-    memoryActions.className = "project-popover-actions";
-    const memoryAdd = document.createElement("button");
-    memoryAdd.type = "button";
-    memoryAdd.className = "button button-small";
-    memoryAdd.textContent = "기억 추가";
-    memoryAdd.addEventListener("click", async () => {
-      const content = memoryInput.value.trim();
-      if (!content) {
-        memoryInput.focus();
-        return;
-      }
-      const result = await call(window.chatApi.memoryAppend(project.id, content, "사람이 추가한 기록"));
-      if (result) {
-        memoryPreview.value = result.memory || "";
-        clearDraft(memoryInput);
-        flashNotice("누적 요약에 기록했습니다.", false);
-      }
-    });
-    memoryActions.append(memoryAdd);
-    memorySection.append(
-      memoryTitle,
-      memoryHint,
-      memoryPreviewLabel,
-      memoryPreview,
-      memoryInputLabel,
-      memoryInput,
-      memoryActions
-    );
-    if (!memorySection.hidden) call(window.chatApi.memoryRead(project.id)).then((result) => {
-      if (result) memoryPreview.value = result.content || "";
-    });
-
-    tabPanels.memory.append(overviewSection, rulesSection, memorySection);
+    tabPanels.memory.append(overviewSection, rulesSection);
 
     // === 결정 탭 ===
     let editingDecisionId = null;
@@ -742,7 +679,7 @@ function openWorkflowPopover(anchor) {
 
     // 저장하지 않은 입력을 기억해 두었다가 다시 만들 때 되돌린다. 저장·취소·초기화로 폼을 비울 때는 반드시 clearDraft로
     // 비운다. 값만 비우고 표시(dirty)를 남기면 빈 글이 초안으로 잡혀, 빈 '새 결정·새 작업' 폼이 다시 열린다.
-    const draftFields = { rules: rulesInput, memory: memoryInput, decisionTitle, decisionContent, taskTitle, taskDescription };
+    const draftFields = { rules: rulesInput, decisionTitle, decisionContent, taskTitle, taskDescription };
     const clearDraft = (...fields) => {
       for (const field of fields) {
         field.value = "";

@@ -37,7 +37,6 @@ function renderHeader() {
   permissionSelect.title = enforcementDetail || "이 채팅에서 도구에 허용할 범위입니다";
 
   renderProviderHealth();
-  renderAnchorMindStatus();
   renderMemoryButtons();
 
   const discussable = agents.filter((agent) => agent.available && agent.enabled).length >= 2;

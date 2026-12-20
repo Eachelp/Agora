@@ -36,6 +36,24 @@ function memoryBadge(label, pinned = false) {
   return memoryEl("span", pinned ? "workflow-delivery-badge is-always" : "workflow-delivery-badge", label);
 }
 
+// 유형 선택 상자와 내용 칸. 요약(summary)은 사람이 고르는 유형이 아니라 상자에 넣지 않는다.
+function memoryFields(type, text, rows) {
+  const select = document.createElement("select");
+  for (const [value, label] of Object.entries(MEMORY_TYPE_LABELS)) {
+    if (value === "summary") continue;
+    const option = document.createElement("option");
+    option.value = value;
+    option.textContent = label;
+    select.append(option);
+  }
+  select.value = type;
+  const content = workflowTextarea("", rows);
+  content.maxLength = MEMORY_MAX_CHARS;
+  content.setAttribute("aria-label", "기억 내용");
+  content.value = text;
+  return { select, content };
+}
+
 // 카드의 [자세히]: 출처와 근거, 그 대화의 이름(세션 목록에 있으면), 이전 판을 줄마다 적는다.
 function memoryDetailText(item) {
   const { author, quote, sessionId } = item.source || {}; // store는 source의 모양을 보지 않는다
@@ -55,8 +73,7 @@ function memoryCard(item, { project, scope, writable, refresh }) {
 
   function show() {
     const title = memoryEl("div", "workflow-card-title");
-    // 요약은 기록 담당이 남기는 유형이라 AnchorMind 쪽 이름(episode)의 "요약"을 같이 쓴다.
-    title.append(document.createTextNode(`${ANCHORMIND_TYPE_LABELS[item.type === "summary" ? "episode" : item.type]} `),
+    title.append(document.createTextNode(`${MEMORY_TYPE_LABELS[item.type]} `),
       memoryBadge(memoryTrustLabel(item.trust)), ...(item.pinned ? [memoryBadge("고정", true)] : []));
     const detail = memoryEl("div", "workflow-card-meta memory-detail", memoryDetailText(item));
     detail.hidden = true;
@@ -82,7 +99,7 @@ function memoryCard(item, { project, scope, writable, refresh }) {
 
   // 고치면 사용자 등급의 새 판이 된다(대체). 바꾼 것이 없으면 보내지 않는다: 등급이 괜히 올라가면 안 된다.
   function edit() {
-    const { select, content } = anchorMindFields(item.type, item.text, 3);
+    const { select, content } = memoryFields(item.type, item.text, 3);
     const typed = item.type !== "summary"; // 요약은 유형을 바꾸지 못한다
     const save = memoryButton("저장", "button button-primary button-small", async () => {
       if (content.value.trim() === item.text && (!typed || select.value === item.type)) {
@@ -206,8 +223,7 @@ function loadMemoryPanel(panel, project) {
     }
     deletedCount = result.deletedCount;
     modeLine.textContent = result.mode === "builtin" ? "내장 기억 · 대화에 실림"
-      : result.mode === "anchormind" ? "AnchorMind 방식이라 내장 기억은 대화에 싣지 않음"
-        : "지금은 대화에 실리지 않음 · 프로젝트 설정의 기억 방식과 설정의 내장 기억을 확인하세요";
+      : "지금은 대화에 실리지 않음 · 프로젝트 설정의 기억 방식과 설정의 내장 기억을 확인하세요";
     modeLine.classList.toggle("is-warning", result.mode === "off");
     // 한 번에 싣는 한도(6.4): 미분류의 개인 범위만 프로젝트 범위와 같다. 예산을 바꾸면 select.js의 selectForTurn과 함께 고친다.
     pinLine.textContent = `${memoryPinHint()} · 고정 ${result.pinnedCount}건 / 한 번에 ${scope === "user" && !uncategorized ? "4건·900자" : "6건·1,500자"}까지`;
@@ -229,13 +245,13 @@ function loadMemoryPanel(panel, project) {
   refresh();
 }
 
-// 메시지를 내장 기억으로 저장한다. 방식이 AnchorMind인 프로젝트는 anchormind.js의 팝오버를 쓴다(가르는 곳은 메시지의 클릭 처리 한 곳).
+// 메시지를 내장 기억으로 저장한다.
 function openBuiltinRememberPopover(anchor, message) {
   openPopover(anchor, (root) => {
     root.classList.add("is-remember");
     const head = memoryEl("div", "popover-head");
     head.append(memoryEl("strong", "", "기억하기"));
-    const { select, content } = anchorMindFields("fact", stripMarkdown(message.text).slice(0, ANCHORMIND_MAX_CHARS), 5);
+    const { select, content } = memoryFields("fact", stripMarkdown(message.text).slice(0, MEMORY_MAX_CHARS), 5);
     const scope = document.createElement("select");
     for (const [value, label] of [["project", "이 프로젝트"], ["user", "개인(모든 프로젝트)"]]) {
       if (value === "project" && activeProjectId === "uncategorized") continue;

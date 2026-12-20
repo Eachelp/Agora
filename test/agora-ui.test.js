@@ -362,9 +362,9 @@ test("작업공간은 창 전체를 쓰고 헤더는 한 줄이다", () => {
   assert.match(css, /\.workspace-shell \{[^}]*margin: 0/);
   assert.match(css, /\.workspace-shell \{[^}]*border: 0/);
   assert.match(css, /\.workspace-shell \{[^}]*border-radius: 0/);
-  // 헤더는 한 줄이다: 왼쪽 방 이름·작업 폴더·권한·기억 상태, 오른쪽 오케스트레이터·토론 시작·⋯. 참가자 칩과 프로젝트 기록은 헤더에 없다.
+  // 헤더는 한 줄이다: 왼쪽 방 이름·작업 폴더·권한, 오른쪽 오케스트레이터·토론 시작·⋯. 참가자 칩과 프로젝트 기록은 헤더에 없다.
   const bar = html.slice(html.indexOf('<header class="room-bar">'), html.indexOf("</header>"));
-  const order = ["session-title", "btn-workspace", "permission-select", "anchormind-status", "btn-orchestrator", "btn-discussion", "btn-room-menu"]
+  const order = ["session-title", "btn-workspace", "permission-select", "btn-orchestrator", "btn-discussion", "btn-room-menu"]
     .map((id) => bar.indexOf(`id="${id}"`));
   assert.ok(order.every((at, i) => at > 0 && (i === 0 || at > order[i - 1])), "헤더 요소가 화면 순서(왼쪽에서 오른쪽)대로 놓여야 Tab 순서가 같다");
   assert.doesNotMatch(bar, /id="(btn-workflow|agent-chips|enforcement-hint)"/);
@@ -530,7 +530,6 @@ test("프로젝트 아래에 여러 대화를 묶는 화면과 IPC 연결이 있
   assert.match(renderer, /sessionsMove\(session\.id, project\.id\)/);
   assert.doesNotMatch(renderer, /project-move-apply-workspace/);
   assert.match(renderer, /payload\.model \|\| agent\?\.model/);
-  assert.match(renderer, /누적 요약/);
   assert.doesNotMatch(ipc, /applyProjectWorkspace = false/);
   assert.match(ipc, /"chat:memory:append"/);
   assert.match(ipc, /"chat:projects:create"/);

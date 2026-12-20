@@ -168,14 +168,11 @@ function openProjectSettings(anchor, project) {
     record.value = recordCurrent;
     const recordInitial = record.value;
 
-    // 기억 방식: 내장 / AnchorMind / 끔(설계 11.4). AnchorMind는 앱 전체 스위치를 켰거나 이 프로젝트가 이미 쓰고 있을 때만 두고,
-    // 미분류에는 두지 않는다(서로 관계없는 대화가 섞인다. main도 막는다). 설정 창의 내장 기억이 꺼져 있으면 내장 선택지에 그렇게 적는다.
-    const memoryInitial = project.memoryOff === true ? "off" : project.anchorMindEnabled === true ? "anchormind" : "builtin";
-    const anchorMindOn = anchorMindStatus?.enabled === true;
+    // 기억 방식: 내장 / 끔(설계 11.4). 설정 창의 내장 기억이 꺼져 있으면 내장 선택지에 그렇게 적는다.
+    const memoryInitial = project.memoryOff === true ? "off" : "builtin";
     const memoryMode = document.createElement("select");
     for (const [value, label] of [
       ["builtin", project.builtinMemoryOn === false ? "내장(설정에서 꺼짐)" : "내장"],
-      ...(project.id !== "uncategorized" && (anchorMindOn || memoryInitial === "anchormind") ? [["anchormind", anchorMindOn ? "AnchorMind" : "AnchorMind(애드온 꺼짐)"]] : []),
       ["off", "끔"],
     ]) {
       const option = document.createElement("option");
@@ -207,9 +204,8 @@ function openProjectSettings(anchor, project) {
         defaultAgents,
         // 건드리지 않았으면 보내지 않아 옛 역할 폴백을 그대로 둔다.
         ...(record.value !== recordInitial ? { recordAgent: record.value } : {}),
-        // 기억 방식은 바꿨을 때, 달라진 칸만 보낸다(끔과 AnchorMind를 함께 켜지 않는 것은 main이 맞춘다).
-        ...(memoryMode.value === memoryInitial ? {} : Object.fromEntries([["memoryOff", memoryMode.value === "off"], ["anchorMindEnabled", memoryMode.value === "anchormind"]]
-          .filter(([key, on]) => on !== (project[key] === true)))),
+        // 기억 방식은 바꿨을 때만 보낸다.
+        ...(memoryMode.value === memoryInitial ? {} : { memoryOff: memoryMode.value === "off" }),
       }));
       if (result) {
         closePopover();
