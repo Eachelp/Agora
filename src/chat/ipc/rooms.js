@@ -9,6 +9,7 @@ const { roomAgentsFromCapabilities } = require("../chat-agents");
 const { ChatRoom } = require("../chat-room");
 const { createRoomQuestionTool } = require("../user-question-run");
 const { publicAttachment } = require("./attachments");
+const { publicSkill } = require("../chat-skills");
 const { maxRunSeq } = require("./run-logs");
 
 // 질문 이벤트(방의 user-question)를 대화 기록에 남길 때의 종류. 상태마다 한 줄씩 쌓이고,
@@ -35,6 +36,11 @@ function publicMeta(meta) {
     orchestrator: meta.orchestrator || { enabled: false, leadId: null },
     keepCalling: Boolean(meta.keepCalling),
   };
+}
+
+// 화면으로 가는 메시지의 스킬에는 칩에 필요한 칸만 둔다. 지침 본문과 스킬 폴더 경로(block)는 main과 대화 기록에만 있다.
+function withPublicSkills(message) {
+  return message.skills ? { ...message, skills: message.skills.map(publicSkill) } : message;
 }
 
 function createRooms(ctx) {
@@ -141,9 +147,9 @@ function createRooms(ctx) {
         console.warn("[agora] Claude 모델 확인값 저장 실패:", error?.message || error);
       }
       // renderer로는 첨부 내부 레코드(fileName/sha256)를 제거한 사본만 보냅니다.
-      const outbound = message.attachments
+      const outbound = withPublicSkills(message.attachments
         ? { ...message, attachments: message.attachments.map(publicAttachment) }
-        : message;
+        : message);
       ctx.broadcast("chat:message", { sessionId, message: outbound });
       ctx.broadcast("chat:sessions-changed", ctx.sessionsPayload());
       if (claudeObservationChanged) {
@@ -270,7 +276,7 @@ function createRooms(ctx) {
     return {
       meta: publicMeta(meta),
       agents: room.publicAgents(),
-      messages: room.messages.map((message) => ({
+      messages: room.messages.map((message) => withPublicSkills({
         ...message,
         attachments: (message.attachments || []).map(publicAttachment),
       })),

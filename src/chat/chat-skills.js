@@ -81,11 +81,12 @@ function parseSkill(text) {
 
 // 스킬 폴더(SKILL.md가 든 폴더)를 찾는다. 심볼릭 링크·정션(npx skills가 만든다)도 따라가되, 링크가 가리키는 실제 폴더는
 // 한 번만 본다(링크가 위쪽 폴더를 가리켜 맴도는 것을 막는다). realpath는 Windows에서 느려 링크에만 쓴다.
+// SKILL.md 자체는 보통 파일이어야 한다: 작업 폴더는 저장소에서 오므로 링크로 다른 파일을 가리키게 해 둘 수 있다.
 function findSkillFiles(dir, visited, maxDepth = MAX_DEPTH, depth = 0, found = []) {
   if (depth > maxDepth || found.length >= MAX_SKILLS) return found;
   let entries;
   try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return found; }
-  if (depth > 0 && entries.some((entry) => entry.name === "SKILL.md" && !entry.isDirectory())) {
+  if (depth > 0 && entries.some((entry) => entry.name === "SKILL.md" && entry.isFile())) {
     found.push(path.join(dir, "SKILL.md"));
     return found;
   }

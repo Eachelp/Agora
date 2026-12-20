@@ -86,6 +86,13 @@ test("보내기: 글의 $이름이 스킬이면 내용이 그 메시지에 붙�
   const user = sent.map((entry) => entry.payload?.message).find((message) => message?.authorType === "user");
   assert.equal(user.text, "@claude $review 이 글을 봐줘", "보낸 글은 그대로");
   assert.deepEqual(user.skills.map((skill) => [skill.name, skill.provider]), [["review", "claude"]], "화면이 칩을 그릴 이름");
+
+  // 지침 본문과 스킬 폴더 경로는 main에 둔다: 새로 오는 메시지와 방을 다시 열 때의 전체 상태 모두 칩에 필요한 칸만 보낸다.
+  const reopened = (await invoke("chat:sessions:select", { sessionId })).session.messages.find((message) => message.authorType === "user");
+  for (const message of [user, reopened]) {
+    assert.deepEqual(Object.keys(message.skills[0]).sort(), ["description", "name", "provider", "scope"]);
+    assert.doesNotMatch(JSON.stringify(message), /검토 지침|스킬 폴더|agora-skills-home/);
+  }
 });
 
 test("보내기: 화면이 skills나 경로를 실어 보내도 받지 않고, $이름이 없는 글은 스킬 없이 간다", async (t) => {

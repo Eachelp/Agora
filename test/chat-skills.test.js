@@ -8,6 +8,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { discoverSkills, publicSkill, attachSkills } = require("../src/chat/chat-skills");
+const { buildAgentPrompt } = require("../src/chat/chat-prompt");
 const { makeRoom, settle } = require("./reply-now-helpers.cjs");
 
 function fakeHome(t) {
@@ -84,6 +85,17 @@ test("목록: 링크(정션)로 걸린 스킬 폴더도 찾고 실제 폴더를 
   assert.deepEqual(skills.map((skill) => [skill.name, skill.provider]), [["linked", "claude"]], "Claude 폴더의 링크로 먼저 찾는다");
   const [attached] = attachSkills("$linked", { env: {}, home });
   assert.ok(attached.block.includes(path.join(home, ".agents", "skills", "linked")), "스킬 폴더는 링크가 아니라 실제 폴더");
+});
+
+test("목록: 링크로 걸린 SKILL.md는 스킬로 읽지 않는다(저장소가 다른 파일을 가리키게 해 둘 수 있다)", (t) => {
+  const home = fakeHome(t);
+  writeSkill(path.join(home, ".claude", "skills", "swapped"), front("swapped", "링크인 척"));
+  // 이 PC에서는 파일 링크를 만들 권한이 없어, 폴더 목록이 SKILL.md를 링크로 알리게 바꿔 시험한다.
+  const read = fs.readdirSync;
+  t.mock.method(fs, "readdirSync", (...args) => read(...args).map((entry) => (entry.name === "SKILL.md"
+    ? { name: entry.name, isFile: () => false, isDirectory: () => false, isSymbolicLink: () => true }
+    : entry)));
+  assert.deepEqual(discoverSkills({ env: {}, home }), []);
 });
 
 test("붙이기: $이름이 정확히 같은 스킬만 붙고, 내용은 본문과 스킬 폴더를 담는다", (t) => {
@@ -180,4 +192,16 @@ test("방: 스킬은 가장 나중에 붙인 메시지 것만 이어지는 차�
   await settle();
   assert.match(calls[2].prompt, /BLOCK-TWO/);
   assert.doesNotMatch(calls[2].prompt, /BLOCK-ONE/, "스킬 내용이 메시지마다 쌓이지 않는다");
+});
+
+test("방: 대화가 길어 앞부분을 요약해 두어도 최근 대화 안의 스킬 내용은 그대로 실린다", () => {
+  const agent = { id: "claude", name: "claude", aliases: ["claude"] };
+  const messages = Array.from({ length: 30 }, (_, index) => ({
+    id: `m${index}`, authorType: index % 2 === 0 ? "user" : "agent", author: index % 2 === 0 ? "user" : "claude", text: `말 ${index}`,
+    ...(index === 26 ? { skills: [skillEntry("review", "BLOCK-LONG")] } : {}),
+  }));
+  const prompt = buildAgentPrompt({ agent, agents: [agent], messages });
+  assert.match(prompt, /=== 이전 대화 압축 기록 ===/, "요약 창이 켜진 길이");
+  assert.match(prompt, /\[User\] 말 26\nBLOCK-LONG\n/);
+  assert.equal(prompt.split("BLOCK-LONG").length, 2, "한 번만");
 });

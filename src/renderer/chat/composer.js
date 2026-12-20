@@ -284,9 +284,9 @@ function moveMentionSelection(delta) {
 // 입력창에서 $이름까지 쓰면 Claude·Codex·AGY의 스킬 가운데 이름이 맞는 것을 보인다. 고르면 $이름이 글에 들어가고,
 // 보낼 때 main이 그 스킬의 내용을 메시지에 붙인다(스킬 파일은 읽기만 한다).
 // 목록은 방마다 다르다(프로젝트 작업 폴더의 스킬이 더해진다). 새로 만든 스킬이 곧 보이도록 10초가 지나면 다시 읽는다.
-// 읽는 동안은 빈 목록이고, 도착하면 입력창에 아직 있을 때만 목록을 다시 맞춘다.
+// 같은 방이면 읽는 동안 낡은 목록을 그대로 쓴다(비우면 열려 있던 목록이 닫혀 Enter가 전송으로 샌다). 도착하면 입력창에 아직 있을 때만 다시 맞춘다.
 function loadSkillCatalog(sessionId) {
-  const catalog = { sessionId, at: Date.now(), skills: [] };
+  const catalog = { sessionId, at: Date.now(), skills: skillCatalog?.sessionId === sessionId ? skillCatalog.skills : [] };
   skillCatalog = catalog;
   window.chatApi.listSkills(sessionId)
     .then((result) => (result?.ok && Array.isArray(result.skills) ? result.skills : []), () => [])
