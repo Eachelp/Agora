@@ -10,15 +10,14 @@
 // runId는 그 실행의 답(세션이 이미 아는 자기 답)을 차이에서 빼는 데 쓴다.
 //  - 계획(plan)을 세울 때 저장된 세션을 꺼낸다(check-out). 답이 기록되지 못한 차례(중지·실패·승인 대기·방 비우기·앱 종료)는 세션이 남지 않는다.
 //  - 저장(save)은 방이 답을 기록한 뒤에만 한다.
-// 지문은 첫 프롬프트의 머리(참가자·규칙·프로젝트 맥락·권한·질문 도구 안내 등 대화와 기억 블록을 뺀 실제 프롬프트 글)와 모델·노력·작업 폴더의 해시다.
+// 지문은 첫 프롬프트의 머리(참가자·규칙·프로젝트 맥락·권한·질문 도구 안내 등 대화와 기억 블록을 뺀 실제 프롬프트 글)와 모델·노력·작업 폴더·자동 승인의 해시다.
 // 머리를 글 그대로 해시하므로 차례마다 달라지는 줄(바로 답하기, 동시 작업, 독립 발언 폴더 계약, 브로드캐스트 순서)이 다르면 자동으로 전체를 보낸다.
 
 const crypto = require("node:crypto");
 const { SESSION_ID_PATTERN } = require("./chat-argv");
-const { MEMORY_FRAMES, buildAgentPrompt, speakerLabel, attachmentSuffix } = require("./chat-prompt");
+const { MEMORY_FRAMES, DEFAULT_MAX_MESSAGES, buildAgentPrompt, speakerLabel, attachmentSuffix } = require("./chat-prompt");
 
 const RESUMABLE_PROVIDERS = new Set(["claude"]);
-const DEFAULT_MAX_DELTA = 40;
 // 이어받기를 실패로 보고 전체 프롬프트로 다시 돌리면 안 되는 결과: 사용자가 멈췄거나, 승인·한도·시간·출력 상한 같은 다시 해도 같은 이유이거나, 이미 화면에 글이 나간 것.
 const NO_RERUN = ["cancelled", "approvalRequired", "rateLimited", "timedOut", "outputLimited", "partialText"];
 // 도구나 명령을 이미 돌렸다면(파일을 고쳤을 수 있다) 같은 일을 소리 없이 되풀이하지 않는다. 세션이 없어 곧바로 죽는 실패는 도구를 돌리기 전이다.
@@ -63,14 +62,16 @@ function createCliSessions({ store, roomId, isOn }) {
   }
 
   // args는 buildAgentPrompt에 넘길 값 그대로다. 대상이 아닌 차례는 null(지금과 같은 새 실행).
-  // 결과: { prompt(전체), resume: { sessionId, prompt(차이) } | null, lastMessageId, fingerprint }. lastMessageId가 null이면 이 차례는 저장하지 않는다.
+  // 결과: { prompt(전체), resume: { sessionId, prompt(차이) } | null, lastMessageId, fingerprint }. lastMessageId가 null이면 이 차례는 저장하지 않는다(이어받는 차례에만 있을 수 있다).
   function plan(args, { rawMessages = [], workspace = null } = {}) {
     const { agent } = args;
     if (!isOn() || !RESUMABLE_PROVIDERS.has(agent.id)) return null;
     if (args.discussion || args.discussionSummary || args.simplifyMeta || args.orchestration || args.handoff) return null;
     const list = args.messages;
+    // 자동 승인은 프롬프트 머리에 안 보이지만 실행 인자를 바꾸므로 지문에 넣는다. 쓰기 모드에서만 실제로 닿는 값(run-agent의 effectiveAutoApprove)만 센다.
+    const autoApprove = args.permissionMode === "workspace-write" && Boolean(agent.autoApprove);
     const fingerprint = hashOf([
-      buildAgentPrompt({ ...args, messages: [], anchorMemoryContext: "" }), agent.model, agent.effort, workspace,
+      buildAgentPrompt({ ...args, messages: [], anchorMemoryContext: "" }), agent.model, agent.effort, workspace, autoApprove,
     ].map(String).join("\0"));
     let entry = null;
     try {
@@ -83,7 +84,7 @@ function createCliSessions({ store, roomId, isOn }) {
       const at = list.findIndex((message) => message.id === entry.lastMessageId);
       // 자기 답(그 실행의 runId)은 세션이 이미 알고, 그 앞에 기록된 다른 참가자의 발언은 아직 모른다.
       const delta = at < 0 ? [] : list.slice(at + 1).filter((message) => !(entry.runId && message.runId === entry.runId));
-      if (delta.length > 0 && delta.length <= (args.maxMessages || DEFAULT_MAX_DELTA)) {
+      if (delta.length > 0 && delta.length <= (args.maxMessages || DEFAULT_MAX_MESSAGES)) {
         resume = { sessionId: entry.sessionId, prompt: resumePrompt(args, list, delta) };
       }
     }
@@ -91,6 +92,8 @@ function createCliSessions({ store, roomId, isOn }) {
     const last = list.at(-1);
     const upto = last ? rawMessages.findIndex((message) => message.id === last.id) : -1;
     const prefix = upto >= 0 && rawMessages.slice(0, upto + 1).filter(isPromptVisible).length === list.length;
+    // 이어받을 세션도, 저장할 기준도 없으면 쓸모없는 세션 기록만 남으므로 지금처럼 기록 없는 새 실행으로 둔다.
+    if (!resume && !prefix) return null;
     return { prompt: buildAgentPrompt(args), resume, lastMessageId: prefix ? last.id : null, fingerprint };
   }
 

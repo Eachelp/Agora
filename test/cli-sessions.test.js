@@ -148,6 +148,21 @@ test("지문이 다르면 세션을 버리고 전체를 보낸다(규칙·맥락
   assert.equal(plan(sessions, messages, {}, messages, "D:/other").resume, null, "작업 폴더");
 });
 
+test("지문에 자동 승인이 든다: 켜고 만든 쓰기 세션은 끈 뒤에 이어받지 않고, 쓰기가 아닌 방에서는 자동 승인이 지문을 바꾸지 않는다", () => {
+  const messages = [user("m1", "질문"), agentMsg("m2", "claude", "답", { runId: "r-1" }), user("m3", "다음")];
+  const overrides = (permissionMode, autoApprove) => ({ permissionMode, agent: { ...CLAUDE, model: "haiku", effort: "low", autoApprove } });
+  const resumedAfter = (savedWith, nowWith) => {
+    const { sessions } = setup();
+    const p1 = plan(sessions, [user("m1", "질문")], overrides(...savedWith));
+    sessions.save("claude", { sessionId: SESSION, lastMessageId: "m1", fingerprint: p1.fingerprint, runId: "r-1" });
+    return plan(sessions, messages, overrides(...nowWith)).resume;
+  };
+  assert.equal(resumedAfter(["workspace-write", true], ["workspace-write", false]), null, "켰다가 끔");
+  assert.equal(resumedAfter(["workspace-write", false], ["workspace-write", true]), null, "껐다가 켬");
+  assert.ok(resumedAfter(["workspace-write", true], ["workspace-write", true]), "그대로면 이어받는다");
+  assert.ok(resumedAfter(["chat", true], ["chat", false]), "쓰기 모드가 아니면 자동 승인은 실행에 닿지 않는다");
+});
+
 test("방 기록이 바뀌었으면(비우기) 세션을 버린다", () => {
   const { sessions } = setup();
   const p1 = plan(sessions, [user("m1", "질문")]);
@@ -164,13 +179,14 @@ test("차이가 한 번에 너무 많으면(창 크기 초과) 전체를 보낸�
   assert.ok(plan(setup().sessions, many, { maxMessages: 5 }), "계획 자체는 있다");
 });
 
-test("프롬프트에 든 메시지가 방 기록의 앞부분이 아니면(사이에 못 본 메시지가 있으면) 저장할 기준이 없다", () => {
+test("프롬프트에 든 메시지가 방 기록의 앞부분이 아니면(사이에 못 본 메시지가 있으면) 저장할 기준이 없어, 이어받을 세션도 없는 차례는 계획을 세우지 않는다", () => {
   const { store, sessions } = setup();
   const list = [user("m1", "질문"), agentMsg("m3", "codex", "같은 뿌리의 답")];
   const raw = [user("m1", "질문"), user("m2", "이 차례가 못 본 다른 뿌리의 말"), agentMsg("m3", "codex", "같은 뿌리의 답")];
-  const p = plan(sessions, list, {}, raw);
-  assert.equal(p.lastMessageId, null);
-  sessions.save("claude", { sessionId: SESSION, lastMessageId: p.lastMessageId, fingerprint: p.fingerprint, runId: "r-1" });
+  // 저장하지도 못할 세션을 사용자의 Claude 기록에 남기지 않도록 지금처럼 기록 없는 새 실행으로 둔다.
+  assert.equal(plan(sessions, list, {}, raw), null);
+  // 이어받은 차례가 앞부분이 아니어서 기준이 없을 때도 저장은 받지 않는다.
+  sessions.save("claude", { sessionId: SESSION, lastMessageId: null, fingerprint: "fp", runId: "r-1" });
   assert.equal(store.meta.cliSessions, undefined);
   // 시스템 안내와 오류 말풍선은 프롬프트에 안 들어가므로 앞부분 판정에서 센다.
   const withNotice = [user("m1", "질문"), { id: "s1", authorType: "system", text: "안내" }, agentMsg("e1", "claude", "실패", { error: true }), user("m2", "다음")];
