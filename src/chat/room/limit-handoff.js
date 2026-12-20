@@ -1,6 +1,6 @@
 "use strict";
 
-// 4단계 H6 한도 넘기기 제안. 사용자가 이름으로 부른 참가자가 사용 한도에 걸리면 방이 "@△△에게 넘길까요?"를 한 줄로 묻는다.
+// 한도 넘기기 제안. 사용자가 이름으로 부른 참가자가 사용 한도에 걸리면 방이 "@△△에게 넘길까요?"를 한 줄로 묻는다.
 // 자동으로 다른 참가자를 부르지 않는다. 사용자가 단추를 누르면 같은 요청을 사용자가 직접 보낸 것과 같은 길(sendUserMessage)로 보낸다.
 // ChatRoom(chat-room.js)에 attachMethods로 붙는다. 제안은 시스템 메시지의 limitHandoff 칸({ fromAgentId, toAgentId, requestId })이고,
 // 화면은 그 칸이 있는 메시지에 단추를 단다(renderer/chat/limit-handoff.js).

@@ -1973,7 +1973,7 @@ textarea:focus-visible {
   outline: none;
 }
 
-/* 방 고정·보관·끌어서 순서 바꾸기(4단계 H4). 고정은 이름 옆의 작은 글, 보관함은 목록 끝의 접이식 줄이다. */
+/* 방 고정·보관·끌어서 순서 바꾸기. 고정은 이름 옆의 작은 글, 보관함은 목록 끝의 접이식 줄이다. */
 .session-pin {
   flex: none;
   color: var(--muted);

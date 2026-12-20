@@ -304,7 +304,7 @@ const detection = Object.freeze({
 
 // --- 명령 인자 ---
 
-// cliSession(4단계 G, chat/cli-sessions.js)은 이어받기 대상인 일반 대화 차례만 싣는다. 없으면 기록을 남기지 않는 새 실행(지금과 같다),
+// cliSession(chat/cli-sessions.js)은 이어받기 대상인 일반 대화 차례만 싣는다. 없으면 기록을 남기지 않는 새 실행(지금과 같다),
 // { resumeId: null }이면 기록을 남기는 새 실행, { resumeId }면 그 세션을 이어받는다. 권한·도구 인자는 이어받을 때도 매번 다시 건다.
 function claudeArgv({ permissionMode, workspace, model, effort, attachmentsDir, hasPathDeliveries, autoApprove, extraDirs = [], cliSession = null }) {
   const argv = [

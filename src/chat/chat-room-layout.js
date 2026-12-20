@@ -1,6 +1,6 @@
 "use strict";
 
-// 방 고정·순서·보관(4단계 H4). 방 메타와 색인 항목에 pinned·archived·order 칸을 두고,
+// 방 고정·순서·보관. 방 메타와 색인 항목에 pinned·archived·order 칸을 두고,
 // 사이드바에 보낼 방 순서와 끌어서 바꾼 순서를 한 곳에서 정한다. 순서 바꾸기 규칙은 CodePet 것을 따른다.
 // 출처: CodePet src/chat-sidebar-layout.js reorder (0954842), MIT
 

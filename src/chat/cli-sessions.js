@@ -1,6 +1,6 @@
 "use strict";
 
-// CLI 세션 이어받기(4단계 G): 일반 대화 차례의 Claude는 매번 새로 시작하지 않고 앞 차례의 CLI 세션을 이어받는다.
+// CLI 세션 이어받기: 일반 대화 차례의 Claude는 매번 새로 시작하지 않고 앞 차례의 CLI 세션을 이어받는다.
 // 캐시가 살아 있는 연속 차례에서 새로 처리하는 입력이 크게 준다(전체 입력 토큰은 같다). 이어받는 세션은 사용자의 Claude 기록(작업 폴더 기준)에 남고 Agora는 그 파일을 지우지 않는다.
 // 범위 밖(지금처럼 매번 새 실행): 토론·지휘·작업자·기록 담당·승인 뒤 재실행, AGY, Gemini API, Codex.
 // Codex를 뺀 까닭: codex exec resume에는 --sandbox·--cd·--add-dir이 없고 -c(deprecated)만 받는다. -c sandbox_mode가 이어받은 스레드의 저장된 정책을 덮는지는

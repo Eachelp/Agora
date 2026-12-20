@@ -1,4 +1,4 @@
-// 메시지 곁의 ⋯ 메뉴(4단계 H5). 지금은 "여기서 새 방으로" 하나다: 그 메시지까지를 복사한 새 방을 만들어 연다(main: chat-fork.js).
+// 메시지 곁의 ⋯ 메뉴. 지금은 "여기서 새 방으로" 하나다: 그 메시지까지를 복사한 새 방을 만들어 연다(main: chat-fork.js).
 function makeMessageMenuButton(message) {
   const button = document.createElement("button");
   button.type = "button";
