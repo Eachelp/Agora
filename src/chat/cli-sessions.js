@@ -11,11 +11,12 @@
 //  - 계획(plan)을 세울 때 저장된 세션을 꺼낸다(check-out). 답이 기록되지 못한 차례(중지·실패·승인 대기·방 비우기·앱 종료)는 세션이 남지 않는다.
 //  - 저장(save)은 방이 답을 기록한 뒤에만 한다.
 // 지문은 첫 프롬프트의 머리(참가자·규칙·프로젝트 맥락·권한·질문 도구 안내 등 대화와 기억 블록을 뺀 실제 프롬프트 글)와 모델·노력·작업 폴더·자동 승인의 해시다.
-// 머리를 글 그대로 해시하므로 차례마다 달라지는 줄(바로 답하기, 동시 작업, 독립 발언 폴더 계약, 브로드캐스트 순서)이 다르면 자동으로 전체를 보낸다.
+// 머리를 글 그대로 해시하므로 차례마다 달라지는 줄(바로 답하기, 동시 작업, 독립 발언 폴더 계약)이 다르면 자동으로 전체를 보낸다.
+// 브로드캐스트 순서 줄만 뺀다: 순서가 차례마다 섞이는 @all 방에서 지문에 넣으면 이어받기가 절반 안팎만 되므로, 이어받는 차례의 차이 프롬프트가 이번 차례의 순서를 싣는다.
 
 const crypto = require("node:crypto");
 const { SESSION_ID_PATTERN } = require("./chat-argv");
-const { MEMORY_FRAMES, DEFAULT_MAX_MESSAGES, buildAgentPrompt, speakerLabel, attachmentSuffix } = require("./chat-prompt");
+const { MEMORY_FRAMES, DEFAULT_MAX_MESSAGES, buildAgentPrompt, broadcastLine, speakerLabel, attachmentSuffix } = require("./chat-prompt");
 
 const RESUMABLE_PROVIDERS = new Set(["claude"]);
 // 이어받기를 실패로 보고 전체 프롬프트로 다시 돌리면 안 되는 결과: 사용자가 멈췄거나, 승인·한도·시간·출력 상한 같은 다시 해도 같은 이유이거나, 이미 화면에 글이 나간 것.
@@ -42,7 +43,9 @@ function resumePrompt(args, list, delta) {
     lines.push(`[${speakerLabel(message, agentsById)}] ${String(message.text || "")}${attachmentSuffix(message)}`);
     if (message === skillHolder && message.skills?.length > 0) for (const skill of message.skills) lines.push(skill.block);
   }
-  lines.push("=== 새 메시지 끝 ===", "", `지금 "@${args.agent.id}"로서 답할 차례입니다.`);
+  // 순서 줄은 지문에서 빼므로(plan) 이번 차례의 것을 여기서 싣는다.
+  const orderLine = broadcastLine(args.broadcast);
+  lines.push("=== 새 메시지 끝 ===", "", ...(orderLine ? [orderLine] : []), `지금 "@${args.agent.id}"로서 답할 차례입니다.`);
   return lines.join("\n");
 }
 
@@ -71,7 +74,7 @@ function createCliSessions({ store, roomId, isOn }) {
     // 자동 승인은 프롬프트 머리에 안 보이지만 실행 인자를 바꾸므로 지문에 넣는다. 쓰기 모드에서만 실제로 닿는 값(run-agent의 effectiveAutoApprove)만 센다.
     const autoApprove = args.permissionMode === "workspace-write" && Boolean(agent.autoApprove);
     const fingerprint = hashOf([
-      buildAgentPrompt({ ...args, messages: [], anchorMemoryContext: "" }), agent.model, agent.effort, workspace, autoApprove,
+      buildAgentPrompt({ ...args, messages: [], anchorMemoryContext: "", broadcast: null }), agent.model, agent.effort, workspace, autoApprove,
     ].map(String).join("\0"));
     let entry = null;
     try {

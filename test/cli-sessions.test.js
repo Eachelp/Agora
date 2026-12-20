@@ -148,6 +148,25 @@ test("지문이 다르면 세션을 버리고 전체를 보낸다(규칙·맥락
   assert.equal(plan(sessions, messages, {}, messages, "D:/other").resume, null, "작업 폴더");
 });
 
+test("@all 차례의 브로드캐스트 순서는 지문에 들지 않는다: 순서만 바뀐 다음 차례도 이어받고, 이번 차례의 순서 줄은 차이 프롬프트에 싣는다", () => {
+  const { sessions } = setup();
+  const first = [user("m1", "다 같이 답해 줘")];
+  // 첫 차례는 2번째(순서 줄이 있다), 다음 차례는 순서가 섞여 3번째, 그다음은 1번째(순서 줄이 없다).
+  const p1 = plan(sessions, first, { broadcast: { position: 2, total: 3 } });
+  assert.match(p1.prompt, /2번째입니다/);
+  sessions.save("claude", { sessionId: SESSION, lastMessageId: "m1", fingerprint: p1.fingerprint, runId: "r-1" });
+  const second = [first[0], agentMsg("m2", "claude", "답", { runId: "r-1" }), user("m3", "또 같이 답해 줘")];
+  const p2 = plan(sessions, second, { broadcast: { position: 3, total: 3 } });
+  assert.equal(p2.resume?.sessionId, SESSION, "순서만 달라도 이어받는다");
+  assert.match(p2.resume.prompt, /당신은 3번째입니다/, "이번 차례의 순서 줄");
+  assert.match(p2.prompt, /당신은 3번째입니다/, "전체 프롬프트의 순서 줄은 그대로");
+  sessions.save("claude", { sessionId: SESSION, lastMessageId: "m3", fingerprint: p2.fingerprint, runId: "r-2" });
+  const third = [...second, agentMsg("m4", "claude", "답2", { runId: "r-2" }), user("m5", "마지막")];
+  const p3 = plan(sessions, third, { broadcast: { position: 1, total: 3 } });
+  assert.ok(p3.resume, "1번째(순서 줄 없음)도 이어받는다");
+  assert.doesNotMatch(p3.resume.prompt, /번째입니다/);
+});
+
 test("지문에 자동 승인이 든다: 켜고 만든 쓰기 세션은 끈 뒤에 이어받지 않고, 쓰기가 아닌 방에서는 자동 승인이 지문을 바꾸지 않는다", () => {
   const messages = [user("m1", "질문"), agentMsg("m2", "claude", "답", { runId: "r-1" }), user("m3", "다음")];
   const overrides = (permissionMode, autoApprove) => ({ permissionMode, agent: { ...CLAUDE, model: "haiku", effort: "low", autoApprove } });

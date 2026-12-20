@@ -48,6 +48,12 @@ function attachmentSuffix(message) {
   return ` [첨부: ${names}]`;
 }
 
+// @all 차례에서 첫 번째가 아닌 참가자에게만 주는 순서 줄. 이어받는 차례(chat/cli-sessions.js)가 이번 차례의 순서를 차이 프롬프트에 싣는 데도 쓴다.
+function broadcastLine(broadcast) {
+  if (!broadcast || broadcast.position <= 1) return null;
+  return `- 사용자 메시지에 참가자 ${broadcast.total}명이 차례로 답하는 중이고, 당신은 ${broadcast.position}번째입니다. 앞선 참가자의 답변을 읽고, 겹치는 내용은 반복하지 말고 보완하거나 다른 관점만 더하세요.`;
+}
+
 function permissionRule(permissionMode) {
   if (permissionMode === "workspace-read") {
     return "- 워크스페이스 파일을 읽고 검색할 수 있지만, 수정하거나 명령을 실행하지 마세요.";
@@ -314,11 +320,8 @@ ${memoryFull.slice(-budget)}`
   if (anchorMemoryRemember && !isSimplify && !isDiscussionSummary) lines.push(...guide);
   // 캐릭터 이모티콘 지시는 작업용 사용에 불필요해 프롬프트에서 제외합니다.
   // 그래도 에이전트가 [[CODEPET_EMOTE:...]] 표기를 남기면 room/response-turn.js가 성공한 새 응답에서 지웁니다.
-  if (broadcast && broadcast.position > 1) {
-    lines.push(
-      `- 사용자 메시지에 참가자 ${broadcast.total}명이 차례로 답하는 중이고, 당신은 ${broadcast.position}번째입니다. 앞선 참가자의 답변을 읽고, 겹치는 내용은 반복하지 말고 보완하거나 다른 관점만 더하세요.`
-    );
-  }
+  const orderLine = broadcastLine(broadcast);
+  if (orderLine) lines.push(orderLine);
   // 독립 발언은 여럿이 같은 폴더에서 **동시에** 실행된다. 파일 단위 충돌은
   // 프로그램이 막지 않으므로(같은 파일을 둘이 고치면 나중 쓰기가 이긴다),
   // 쓰기 권한일 때는 각자 자기 폴더에서만 작업하도록 계약을 준다.
@@ -457,6 +460,7 @@ module.exports = {
   DEFAULT_MAX_MESSAGES,
   // 이어받은 차례의 프롬프트(chat/cli-sessions.js)가 같은 글꼴로 메시지와 기억 블록을 쓴다.
   MEMORY_FRAMES,
+  broadcastLine,
   speakerLabel,
   attachmentSuffix,
 };
