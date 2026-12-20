@@ -87,6 +87,15 @@ test("라벨이 없는 file 주소는 파일 이름만 남긴다", () => {
   assert.equal(token.path, "C:/work/결과.xlsx");
 });
 
+test("macOS·Linux 경로는 맨 앞 /를 지키고, 드라이브 경로만 /를 뗀다", () => {
+  const [posix] = tokenizeInline("file:///home/u/%EB%B3%B4%EA%B3%A0.pdf");
+  assert.equal(posix.type, "file");
+  assert.equal(posix.path, "/home/u/보고.pdf");
+  assert.equal(posix.text, "보고.pdf");
+  assert.equal(tokenizeInline("file:///C:/work/a.pdf")[0].path, "C:/work/a.pdf");
+  assert.equal(tokenizeInline("file://C:/work/a.pdf")[0].path, "C:/work/a.pdf");
+});
+
 test("디코딩할 수 없는 주소도 원문을 잃지 않는다", () => {
   const [token] = tokenizeInline("file:///c:/%E0%A4%A.txt");
   assert.equal(token.type, "file");

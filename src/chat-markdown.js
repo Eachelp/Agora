@@ -123,7 +123,8 @@
   // 이동하지 않는 칩으로만 그리게 합니다. http(s)만 link 토큰이 됩니다.
   function makeUrlToken(href, label) {
     if (/^file:\/\//i.test(href)) {
-      const path = decodeUrlText(href.replace(/^file:\/{2,3}/i, ""));
+      // file:///C:/a는 드라이브 앞의 /만 떼어 C:/a로, file:///home/u/a는 /home/u/a로 둔다.
+      const path = decodeUrlText(href.replace(/^file:\/\/(?:\/(?=[A-Za-z]:))?/i, ""));
       return { type: "file", href, path, text: label || fileNameFromPath(path) };
     }
     return { type: "link", href, text: label || href };
