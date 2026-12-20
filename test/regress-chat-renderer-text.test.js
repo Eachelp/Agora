@@ -115,7 +115,7 @@ function chatApiStub(overrides = {}) {
       window: {
         chatApi: {
           openLink: async (href) => { calls.link.push(href); return { ok: true }; },
-          openFile: async (path) => { calls.file.push(path); return { ok: true, revealed: false }; },
+          openFile: async (href) => { calls.file.push(href); return { ok: true }; },
           ...overrides,
         },
       },
@@ -133,7 +133,7 @@ test("F20 파일 칩은 누르면 main에 열기를 맡기고, 오른쪽 클릭�
   const chip = container.byClass("file-chip")[0];
   chip.click();
   await tick();
-  assert.deepEqual(calls.file, ["C:/r/report.xlsx"]);
+  assert.deepEqual(calls.file, ["file:///C:/r/report.xlsx"]);
   assert.deepEqual(calls.copied, [], "그냥 누르면 복사하지 않는다");
   assert.equal(chip.textContent, "report.xlsx");
 
@@ -143,7 +143,7 @@ test("F20 파일 칩은 누르면 main에 열기를 맡기고, 오른쪽 클릭�
   chip.dispatch("click", { ctrlKey: true });
   await tick();
   assert.deepEqual(calls.copied, ["C:/r/report.xlsx", "C:/r/report.xlsx"]);
-  assert.deepEqual(calls.file, ["C:/r/report.xlsx"], "복사는 열지 않는다");
+  assert.deepEqual(calls.file, ["file:///C:/r/report.xlsx"], "복사는 열지 않는다");
   assert.equal(chip.textContent, "경로 복사됨");
   runTimers();
   assert.equal(chip.textContent, "report.xlsx");

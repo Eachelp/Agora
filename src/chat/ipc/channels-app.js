@@ -47,7 +47,7 @@ function registerAppChannels(ctx) {
   // 답 속 링크 열기. 주소·경로가 무엇인지 판정은 chat-links.js(main)가 한다.
   const links = createChatLinks({ shell: ctx.shell });
   ctx.ipcMain.handle("chat:link:open-web", ctx.wrap(async ({ url }) => { await links.openWeb(url); return {}; }));
-  ctx.ipcMain.handle("chat:link:open-file", ctx.wrap(async ({ path }) => links.openFile(path)));
+  ctx.ipcMain.handle("chat:link:open-file", ctx.wrap(async ({ href }) => { await links.openFile(href); return {}; }));
 
   // 실패한 실행의 원본 로그가 있는 폴더를 OS 파일 탐색기로 엽니다.
   // 화면에는 파일 이름만 보여 주고 경로는 내보내지 않으므로, 경로를 renderer로

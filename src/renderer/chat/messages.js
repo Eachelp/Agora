@@ -36,7 +36,7 @@ function renderInlineTokens(container, tokens) {
       };
       chip.addEventListener("click", (event) => {
         if (event.ctrlKey || event.metaKey) copyPath();
-        else call(window.chatApi.openFile(token.path));
+        else call(window.chatApi.openFile(token.href));
       });
       chip.addEventListener("contextmenu", copyPath);
       container.append(chip);

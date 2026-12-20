@@ -2,11 +2,14 @@
 
 // 답 속 링크 열기(src/chat/chat-links.js): 웹은 http·https만, 파일은 realpath가 있는 보통 파일만.
 // 문서·그림은 기본 앱으로 열고 그 밖(매크로 문서·실행 파일·스크립트)은 폴더에서 보기만 한다. UNC·다른 스킴은 열지 않는다.
+// 렌더러는 답 속 file:// 주소를 그대로 보내고, 경로로 바꾸는 일은 main이 한다.
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+const { pathToFileURL } = require("node:url");
+const chatMarkdown = require("../src/chat-markdown");
 const { createChatLinks } = require("../src/chat/chat-links");
 const { registerAppChannels } = require("../src/chat/ipc/channels-app");
 
@@ -33,6 +36,8 @@ function touch(dir, name) {
   fs.writeFileSync(file, "x");
   return file;
 }
+
+const fileUrl = (file) => pathToFileURL(file).href;
 
 test("웹 링크는 http·https만 기본 브라우저로 연다", async () => {
   const { shell, calls } = fakeShell();
@@ -63,8 +68,7 @@ test("문서와 그림은 실제 경로로 기본 앱에서 연다(확장자 대
     "l.png", "m.JPG", "n.jpeg", "o.gif", "p.webp", "q.PDF",
   ];
   for (const name of names) {
-    const result = await links.openFile(touch(dir, name));
-    assert.deepEqual(result, { revealed: false }, name);
+    await links.openFile(fileUrl(touch(dir, name)));
   }
   assert.deepEqual(calls.opened, names.map((name) => path.join(dir, name)));
   assert.deepEqual(calls.revealed, []);
@@ -76,8 +80,7 @@ test("매크로 문서·실행 파일·스크립트·모르는 확장자는 열�
   const links = createChatLinks({ shell });
   const names = ["a.docm", "b.xlsm", "c.pptm", "d.exe", "e.bat", "f.cmd", "g.ps1", "h.js", "i.vbs", "j.lnk", "k.msi", "l.sh", "m.zip", "n"];
   for (const name of names) {
-    const result = await links.openFile(touch(dir, name));
-    assert.deepEqual(result, { revealed: true }, name);
+    await links.openFile(fileUrl(touch(dir, name)));
   }
   assert.deepEqual(calls.revealed, names.map((name) => path.join(dir, name)));
   assert.deepEqual(calls.opened, []);
@@ -89,8 +92,9 @@ test("폴더·없는 파일·상대 경로·다른 스킴은 거절하고 아무
   const links = createChatLinks({ shell });
   fs.mkdirSync(path.join(dir, "sub.pdf"));
   for (const bad of [
-    dir, path.join(dir, "sub.pdf"), path.join(dir, "없음.pdf"), "a.pdf", "../a.pdf", "./a.pdf",
-    "file:///C:/a.pdf", "https://example.com/a.pdf", "", null, undefined, 3, `${path.join(dir, "a.pdf")}\0.txt`,
+    fileUrl(dir), fileUrl(path.join(dir, "sub.pdf")), fileUrl(path.join(dir, "없음.pdf")), "a.pdf", "../a.pdf", "./a.pdf",
+    "file:///C:/a.pdf", "https://example.com/a.pdf", "", null, undefined, 3, `${fileUrl(path.join(dir, "a.pdf"))}%00.txt`,
+    touch(dir, "a.pdf"), "file:///a%2Fb.pdf",
   ]) {
     await assert.rejects(links.openFile(bad), undefined, String(bad));
   }
@@ -100,7 +104,7 @@ test("폴더·없는 파일·상대 경로·다른 스킴은 거절하고 아무
 test("네트워크 경로(UNC)는 열지 않는다", { skip: process.platform !== "win32" }, async () => {
   const { shell, calls } = fakeShell();
   const links = createChatLinks({ shell });
-  for (const bad of ["\\\\server\\share\\a.pdf", "//server/share/a.pdf", "\\\\?\\C:\\a.pdf", "\\\\?\\UNC\\server\\share\\a.pdf", "C:a.pdf"]) {
+  for (const bad of ["file://server/share/a.pdf", "file:////server/share/a.pdf", "file://server/c$/a.pdf", "\\\\server\\share\\a.pdf"]) {
     await assert.rejects(links.openFile(bad), undefined, bad);
   }
   assert.deepEqual([calls.opened, calls.revealed], [[], []]);
@@ -114,7 +118,7 @@ test("연결된 네트워크 드라이브처럼 실제 경로가 UNC로 풀리�
   fsp.realpath = async () => "\\\\server\\share\\a.pdf";
   t.after(() => { fsp.realpath = realpath; });
   const { shell, calls } = fakeShell();
-  await assert.rejects(createChatLinks({ shell }).openFile(named), /내 컴퓨터/);
+  await assert.rejects(createChatLinks({ shell }).openFile(fileUrl(named)), /내 컴퓨터/);
   assert.deepEqual([calls.opened, calls.revealed], [[], []]);
 });
 
@@ -128,15 +132,14 @@ test("이름은 문서인데 실제 파일이 실행 파일인 링크는 열지 
   fsp.realpath = async (value) => (value === named ? target : realpath(value));
   t.after(() => { fsp.realpath = realpath; });
   const { shell, calls } = fakeShell();
-  const result = await createChatLinks({ shell }).openFile(named);
-  assert.deepEqual(result, { revealed: true });
+  await createChatLinks({ shell }).openFile(fileUrl(named));
   assert.deepEqual([calls.opened, calls.revealed], [[], [target]]);
 });
 
 test("기본 앱이 열지 못했다고 하면 그 오류를 올린다", async (t) => {
   const dir = tempDir(t);
   const { shell } = fakeShell("연결된 앱이 없습니다");
-  await assert.rejects(createChatLinks({ shell }).openFile(touch(dir, "a.pdf")), /열 수 없습니다/);
+  await assert.rejects(createChatLinks({ shell }).openFile(fileUrl(touch(dir, "a.pdf"))), /열 수 없습니다/);
 });
 
 test("IPC 채널은 main에서 판정하고 { ok, error } 모양으로 답한다", async (t) => {
@@ -151,10 +154,32 @@ test("IPC 채널은 main에서 판정하고 { ok, error } 모양으로 답한다
 
   assert.deepEqual(await invoke("chat:link:open-web", { url: "https://example.com/" }), { ok: true });
   assert.equal((await invoke("chat:link:open-web", { url: "javascript:1" })).ok, false);
-  assert.deepEqual(await invoke("chat:link:open-file", { path: touch(dir, "a.pdf") }), { ok: true, revealed: false });
-  assert.deepEqual(await invoke("chat:link:open-file", { path: touch(dir, "b.exe") }), { ok: true, revealed: true });
-  assert.equal((await invoke("chat:link:open-file", { path: "a.pdf" })).ok, false);
+  assert.deepEqual(await invoke("chat:link:open-file", { href: fileUrl(touch(dir, "a.pdf")) }), { ok: true });
+  assert.deepEqual(await invoke("chat:link:open-file", { href: fileUrl(touch(dir, "b.exe")) }), { ok: true });
+  assert.equal((await invoke("chat:link:open-file", { href: "a.pdf" })).ok, false);
   assert.deepEqual(calls.external, ["https://example.com/"]);
+  assert.deepEqual([calls.opened, calls.revealed], [[path.join(dir, "a.pdf")], [path.join(dir, "b.exe")]]);
+});
+
+// 답의 file:// 주소가 토큰이 되고 IPC를 지나 열리는 길 전체. file:///home/u/a.pdf처럼 슬래시 셋으로 시작하는 POSIX 주소는
+// 토큰의 path에서 맨 앞 /가 떨어져 나가므로, 렌더러가 주소(href)를 그대로 보내야 macOS·Linux에서도 열린다.
+test("답 속 file:// 칩의 주소가 토큰에서 IPC까지 지나 파일을 연다", async (t) => {
+  const dir = tempDir(t);
+  const { shell, calls } = fakeShell();
+  const handlers = new Map();
+  const wrap = (handler) => async (_event, input) => {
+    try { return { ok: true, ...((await handler(input || {})) || {}) }; } catch (error) { return { ok: false, error: error.message }; }
+  };
+  registerAppChannels({ ipcMain: { handle: (channel, fn) => handlers.set(channel, fn), on() {} }, wrap, shell });
+  const file = touch(dir, "report.pdf");
+  const [token] = chatMarkdown.tokenizeInline(`[보고서](${fileUrl(file)})`);
+  assert.equal(token.type, "file");
+  assert.deepEqual(await handlers.get("chat:link:open-file")({}, { href: token.href }), { ok: true });
+  assert.deepEqual(calls.opened, [file]);
+  // 이 컴퓨터의 파일이 아닌 주소는 열지 않는다: Windows에서는 POSIX 주소, POSIX에서는 다른 호스트의 주소.
+  const foreign = process.platform === "win32" ? "file:///home/u/a.pdf" : "file://server/share/a.pdf";
+  assert.equal((await handlers.get("chat:link:open-file")({}, { href: foreign })).ok, false);
+  assert.deepEqual(calls.opened, [file]);
 });
 
 test("preload는 두 채널을 열고, 렌더러는 그 메서드를 부른다", () => {
@@ -163,8 +188,8 @@ test("preload는 두 채널을 열고, 렌더러는 그 메서드를 부른다",
   assert.match(preload, /LINK_OPEN_WEB: "chat:link:open-web"/);
   assert.match(preload, /LINK_OPEN_FILE: "chat:link:open-file"/);
   assert.match(preload, /openLink: \(url\) => ipcRenderer\.invoke\(INVOKE\.LINK_OPEN_WEB, \{ url \}\)/);
-  assert.match(preload, /openFile: \(path\) => ipcRenderer\.invoke\(INVOKE\.LINK_OPEN_FILE, \{ path \}\)/);
+  assert.match(preload, /openFile: \(href\) => ipcRenderer\.invoke\(INVOKE\.LINK_OPEN_FILE, \{ href \}\)/);
   const renderer = readSource("src/renderer/chat/messages.js");
   assert.match(renderer, /chatApi\.openLink\(token\.href\)/);
-  assert.match(renderer, /chatApi\.openFile\(token\.path\)/);
+  assert.match(renderer, /chatApi\.openFile\(token\.href\)/);
 });
