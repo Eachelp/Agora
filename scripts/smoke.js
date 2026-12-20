@@ -123,6 +123,16 @@ function runParent() {
 
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+// 시험용 로컬 http 서버(127.0.0.1, 빈 포트): 내장 브라우저가 열 페이지 하나를 준다. 바깥 인터넷 주소는 열지 않는다.
+function startPage() {
+  const server = require("node:http").createServer((_request, response) => {
+    response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    response.end("<!doctype html><meta charset=utf-8><title>내장 브라우저 시험</title><body style=\"font:16px sans-serif\"><h1>내장 브라우저 시험 페이지</h1><p>시험이 띄운 로컬 서버의 페이지입니다.</p>");
+  });
+  server.unref();
+  return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve({ port: server.address().port, close: () => server.close() })));
+}
+
 async function until(check, label, ms = 30000) {
   const end = Date.now() + ms;
   while (Date.now() < end) {
@@ -195,6 +205,22 @@ function runFake() {
     applyColorScheme(nativeTheme, process.env.AGORA_SMOKE_THEME === "dark" ? "dark" : "light");
     const { createFixtures } = require("./smoke-fixtures");
     const { handlers, memories, liveEvents, stepEvents, codeEvents, cliModeEvents, skillEvents, limitEvents } = await createFixtures(process.env.AGORA_SMOKE_THEME);
+    // 내장 브라우저(선택 기능)는 가짜 대신 실제 채널 모듈과 웹 뷰를 쓴다(웹 뷰가 창에 붙어 자리·숨김이 실제로 움직인다). 붙는 창은 browser.window다.
+    const browser = { window: null };
+    const { registerBrowserChannels, destroyBrowser } = require(path.join(ROOT, "src", "chat", "ipc", "channels-browser"));
+    registerBrowserChannels({
+      ipcMain: { handle: (channel, handler) => { handlers[channel] = handler; } },
+      wrap: (handler) => async (_event, input) => {
+        try {
+          return { ok: true, ...(await handler(input || {})) };
+        } catch (error) {
+          return { ok: false, error: error.message };
+        }
+      },
+      options: { browserPanelOn: () => true, electron: { WebContentsView: require("electron").WebContentsView } },
+      get chatWindow() { return browser.window; },
+      broadcast: (channel, payload) => browser.window.webContents.send(channel, payload),
+    });
     // preload에 적힌 채널은 모두 답한다. 고정 자료가 없는 채널은 { ok: true }.
     const channels = new Set();
     for (const file of ["chat-preload.js", "settings-preload.js"]) {
@@ -376,6 +402,42 @@ function runFake() {
     await shoot(commandChat, "chat-command-panel", "(async () => {" + enableCommand + "chatScroll.scrollTop = 0; })()");
     await shoot(commandChat, "chat-command-panel-git", "(async () => {" + tabClick("변경") + "await new Promise((resolve) => setTimeout(resolve, 300)); })()", [CHAT_WIDTHS[0]]);
     commandChat.destroy();
+    // 내장 브라우저 켠 상태(선택 기능): 변경 파일 패널도 함께 켜서 탭이 둘인 패널의 브라우저 탭에 시험용 로컬 서버의 페이지를 연 모습. 웹 뷰는 DOM이 아니라 창에 따로 얹혀 창 캡처(capturePage)에 안 잡힌다.
+    // 그래서 이 그림은 웹 영역(빈 칸)의 배치만 보이고, 웹 뷰의 자리·보임·주소·격리는 main 쪽에서 직접 읽어 맞춘다(checkBrowser). 숨은 창의 웹 뷰는 그리지 않아 웹 뷰 자신의 capturePage는 UnknownVizError로 실패한다. 1000은 자리를 차지하고 560은 대화 위에 겹친다.
+    const page = await startPage();
+    const browserChat = await open("chat.html", "chat-preload.js");
+    browser.window = browserChat;
+    await until(() => js(browserChat, "document.querySelectorAll('#message-list .message').length > 0"), "내장 브라우저용 채팅");
+    await js(browserChat, "localStorage.setItem(DOCTOR_SEEN_KEY, 'true')");
+    const pageUrl = `http://127.0.0.1:${page.port}/`;
+    const enableBrowser = "const { appearance } = await window.chatApi.appearanceGet(); applyAppearance({ ...appearance, gitPanel: true, browserPanel: true });"
+      + "await new Promise((resolve) => setTimeout(resolve, 400)); const toggle = document.getElementById('btn-side-panel');"
+      + "if (toggle.getAttribute('aria-expanded') !== 'true') toggle.click(); await new Promise((resolve) => setTimeout(resolve, 300));"
+      + tabClick("브라우저") + `const input = document.querySelector('.browser-address'); if (!input.value) { input.value = '127.0.0.1:${page.port}/'; document.querySelector('.browser-bar').requestSubmit(); }`
+      + "await new Promise((resolve) => setTimeout(resolve, 800));";
+    // 웹 뷰가 창에 하나 붙어 있고, 보임이 기대와 같고, 보이면 웹 영역(.browser-area)의 자리와 같으며, 시험 서버의 페이지를 열었고, 세션이 디스크에 남지 않는지(persist: 아님) 본다.
+    const checkBrowser = async (label, visible) => {
+      const [view, ...more] = browserChat.contentView.children;
+      if (!view || more.length) return errors.push(`내장 브라우저(${label}): 웹 뷰가 창에 하나 붙어 있어야 한다(${browserChat.contentView.children.length}개)`);
+      const area = await js(browserChat, "(() => { const box = document.querySelector('.browser-area').getBoundingClientRect(); return { x: Math.round(box.left), y: Math.round(box.top), width: Math.round(box.width), height: Math.round(box.height) }; })()");
+      const bounds = view.getBounds();
+      if (view.getVisible() !== visible) errors.push(`내장 브라우저(${label}): 웹 뷰 보임이 ${view.getVisible()}이다(기대 ${visible})`);
+      if (visible && ["x", "y", "width", "height"].some((key) => bounds[key] !== area[key])) errors.push(`내장 브라우저(${label}): 웹 뷰 자리 ${JSON.stringify(bounds)}가 웹 영역 ${JSON.stringify(area)}와 다르다`);
+      if (view.webContents.getURL() !== pageUrl) errors.push(`내장 브라우저(${label}): 연 주소가 ${view.webContents.getURL()}이다(기대 ${pageUrl})`);
+      if (view.webContents.session.isPersistent()) errors.push(`내장 브라우저(${label}): 웹 뷰 세션이 디스크에 남는 세션이다`);
+    };
+    await shoot(browserChat, "chat-browser-panel", "(async () => {" + enableBrowser + "chatScroll.scrollTop = 0; })()");
+    await until(() => !browserChat.contentView.children[0]?.webContents.isLoading(), "내장 브라우저 페이지");
+    await checkBrowser("560 폭", true);
+    // 팝오버(방 ⋯ 메뉴)가 열려 있는 동안은 웹 뷰가 숨고, 닫으면 다시 보인다. 폭 1000만 찍는다.
+    await shoot(browserChat, "chat-browser-panel-popover", "document.getElementById('btn-room-menu').click()", [CHAT_WIDTHS[0]]);
+    await checkBrowser("팝오버가 열린 동안", false);
+    await js(browserChat, "closePopover()");
+    await pause(300);
+    await checkBrowser("팝오버를 닫은 뒤", true);
+    destroyBrowser();
+    browserChat.destroy();
+    page.close();
     // 기억의 작업 증거 켠 상태(선택 기능): 기억 탭 카드에 "(관련 파일이 그 뒤 바뀜)" 한 줄이 붙은 모습. 기억 탭 자료의 둘째 카드가 바뀐 것으로 치고, 앞의 기억 탭 장면이 바뀌지 않게 이 자리에서만 단다.
     memories.records[1].workChanged = true;
     const workChat = await open("chat.html", "chat-preload.js");
@@ -458,6 +520,20 @@ function hookReal() {
     writeSettingsFile(path.join(userData, "settings.json"), { gitPanel: true, commandRunner: true });
     const noFolder = await commandRun();
     if (noFolder.ok !== false || !/작업 폴더가 없어/.test(noFolder.error || "")) errors.push(`명령 실행기를 켠 뒤의 답이 다르다: ${JSON.stringify(noFolder)}`);
+    // 내장 브라우저도 같다: 꺼져 있으면 거절하고, 켜면(진짜 main이 WebContentsView를 넘긴다) 시험용 로컬 서버의 페이지를 채팅 창에 붙인 웹 뷰로 열고, file:은 거절하며, 닫으면 웹 뷰를 뗀다.
+    const browserGo = (address) => win.webContents.executeJavaScript(`window.chatApi.browserGo(${JSON.stringify(address)})`);
+    const refusedGo = await browserGo("localhost:3000");
+    if (refusedGo.ok !== false || !/꺼져 있습니다/.test(refusedGo.error || "")) errors.push(`내장 브라우저가 꺼져 있는데 거절하지 않았다: ${JSON.stringify(refusedGo)}`);
+    writeSettingsFile(path.join(userData, "settings.json"), { gitPanel: true, commandRunner: true, browserPanel: true });
+    const page = await startPage();
+    const opened = await browserGo(`127.0.0.1:${page.port}/`);
+    if (opened.ok !== true) errors.push(`내장 브라우저를 켠 뒤 주소를 열지 못했다: ${JSON.stringify(opened)}`);
+    await until(() => win.contentView.children.length === 1 && win.contentView.children[0].webContents.getURL() === `http://127.0.0.1:${page.port}/`, "실제 main의 내장 브라우저 웹 뷰");
+    const refusedFile = await browserGo("file:///C:/Windows/win.ini");
+    if (refusedFile.ok !== false || !/http·https 주소만/.test(refusedFile.error || "")) errors.push(`내장 브라우저가 file: 주소를 거절하지 않았다: ${JSON.stringify(refusedFile)}`);
+    await win.webContents.executeJavaScript("window.chatApi.browserClose()");
+    if (win.contentView.children.length !== 0) errors.push(`내장 브라우저를 닫았는데 웹 뷰가 남았다: ${win.contentView.children.length}개`);
+    page.close();
     check(true);
     removeTrays();
     app.quit();
