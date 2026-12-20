@@ -6,6 +6,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const path = require("node:path");
 const { createStepTracker } = require("../src/chat/chat-run-steps");
+const { createLineParser } = require("../src/chat/chat-events");
 const { ChatRoom } = require("../src/chat/chat-room");
 const { makeAgent } = require("./reply-now-helpers.cjs");
 
@@ -104,6 +105,38 @@ test("단계가 아닌 이벤트와 알 수 없는 입력은 null이다", () => 
   for (const event of [null, undefined, "x", { kind: "delta", text: "a" }, { kind: "status", label: "생각 중" }]) {
     assert.equal(observe(event), null);
   }
+});
+
+// 실제 해석기(chat-events)가 만드는 이벤트로: 테스트용으로 손으로 만든 이벤트가 놓친 짝짓기를 본다.
+function stepsFrom(provider, lines) {
+  const parse = createLineParser(provider);
+  const observe = createStepTracker({ workspace: WORKSPACE });
+  return lines.map((line) => stepOf(observe(parse(JSON.stringify(line))))).filter(Boolean);
+}
+
+test("실제 Claude 해석기: Read와 Bash가 toolu_ id로 시작에서 끝으로 이어지고, 실패한 명령은 failed다", () => {
+  const file = path.join(WORKSPACE, "a.md");
+  const steps = stepsFrom("claude", [
+    { type: "assistant", message: { content: [{ type: "tool_use", id: "toolu_01A2b3C4d5E6f7G8h9J0kLmN", name: "Read", input: { file_path: file } }] } },
+    { type: "user", message: { content: [{ type: "tool_result", tool_use_id: "toolu_01A2b3C4d5E6f7G8h9J0kLmN", content: "본문" }] } },
+    { type: "assistant", message: { content: [{ type: "tool_use", id: "toolu_02", name: "Bash", input: { command: "npm test" } }] } },
+    { type: "user", message: { content: [{ type: "tool_result", tool_use_id: "toolu_02", is_error: true, content: "Exit code 1\nboom" }] } },
+  ]);
+  assert.deepEqual(steps.map((step) => [step.id, step.type, step.target, step.status, step.detail]), [
+    ["toolu_01A2b3C4d5E6f7G8h9J0kLmN", "read", "a.md", "running", null],
+    ["toolu_01A2b3C4d5E6f7G8h9J0kLmN", "read", "a.md", "done", null],
+    ["toolu_02", "command", "npm test", "running", null],
+    ["toolu_02", "command", "npm test", "failed", "Exit code 1"],
+  ]);
+});
+
+test("실제 Codex 해석기: id 없는 명령의 시작과 끝이 한 단계로 이어진다", () => {
+  const steps = stepsFrom("codex", [
+    { type: "item.started", item: { type: "command_execution", command: "npm test" } },
+    { type: "item.completed", item: { type: "command_execution", command: "npm test", exit_code: 1, aggregated_output: "x" } },
+  ]);
+  assert.deepEqual(steps.map((step) => [step.target, step.status, step.detail]), [["npm test", "running", null], ["npm test", "failed", "종료 코드 1"]]);
+  assert.equal(steps[0].id, steps[1].id);
 });
 
 // 러너 대신 emitEvent를 붙잡아 이벤트를 직접 흘리는 방(chat-repeat-failure.test.js와 같은 방식).

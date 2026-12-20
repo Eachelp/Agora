@@ -79,8 +79,7 @@ function createStepTracker({ workspace = null } = {}) {
   return function observe(event) {
     if (!event || typeof event !== "object") return null;
     if (event.kind === "tool-started" || event.kind === "command-started") {
-      const id = event.toolUseId ? clean(event.toolUseId, 120) : `s${++seq}`;
-      if (!id) return null;
+      const id = event.toolUseId ? String(event.toolUseId) : `s${++seq}`;
       const step = make(event, id, "running");
       open.set(id, step);
       if (!event.toolUseId) idless.push(id);
@@ -98,7 +97,7 @@ function createStepTracker({ workspace = null } = {}) {
     if (!started && !(event.command || event.target || event.tool)) return null;
     const step = started
       ? { ...started, status: failed ? "failed" : "done", detail: reason }
-      : make(event, event.toolUseId ? clean(event.toolUseId, 120) : `s${++seq}`, failed ? "failed" : "done", reason);
+      : make(event, event.toolUseId ? String(event.toolUseId) : `s${++seq}`, failed ? "failed" : "done", reason);
     return { kind: "step", step };
   };
 }
