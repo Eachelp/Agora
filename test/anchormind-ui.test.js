@@ -54,6 +54,7 @@ test("기억하기: 오류가 아닌 AI 답과 사용자 말에 있고, 고른 �
     section("function stripMarkdown(", "// 클릭하면 클립보드에 넣고"),
     section("function workflowTextarea(", "function makeDeliveryBadge("),
     section("function makeCopyButton(", "// 같은 시스템 알림이 연달아 오면"),
+    rendererDeclarations("makeMessageMenuButton"),
     REMEMBER(),
   ], {
     activeSessionId: "room-a", sessionMeta: { id: "room-a" }, activeProjectEntry: () => ({ id: "p", memoryMode: "anchormind" }), agentById: () => null, chatOnlyBlock: () => null, formatTime: () => "12:00",
@@ -70,11 +71,11 @@ test("기억하기: 오류가 아닌 AI 답과 사용자 말에 있고, 고른 �
   const labels = (item) => item.findAll((node) => node.tagName === "BUTTON").map((node) => node.textContent);
 
   assert.deepEqual(labels(ui.renderMessage({ id: "a1", authorType: "agent", author: "claude", text: long, ts: 1 })),
-    ["복사", "서식 없이 복사", "쉽게 설명", "다른 AI에게 전달", "기억하기"]);
+    ["복사", "서식 없이 복사", "쉽게 설명", "다른 AI에게 전달", "기억하기", "⋯"]);
   assert.deepEqual(labels(ui.renderMessage({ id: "a2", authorType: "agent", author: "claude", text: "실패", error: true, ts: 1 })),
     ["복사", "서식 없이 복사", "쉽게 설명", "다른 AI에게 전달"], "오류 메시지에는 기억하기가 없다");
   const user = ui.renderMessage({ id: "u1", authorType: "user", text: long, ts: 1 });
-  assert.deepEqual(labels(user), ["기억하기"]);
+  assert.deepEqual(labels(user), ["기억하기", "⋯"]);
 
   press(button(user, "기억하기"));
   const select = ui.popover.find((node) => node.tagName === "SELECT");
@@ -320,7 +321,7 @@ test("AnchorMind 탭: 고치기는 카드 안에서 유형·내용을 바꿔 한
 });
 
 test("기억 애드온 화면 연결: 꺼 두면 숨기는 CSS 규칙과 버튼 클래스, 기억하기 팝오버 변형, 설정 창이 찾는 id가 서로 맞는다", () => {
-  assert.match(read("src/chat.css"), /\.message-list:not\(\.is-memory\) \.message-remember-button,\s*\.message-list:not\(\.is-memory\) \.message\.is-user \.message-actions \{\s*display: none;/);
+  assert.match(read("src/chat.css"), /\.message-list:not\(\.is-memory\) \.message-remember-button \{\s*display: none;/);
   assert.match(source, /rememberBtn\.className = "message-remember-button"/);
   assert.match(source, /const POPOVER_VARIANTS = \[[^\]]*"is-remember"/);
   const settingsHtml = read("src/settings.html");

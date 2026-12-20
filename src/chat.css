@@ -569,9 +569,8 @@ textarea:focus-visible {
 }
 
 /* 기억하기는 이 프로젝트의 기억 방식이 끔이 아닐 때만 보인다. 메시지는 다시 그리지 않으므로 목록의 is-memory 표시로
-   켜고 끄고, 기억하기만 있는 사용자 말의 동작 줄은 줄째 숨겨 꺼져 있을 때 빈 줄이 간격을 만들지 않게 한다. */
-.message-list:not(.is-memory) .message-remember-button,
-.message-list:not(.is-memory) .message.is-user .message-actions {
+   켜고 끄고, 사용자 말의 동작 줄에는 ⋯ 메뉴가 늘 있어 줄은 기억 방식과 상관없이 같다. */
+.message-list:not(.is-memory) .message-remember-button {
   display: none;
 }
 
@@ -579,7 +578,8 @@ textarea:focus-visible {
 .message-copy-button,
 .message-simplify-button,
 .message-handoff-button,
-.message-remember-button {
+.message-remember-button,
+.message-menu-button {
   justify-self: start;
   min-height: 24px;
   padding: 0 8px;
@@ -594,7 +594,8 @@ textarea:focus-visible {
 .message-copy-button:hover,
 .message-simplify-button:hover:not(:disabled),
 .message-handoff-button:hover:not(:disabled),
-.message-remember-button:hover {
+.message-remember-button:hover,
+.message-menu-button:hover {
   background: var(--hover);
   color: var(--ink);
 }

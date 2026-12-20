@@ -312,7 +312,7 @@ test("[기억하기]는 방식에 따라 팝오버가 갈리고 is-memory로 보
   });
   vm.runInContext([
     section("function makeCopyButton(", "// 같은 시스템 알림이 연달아 오면"),
-    rendererDeclarations("openRememberPopover"),
+    rendererDeclarations("makeMessageMenuButton", "openRememberPopover"),
   ].join("\n"), bubble);
   const message = { id: "a1", authorType: "agent", author: "claude", text: "**배포는** 승인 뒤에만 한다. ".repeat(40), ts: 1 };
   const open = () => { press(button(bubble.renderMessage(message), "기억하기")); };

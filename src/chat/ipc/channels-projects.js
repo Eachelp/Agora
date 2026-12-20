@@ -7,6 +7,7 @@ const { UNCATEGORIZED_PROJECT_ID, defaultPermissionMode } = require("../../agora
 const { scopeOf } = require("../../agora/memory/store");
 const { waitForClosingRunLogs } = require("./run-logs");
 const { publicMeta } = require("./rooms");
+const { forkSession } = require("../chat-fork");
 
 function registerProjectChannels(ctx) {
   ctx.ipcMain.handle(
@@ -170,6 +171,18 @@ function registerProjectChannels(ctx) {
       // 트리 사이드바의 프로젝트별 + 버튼이 대상 프로젝트를 지정합니다.
       // 지정이 없으면 기존처럼 활성 프로젝트에 만듭니다.
       const meta = ctx.createSessionForProject(projectId ? ctx.requireProject(projectId).id : undefined);
+      ctx.setActiveSessionId(meta.id);
+      await ctx.ensureCapabilityService().discover();
+      return { ...ctx.sessionsPayload(), session: ctx.sessionState(meta.id) };
+    })
+  );
+
+  // 메시지의 ⋯ 메뉴 "여기서 새 방으로"(chat-fork.js). 만든 새 방을 지금 방으로 열어 create와 같은 모양으로 돌려준다.
+  ctx.ipcMain.handle(
+    "chat:sessions:fork",
+    ctx.wrap(async ({ sessionId, messageId }) => {
+      ctx.requireWritableSession(sessionId);
+      const meta = forkSession(ctx.store, sessionId, messageId);
       ctx.setActiveSessionId(meta.id);
       await ctx.ensureCapabilityService().discover();
       return { ...ctx.sessionsPayload(), session: ctx.sessionState(meta.id) };

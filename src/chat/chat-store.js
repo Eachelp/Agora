@@ -691,4 +691,5 @@ module.exports = {
   writeJsonAtomic,
   readJsonlTolerant,
   appendJsonlLine,
+  previewFrom,
 };

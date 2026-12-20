@@ -590,8 +590,8 @@ function renderMessage(message) {
       event.stopPropagation();
       (activeProjectEntry()?.memoryMode === "anchormind" ? openRememberPopover : openBuiltinRememberPopover)(rememberBtn, message);
     });
-    actions.append(rememberBtn);
-    // AI 답의 동작 줄은 위에서 붙였고, 사용자 말에는 기억하기만 있는 줄을 여기서 붙인다.
+    actions.append(rememberBtn, makeMessageMenuButton(message));
+    // AI 답의 동작 줄은 위에서 붙였고, 사용자 말에는 기억하기·⋯ 메뉴만 있는 줄을 여기서 붙인다.
     if (isUser) body.append(actions);
   }
 

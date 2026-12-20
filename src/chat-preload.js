@@ -42,6 +42,7 @@ const INVOKE = Object.freeze({
   TASKS_RESOLVE: "chat:tasks:resolve",
   TASKS_READ_FILE: "chat:tasks:read-file",
   SESSIONS_CREATE: "chat:sessions:create",
+  SESSIONS_FORK: "chat:sessions:fork",
   SESSIONS_SELECT: "chat:sessions:select",
   SESSIONS_MOVE: "chat:sessions:move",
   SESSIONS_RENAME: "chat:sessions:rename",
@@ -146,6 +147,7 @@ contextBridge.exposeInMainWorld("chatApi", {
     ipcRenderer.invoke(INVOKE.TASKS_RESOLVE, { projectId, ids, action }),
 
   sessionsCreate: (projectId) => ipcRenderer.invoke(INVOKE.SESSIONS_CREATE, { projectId }),
+  sessionsFork: (sessionId, messageId) => ipcRenderer.invoke(INVOKE.SESSIONS_FORK, { sessionId, messageId }),
   sessionsSelect: (sessionId) => ipcRenderer.invoke(INVOKE.SESSIONS_SELECT, { sessionId }),
   // 프로젝트 이동 시 대상 프로젝트의 workspace를 항상 상속합니다(선택 옵션 없음).
   sessionsMove: (sessionId, projectId) =>

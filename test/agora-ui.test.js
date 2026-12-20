@@ -897,7 +897,7 @@ test("읽기·쓰기 방에서도 CLI 모드 Gemini는 결론 종합·쉽게 설
       providers: [{ id: "agy", status: "cli", available: true, authStatus: "unknown", permissions: geminiPermissions }],
       agentById: () => ({ id: "agy", name: "Gemini", available: true, enabled: true }),
       formatTime: () => "", renderAgentMessageContent() {},
-      makeCopyButton: () => document.createElement("button"), makeAgentAvatar: () => document.createElement("span"),
+      makeCopyButton: () => document.createElement("button"), makeMessageMenuButton: () => document.createElement("button"), makeAgentAvatar: () => document.createElement("span"),
     };
     vm.createContext(context);
     vm.runInContext(rendererDeclarations("providerById", "roomPermissionBlock", "chatOnlyBlock", "renderMessage"), context);
