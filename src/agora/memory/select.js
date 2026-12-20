@@ -158,8 +158,9 @@ function selectForTurn(store, { projectId, query, now = Date.now(), semantic }) 
 const pad = (n) => String(n).padStart(2, "0");
 
 // 블록의 [이 프로젝트]부터 항목 줄까지. 머리줄·알림 줄·끝줄은 chat-prompt.js가 붙인다.
+// workChanged는 작업 증거(6-2b)로 관련 파일이 그 뒤 바뀐 것으로 확인된 기억 id의 집합이다. 그 줄 끝에 한 줄 표시만 달고 기억 자체는 그대로 둔다.
 // 날짜는 그 내용이 정해진 createdAt이다(대체는 새 레코드다). updatedAt이면 고정만 해도 날짜가 새로워진다.
-function renderMemoryBlock(picked) {
+function renderMemoryBlock(picked, workChanged = new Set()) {
   const lines = [];
   for (const [title, inScope] of [["[이 프로젝트]", (p) => p.scope !== "user"], ["[개인]", (p) => p.scope === "user"]]) {
     const items = picked.filter(inScope);
@@ -168,7 +169,7 @@ function renderMemoryBlock(picked) {
       const day = new Date(r.createdAt);
       const date = `${day.getFullYear()}-${pad(day.getMonth() + 1)}-${pad(day.getDate())}`;
       // ={3,}는 ==로 바꿔 구획 표지를 흉내 내지 못하게 한다(anchormind-client.js:107과 같다).
-      lines.push(`- [${TYPE_LABEL[r.type]} · ${TRUST_LABEL[r.trust]} · ${date} · #${r.id.slice(0, 8)}] ${r.text.replace(/={3,}/g, "==")}`);
+      lines.push(`- [${TYPE_LABEL[r.type]} · ${TRUST_LABEL[r.trust]} · ${date} · #${r.id.slice(0, 8)}] ${r.text.replace(/={3,}/g, "==")}${workChanged.has(r.id) ? " (관련 파일이 그 뒤 바뀜)" : ""}`);
     }
   }
   return lines.join("\n");

@@ -48,7 +48,7 @@ function isGrounded(quote, userMessages) {
   return visibleLength(said) >= MIN_QUOTE && userMessages.some((message) => fold(message?.text).includes(said));
 }
 
-function acceptLine(store, projectScope, { type, content }, userMessages, source) {
+function acceptLine(store, projectScope, { type, content }, userMessages, source, work) {
   const { text, quote, personal, replaces } = splitRememberFields(content);
   if (visibleLength(text) < MIN_TEXT) return { ok: false, code: "too_short" };
   const grounded = isGrounded(quote, userMessages);
@@ -60,6 +60,8 @@ function acceptLine(store, projectScope, { type, content }, userMessages, source
   if (!scope) return { ok: false, code: personal ? "not_personal" : "no_project" };
   // 맞지 않은 인용은 지어낸 말일 수 있어 남기지 않는다. 기억 탭이 근거처럼 보이면 안 된다(5.1의 6).
   const input = { type, text, trust: grounded ? "grounded" : "agent", source: grounded ? { ...source, quote } : source };
+  // 작업 증거(6-2b)는 프로젝트 범위 기억에만 붙인다. 개인 범위 기억은 어느 프로젝트의 파일도 가리키지 않는다.
+  const inputIn = (where) => (work && where !== "user" ? { ...input, source: { ...input.source, work } } : input);
   let conflict = null;
   if (replaces && topical) {
     const found = [projectScope, "user"].filter(Boolean)
@@ -68,7 +70,7 @@ function acceptLine(store, projectScope, { type, content }, userMessages, source
     // 대상은 프롬프트에 보이는 id만 맞히면 되므로, 새 글과 낱말이 겹치지 않는 기억은 대체로 지울 수 없게 한다(5.1의 4).
     const target = found.length === 1 && sharesTopicTerm(text, found[0].record.text) && (found[0].where !== "user" || personalOk) ? found[0] : null;
     if (target) {
-      const replaced = store.replace(target.where, target.record.id, input);
+      const replaced = store.replace(target.where, target.record.id, inputIn(target.where));
       if (replaced.action !== "refused") return { ok: true, action: replaced.action, record: replaced.record };
       if (replaced.code !== "lower_trust") return { ok: false, code: replaced.code };
       // 사용자 등급은 덮지 못한다. 같은 범위에 새로 남기고 사람이 기억 탭에서 고치게 알린다(5.1의 4).
@@ -76,18 +78,19 @@ function acceptLine(store, projectScope, { type, content }, userMessages, source
       scope = target.where;
     }
   }
-  const added = store.add(scope, input);
+  const added = store.add(scope, inputIn(scope));
   if (added.action === "refused") return { ok: false, code: added.code };
   // 대상과 같은 글이라 대상에 쓰임만 더했으면 다른 내용이 아니다.
   return { ok: true, action: added.action, record: added.record, ...(conflict && added.record.id !== conflict ? { conflict } : {}) };
 }
 
 // 에이전트가 답 끝에 남긴 줄(parseRememberLines의 items)을 받아들인다. projectId는 배선이 미분류를 null로 바꿔 넘긴다.
+// work는 작업 증거 { head, files }(선택 기능이 켜졌을 때만 배선이 넘긴다)로, 프로젝트 범위 레코드의 source.work가 된다.
 // 항목마다 { ok: true, action, record, conflict? } 또는 { ok: false, code }를 돌려준다. 디스크 쓰기 실패는 store가 던진다.
-function acceptRemembered(store, { projectId, items, userMessages = [], source }) {
+function acceptRemembered(store, { projectId, items, userMessages = [], source, work = null }) {
   // 범위 이름은 store.js의 scopeOf(3.1)와 같은 꼴이다. 미분류·없는 프로젝트는 배선이 이미 null로 바꿨다(3.6).
   const projectScope = projectId ? `project-${projectId}` : null;
-  return items.map((item) => acceptLine(store, projectScope, item, userMessages, source));
+  return items.map((item) => acceptLine(store, projectScope, item, userMessages, source, work));
 }
 
 module.exports = { REMEMBER_GUIDE, splitRememberFields, acceptRemembered };

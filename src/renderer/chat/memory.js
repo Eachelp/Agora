@@ -76,7 +76,8 @@ function memoryCard(item, { project, scope, writable, refresh }) {
     actions.append(more);
     card.textContent = "";
     card.append(title, memoryEl("div", "workflow-card-text", item.text),
-      memoryEl("div", "workflow-card-meta", `${new Date(item.createdAt).toLocaleDateString()} · 쓰임 ${item.uses}회`), detail, actions);
+      memoryEl("div", "workflow-card-meta", `${new Date(item.createdAt).toLocaleDateString()} · 쓰임 ${item.uses}회`),
+      ...(item.workChanged ? [memoryEl("div", "workflow-card-meta", "(관련 파일이 그 뒤 바뀜)")] : []), detail, actions);
   }
 
   // 고치면 사용자 등급의 새 판이 된다(대체). 바꾼 것이 없으면 보내지 않는다: 등급이 괜히 올라가면 안 된다.

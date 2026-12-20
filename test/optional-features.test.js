@@ -13,7 +13,7 @@ const { readSource } = require("./source-helpers.cjs");
 const DEFAULT_URL = "http://127.0.0.1:11434/v1/embeddings";
 const loadedEmbed = () => Object.keys(require.cache).filter((file) => /agora[\\/]memory[\\/]embed\.js$/.test(file));
 const loadedConsolidate = () => Object.keys(require.cache).filter((file) => /agora[\\/]memory[\\/]consolidate\.js$/.test(file));
-const DEFAULTS = { memoryEmbed: false, memoryEmbedUrl: DEFAULT_URL, memoryEmbedModel: "", memoryConsolidate: false, memoryConsolidateAgent: "", gitPanel: false };
+const DEFAULTS = { memoryEmbed: false, memoryEmbedUrl: DEFAULT_URL, memoryEmbedModel: "", memoryConsolidate: false, memoryConsolidateAgent: "", gitPanel: false, memoryWorkEvidence: false };
 
 test("꺼짐: 설정을 처리해도 embed.js·consolidate.js를 불러오지 않고, 정적 html에는 그 칸이 없다", () => {
   assert.equal(optionalPatch({ memoryEmbed: false, memoryConsolidate: false }, {}).patch.memoryEmbed, false);
@@ -33,7 +33,7 @@ test("기본값: 끔, 로컬 Ollama 주소, 빈 모델. 모양이 다른 칸은 
   assert.deepEqual(optionalState({}), DEFAULTS);
   assert.deepEqual(optionalState({ memoryEmbed: "yes", memoryEmbedUrl: 5, memoryEmbedModel: null, memoryConsolidate: 1, memoryConsolidateAgent: false }), optionalState(undefined));
   assert.deepEqual(optionalState({ memoryEmbed: true, memoryEmbedUrl: "http://localhost:1/e", memoryEmbedModel: "bge-m3", memoryConsolidate: true, memoryConsolidateAgent: "codex" }),
-    { memoryEmbed: true, memoryEmbedUrl: "http://localhost:1/e", memoryEmbedModel: "bge-m3", memoryConsolidate: true, memoryConsolidateAgent: "codex", gitPanel: false });
+    { memoryEmbed: true, memoryEmbedUrl: "http://localhost:1/e", memoryEmbedModel: "bge-m3", memoryConsolidate: true, memoryConsolidateAgent: "codex", gitPanel: false, memoryWorkEvidence: false });
 });
 
 test("저장 검사: 주소는 localhost·127.0.0.1·[::1]만 받고, 켜려면 모델이 있어야 하며, 끄는 저장은 막지 않는다", () => {
@@ -177,10 +177,10 @@ const OFF = DEFAULTS;
 test("구역(꺼짐): 스위치 줄 하나만 있고 주소·모델 칸·연결 확인은 화면에 없다", () => {
   const ui = loadSection(OFF);
   const ids = ui.root.walk().map((element) => element.id).filter(Boolean);
-  assert.deepEqual(ids, ["optional-features", "optional-memoryEmbed", "optional-memoryConsolidate", "optional-gitPanel"]);
+  assert.deepEqual(ids, ["optional-features", "optional-memoryEmbed", "optional-memoryConsolidate", "optional-gitPanel", "optional-memoryWorkEvidence"]);
   assert.equal(ui.root.find("optional-memoryEmbed").checked, false);
   const rows = ui.root.walk().filter((element) => element.className === "switch-row");
-  assert.deepEqual(rows.map((row) => row.children[0].children[0].textContent), ["뜻으로 기억 찾기", "AI로 기억 정리", "변경 파일 패널"]);
+  assert.deepEqual(rows.map((row) => row.children[0].children[0].textContent), ["뜻으로 기억 찾기", "AI로 기억 정리", "변경 파일 패널", "기억의 작업 증거"]);
   assert.deepEqual(rows[0].children[0].children.map((child) => child.textContent), ["뜻으로 기억 찾기", "낱말이 달라도 뜻이 가까운 기억을 함께 고릅니다."]);
   assert.deepEqual(JSON.parse(JSON.stringify(ui.run("optionalSettings()"))), OFF, "칸이 없으면 서버가 보낸 값 그대로다(바뀐 것으로 치지 않는다)");
 });
@@ -289,5 +289,33 @@ test("구역(변경 파일 패널): 스위치를 켜면 안내 한 줄만 생기
   toggle.checked = false;
   await toggle.fire("change");
   assert.equal(ui.root.walk().filter((element) => element.className === "inline-note").length, 0);
+  assert.equal(ui.run("optionalSettings()").gitPanel, false);
+});
+
+// --- 6-2b 기억의 작업 증거: 같은 구역의 셋째 기능(스위치 하나, 입력 칸 없음) ---
+
+test("기억의 작업 증거 설정: 기본은 꺼짐이고, 불리언만 받으며, 변경 파일 패널과 따로 켠다", () => {
+  assert.equal(optionalState({}).memoryWorkEvidence, false);
+  assert.equal(optionalState({ memoryWorkEvidence: "yes" }).memoryWorkEvidence, false);
+  assert.deepEqual([optionalState({ memoryWorkEvidence: true }).memoryWorkEvidence, optionalState({ memoryWorkEvidence: true }).gitPanel], [true, false]);
+  assert.deepEqual(optionalPatch({ memoryWorkEvidence: true }, {}), { patch: { memoryWorkEvidence: true } });
+  assert.deepEqual(optionalPatch({ memoryWorkEvidence: false }, { memoryWorkEvidence: true, gitPanel: true }), { patch: { memoryWorkEvidence: false } });
+  assert.deepEqual(optionalPatch({ memoryWorkEvidence: 1 }, {}), { patch: {} });
+});
+
+test("구역(기억의 작업 증거): 스위치를 켜면 안내만 생기고 입력 칸·연결 확인은 없다", async () => {
+  const ui = loadSection(OFF);
+  const toggle = ui.root.find("optional-memoryWorkEvidence");
+  const row = ui.root.walk().filter((element) => element.className === "switch-row")[3];
+  assert.deepEqual(row.children[0].children.map((child) => child.textContent), ["기억의 작업 증거", "저장된 기억의 관련 파일이 그 뒤 바뀌었는지 알립니다."]);
+  toggle.checked = true;
+  await toggle.fire("change");
+  const notes = ui.root.walk().filter((element) => element.className === "inline-note").map((element) => element.textContent);
+  assert.equal(notes.length, 1);
+  assert.match(notes[0], /git 저장소일 때만/);
+  assert.match(notes[0], /\(관련 파일이 그 뒤 바뀜\)/);
+  assert.match(notes[0], /커밋하지 않은 변경이 있는 파일은 적지 않습니다/);
+  assert.equal(ui.root.walk().some((element) => element.className.includes("optional-fields")), false);
+  assert.equal(ui.run("optionalSettings()").memoryWorkEvidence, true);
   assert.equal(ui.run("optionalSettings()").gitPanel, false);
 });

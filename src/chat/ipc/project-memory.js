@@ -92,6 +92,19 @@ function createProjectMemory(ctx) {
   // 뜻으로 기억 찾기(6-1a)의 검색기. 켜졌을 때 처음 한 번만 만들고, 꺼져 있으면 embed.js를 불러오지 않는다.
   let embedSearch = null;
 
+  // 기억의 작업 증거(6-2b) 도구. 켜졌을 때 처음 한 번만 만들고, 꺼져 있으면(null) work-evidence.js·workspace-git.js를 불러오지 않는다.
+  let workEvidenceTool = null;
+  function workEvidence() {
+    if (ctx.options.memoryWorkEvidenceOn?.() !== true) return null;
+    workEvidenceTool ||= require("../work-evidence").createWorkEvidence(require("../workspace-git").createWorkspaceGit(ctx.options.gitExecFile));
+    return workEvidenceTool;
+  }
+
+  // 기억 탭 카드용: records 가운데 관련 파일이 그 뒤 바뀐 것의 id 집합.
+  async function workChangedIds(workspace, records) {
+    return (await workEvidence()?.changedIds(workspace, records)) ?? new Set();
+  }
+
   // 방 이음매 recallMemory(설계 8.4). 방식이 AnchorMind면 v1.6.1 그대로, 끔이면 동기로 null, 내장이면 고른 결과를 곧바로 푼 Promise다.
   // 0건이어도 Promise를 돌려 안내문이 붙게 한다. 이음매는 던지거나 reject하면 안 되므로 계산이 던지면 이유를 단 빈 블록을 준다.
   function recallMemoryFor(sessionId, text) {
@@ -117,7 +130,11 @@ function createProjectMemory(ctx) {
         } catch (error) {
           console.warn("[agora] 내장 기억 쓰임 기록 실패:", error?.message || error);
         }
-        return { block: renderMemoryBlock(picked), reason: "", kind: "builtin" };
+        // 작업 증거가 달린 프로젝트 기억이 골라졌을 때만 git으로 확인한다. 아니면 지금처럼 곧바로 푼다.
+        const render = (changed) => ({ block: renderMemoryBlock(picked, changed), reason: "", kind: "builtin" });
+        const withWork = picked.filter((p) => p.scope !== "user" && p.record.source?.work).map((p) => p.record);
+        const evidence = withWork.length ? workEvidence() : null;
+        return evidence ? evidence.changedIds(workspaceOfRoom(sessionId), withWork).then(render) : render();
       };
       const embedConfig = ctx.options.memoryEmbedConfig?.();
       if (!embedConfig) return Promise.resolve(recall());
@@ -129,18 +146,31 @@ function createProjectMemory(ctx) {
     }
   }
 
+  const workspaceOfRoom = (sessionId) => ctx.canonicalWorkspaceForMeta(ctx.store.readMeta(sessionId));
+
   // 방 이음매 rememberMemory. AnchorMind는 v1.6.1 그대로, 내장은 이 답 앞의 사용자 메시지 최근 8개를 근거로 받아들인다(설계 5.1).
-  function rememberMemoryFor(sessionId, items, messageId) {
+  // changedFiles는 이 차례에 관찰된 변경 파일이다. 작업 증거(6-2b)가 켜져 있으면 git으로 HEAD를 읽은 뒤 저장하고(읽지 못하면 칸 없이 저장한다), 꺼져 있으면 바로 저장한다.
+  function rememberMemoryFor(sessionId, items, messageId, changedFiles) {
     try {
       const { mode, coreProjectId } = roomMemory(sessionId);
       if (mode === "anchormind") return rememberChosen(sessionId, items, messageId);
       if (mode !== "builtin") return;
+      const evidence = coreProjectId && changedFiles?.length ? workEvidence() : null;
+      if (!evidence) return saveBuiltin(sessionId, coreProjectId, items, messageId, null);
+      evidence.capture(workspaceOfRoom(sessionId), changedFiles).then((work) => saveBuiltin(sessionId, coreProjectId, items, messageId, work));
+    } catch (error) {
+      memorySaved(sessionId, error);
+    }
+  }
+
+  function saveBuiltin(sessionId, coreProjectId, items, messageId, work) {
+    try {
       const messages = ctx.getRoom(sessionId)?.messages || [];
       const at = messages.findIndex((message) => message.id === messageId);
       const userMessages = messages.slice(0, at < 0 ? messages.length : at).filter((message) => message.authorType === "user")
         .slice(-8).map((message) => ({ id: message.id, text: message.text }));
       const results = acceptRemembered(ctx.ensureBuiltinMemory(), {
-        projectId: coreProjectId, items, userMessages, source: { sessionId, messageId, author: messages[at]?.author || null },
+        projectId: coreProjectId, items, userMessages, source: { sessionId, messageId, author: messages[at]?.author || null }, work,
       });
       memorySaved(sessionId);
       // 사용자 등급은 덮지 못해 옆에 새로 남았다. 사람이 기억 탭에서 고치도록 방마다 한 번만 알린다(5.1의 4).
@@ -340,6 +370,7 @@ function createProjectMemory(ctx) {
     builtinScopeOf,
     recallMemoryFor,
     rememberMemoryFor,
+    workChangedIds,
     rememberInBackground,
     rememberDecision,
     recordDiscussion,

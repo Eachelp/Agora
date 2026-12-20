@@ -389,6 +389,7 @@ function makeChannels(t, { projectReadOnly = false, start = Date.parse("2026-12-
     builtinScopeOf: (projectId, which = "project") => (which === "user" ? { store, scope: "user" }
       : projectId === "uncategorized" ? null : { store, scope: scopeOf(projectId) }),
     memoryModeOf: () => "builtin",
+    workChangedIds: async () => new Set(), // 작업 증거(6-2b)는 꺼진 상태다. 켜진 상태는 work-evidence-ipc.test.js가 본다.
   });
   return {
     dir: path.join(dir, "builtin"),

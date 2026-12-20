@@ -614,7 +614,9 @@ class ResponseTurnMethods {
       ...(result.deliveries ? { deliveries: result.deliveries } : {}),
     });
     if (result.cliSession) this.cliSessions?.save(agent.id, { ...result.cliSession, runId });
-    if (remembered.items.length > 0) this.rememberMemory(remembered.items, { messageId: appended.id });
+    // 이 차례에 관찰된 변경 파일은 있을 때만 함께 넘긴다(기억의 작업 증거, 선택 기능이 켜졌을 때 배선이 읽는다).
+    const changedFiles = result.evidence?.toolSummary?.changedFiles;
+    if (remembered.items.length > 0) this.rememberMemory(remembered.items, { messageId: appended.id, ...(changedFiles?.length ? { changedFiles } : {}) });
     // 토론 모드는 자체 턴 오케스트레이션이 있으므로 멘션 호출을 만들지 않습니다.
     if (!context.discussion && !context.discussionSummary && !context.simplifyMeta) {
       if (orchestrationRole === "lead") {

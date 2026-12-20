@@ -363,6 +363,13 @@ function runFake() {
     await shoot(gitChat, "chat-git-panel-diff", "(async () => { if (!document.querySelector('.git-diff')) { document.querySelector('.git-file').click(); await new Promise((resolve) => setTimeout(resolve, 300)); } })()");
     await shoot(gitChat, "chat-git-panel-notrepo", "(async () => { if (activeSessionId !== 'smoke-room-3') { switchActiveSession('smoke-room-3'); await new Promise((resolve) => setTimeout(resolve, 300)); } })()", [CHAT_WIDTHS[0]]);
     gitChat.destroy();
+    // 기억의 작업 증거 켠 상태(선택 기능): 기억 탭 카드에 "(관련 파일이 그 뒤 바뀜)" 한 줄이 붙은 모습. 기억 탭 자료의 둘째 카드가 바뀐 것으로 치고, 앞의 기억 탭 장면이 바뀌지 않게 이 자리에서만 단다.
+    memories.records[1].workChanged = true;
+    const workChat = await open("chat.html", "chat-preload.js");
+    await until(() => js(workChat, "document.querySelectorAll('#message-list .message').length > 0"), "작업 증거용 채팅");
+    await js(workChat, "localStorage.setItem(DOCTOR_SEEN_KEY, 'true')");
+    await shoot(workChat, "memory-tab-work", "(() => {" + memoryTab + "})()");
+    workChat.destroy();
     layout.stale = staleRules(used).map((rule) => `${rule.scene} ${rule.kind} ${rule.key}`);
     fs.writeFileSync(path.join(process.env.AGORA_SMOKE_OUT, "layout.json"), JSON.stringify(layout, null, 2));
     console.log(`[smoke] 화면 검사: 실패 ${layout.failures.length}, 알려진 것 ${layout.known.length}, 허용 ${layout.allowed.length}`);

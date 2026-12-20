@@ -326,7 +326,7 @@ function registerWorkflowChannels(ctx) {
       const all = store.list(scope);
       const active = all.filter((record) => record.status === "active");
       const now = Date.now();
-      const records = active
+      const listed = active
         .filter((record) => !query || textKey(record.text).includes(query))
         .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt - a.updatedAt)
         .slice(0, MEMORY_LIST_LIMIT)
@@ -339,6 +339,9 @@ function registerWorkflowChannels(ctx) {
             history: store.history(scope, record.id).slice(1).map(({ text, trust, createdAt }) => ({ text, trust, createdAt })),
           };
         });
+      // 작업 증거(6-2b): 관련 파일이 그 뒤 바뀐 프로젝트 기억에 표시를 단다(선택 기능이 꺼져 있으면 모두 빈 집합).
+      const changed = input.scope === "project" ? await ctx.workChangedIds(project.workspace, listed) : new Set();
+      const records = listed.map((record) => (changed.has(record.id) ? { ...record, workChanged: true } : record));
       return {
         mode: ctx.memoryModeOf(project.id),
         readOnly: Boolean(ctx.store?.readOnly || project.readOnly || store.isReadOnly(scope)),
