@@ -299,6 +299,13 @@ function runFake() {
     await shoot(chat, "chat-skills", "(async () => { const box = document.getElementById('chat-search'); box.value = ''; box.dispatchEvent(new Event('input'));"
       + "await new Promise((resolve) => setTimeout(resolve, 400)); chatScroll.scrollTop = chatScroll.scrollHeight; composerInput.focus(); composerInput.value = '$rev'; composerInput.setSelectionRange(4, 4);"
       + "updateMentionPopup(); await new Promise((resolve) => setTimeout(resolve, 300)); })()", [CHAT_WIDTHS[0]]);
+    // 방 고정·보관·끌기: 앞 장면이 남긴 표시(주의 표시·접힌 프로젝트·입력창 글)를 걷고, 고정 1·보관 2(보관함 펼침)·놓을 자리 표시를 화면 안의 상태로만 만든다. 폭 1000만 찍고 되돌린다.
+    await shoot(chat, "chat-room-layout", "(async () => { composerInput.value = ''; closeMentionPopup(); closedProjects.clear(); sessionsByProject = (await window.chatApi.state()).sessionsByProject;"
+      + "const [current, notes, memory] = sessionsByProject['p-agora']; const kept = (id, title, minutes) => ({ id, projectId: 'p-agora', title, updatedAt: notes.updatedAt - minutes * 60000, status: 'idle', archived: true });"
+      + "sessionsByProject['p-agora'] = [{ ...memory, pinned: true }, current, notes, kept('smoke-room-6', '배포 점검 메모', 2000), kept('smoke-room-7', '지난 분기 회고', 5000)];"
+      + "localStorage.setItem('agora.chat.archiveOpen', JSON.stringify(['p-agora'])); renderProjects();"
+      + "projectListEl.querySelector('[data-session-id=smoke-room-2]').classList.add('is-drop-before'); })()", [CHAT_WIDTHS[0]]);
+    await js(chat, "(async () => { sessionsByProject = (await window.chatApi.state()).sessionsByProject; localStorage.removeItem('agora.chat.archiveOpen'); renderProjects(); })()");
     chat.destroy();
 
     // 설정: 일반·계정·한도 탭.

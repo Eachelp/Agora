@@ -50,7 +50,8 @@ test("방 행: 고정한 방에만 '고정' 표시가 붙고, 보관한 방은 �
   assert.equal(ui.buildSessionItem(room("a")).byClass("session-pin").length, 0, "칸을 안 쓴 방은 옛 모양 그대로다");
   const pinned = ui.buildSessionItem(room("a", { pinned: true }));
   assert.equal(pinned.byClass("session-pin")[0].textContent, "고정");
-  assert.equal(pinned.byClass("session-meta").length, 1, "시각은 그대로 있다");
+  assert.equal(pinned.byClass("session-meta").length, 0, "'고정' 표시가 시각 자리를 대신해 제목이 짧아지지 않는다");
+  assert.equal(ui.buildSessionItem(room("a", { archived: true })).byClass("session-meta").length, 1, "보관한 방은 시각이 그대로다");
   assert.equal(ui.buildSessionItem(room("a")).className.includes("is-archived"), false);
   assert.equal(ui.buildSessionItem(room("a", { archived: true })).className.includes("is-archived"), true);
 });
