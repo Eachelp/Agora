@@ -5,6 +5,7 @@
 // 면 위에 실제로 쓰는 글자(--on-color·--on-accent·--surface)가.
 // 밝은 쪽에는 지금 4.5:1에 못 미치는 쌍이 있다. 5단계에서 사용자가 색을 정하기로 해서 이번에는 바꾸지 않고,
 // KNOWN_LIGHT_SHORTFALLS에 지금 비율과 함께 적어 둔다. 목록 밖의 미달, 비율이 달라진 항목, 이제는 미달이 아닌 낡은 항목은 모두 실패다.
+// 출처: CodePet test/theme-contrast.test.js (0954842), MIT. 대비 계산(luminance·ratio)만 가져왔고, 쌍과 알려진 미달 목록은 Agora 것이다.
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -28,6 +29,9 @@ function ratio(a, b) {
   const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
   return (hi + 0.05) / (lo + 0.05);
 }
+
+// color-mix(in srgb, a share, b). 불투명한 두 색의 가중 평균이다.
+const mix = (a, share, b) => "#" + [1, 3, 5].map((i) => Math.round(parseInt(a.slice(i, i + 2), 16) * share + parseInt(b.slice(i, i + 2), 16) * (1 - share)).toString(16).padStart(2, "0")).join("");
 
 // 측정 쌍은 [이름, 글자색, 바탕색]. 강조색 면 위 글자는 on-color·on-accent·surface(타이틀바·토론/오케스트레이터 칩·주 버튼)다.
 const textPairs = (c) => ["ink", "muted"].flatMap((text) => ["page", "sidebar", "surface"].map((ground) => [`${text}/${ground}`, c[text], c[ground]]));
@@ -77,6 +81,9 @@ test("어둡게: 상태색(위험·주의·정상)·배지·강조색 글자가 
     ["on-color", "danger"], ["on-color", "titlebar-close"], ["on-color", "titlebar-close-win"],
     ["danger", "surface"], ["accent", "surface"], ["warn-ink-light", "surface"],
   ].map(darkPair);
+  // 강조색 글자는 hover 바탕(--accent-soft) 위에도 놓인다(.button-small·.discussion-summary-button·.theme-preset). 그 식을 풀어 잰다.
+  assert.match(lightRoot, /--accent-soft:\s*color-mix\(in srgb, var\(--accent\) 12%, var\(--surface\)\);/);
+  pairs.push(["accent/accent-soft", dark.accent, mix(dark.accent, 0.12, dark.surface)]);
   assert.deepEqual(shortfalls(pairs), {});
 });
 

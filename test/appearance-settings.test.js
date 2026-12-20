@@ -118,5 +118,8 @@ test("main.js는 창을 만들기 전과 설정을 저장할 때 화면 모드�
   assert.equal(main.split("colorScheme: normalizeColorScheme(settings.colorScheme)").length - 1, 2, "화면 설정 알림과 설정 창 데이터");
   assert.match(main, /windowBackground: \(\) => windowBackground\(nativeTheme\)/);
   assert.match(main, /backgroundColor: windowBackground\(nativeTheme\)/);
+  const send = main.slice(main.indexOf("function sendAppearanceToWindows()"), main.indexOf("function sendAnchorMindStatus"));
+  assert.match(send, /settingsWindow\.setBackgroundColor\(background\)/, "열려 있는 설정 창도 저장 때 바탕색을 맞춘다");
+  assert.match(send, /chatWindow\.setBackgroundColor\(background\)/, "열려 있는 채팅 창도 저장 때 바탕색을 맞춘다");
   assert.match(fs.readFileSync(path.join(__dirname, "..", "src", "chat", "chat-ipc.js"), "utf8"), /backgroundColor: windowBackground\?\.\(\)/);
 });

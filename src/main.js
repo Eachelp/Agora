@@ -616,11 +616,15 @@ function getAppearancePayload() {
 
 function sendAppearanceToWindows() {
   const payload = getAppearancePayload();
+  // 창을 띄울 때 정한 바탕색도 지금 화면 색에 맞춘다(크기를 줄일 때 드러나는 가장자리가 밝게 남지 않게).
+  const background = windowBackground(nativeTheme);
   if (settingsWindow && !settingsWindow.isDestroyed()) {
+    settingsWindow.setBackgroundColor(background);
     settingsWindow.webContents.send("appearance:update", payload);
   }
   const chatWindow = chatFeature.getWindow();
   if (chatWindow) {
+    chatWindow.setBackgroundColor(background);
     chatWindow.webContents.send("appearance:update", payload);
   }
 }

@@ -58,6 +58,12 @@ const baseState = (over = {}) => ({
 async function loadSettings(api) {
   const elements = new Map();
   const get = (selector) => {
+    // 라디오 묶음의 :checked는 같은 name에서 checked인 라디오(가짜 DOM은 선택자 문자열마다 요소가 따로라 여기서 이어 준다).
+    const group = /^(input\[name="[^"]+"\]):checked$/.exec(selector);
+    if (group) {
+      const checked = [...elements].find(([name, el]) => name.startsWith(`${group[1]}[value="`) && el.checked);
+      return checked ? { value: /\[value="([^"]*)"\]/.exec(checked[0])[1] } : null;
+    }
     if (!elements.has(selector)) elements.set(selector, makeElement());
     return elements.get(selector);
   };
@@ -213,7 +219,9 @@ test("F132: 사용자가 바꾼 항목만 보낸다(글꼴·자동 실행·답�
 test("3-D: 화면 모드를 어둡게로 바꾸면 그 칸만 보낸다(7색을 덮어쓰지 않는다)", async () => {
   const saved = [];
   const ui = await loadSettings({ save: async (value) => { saved.push(value); return { ok: true, data: baseState() }; } });
-  ui.get('input[name="color-scheme"]:checked').value = "dark";
+  assert.equal(ui.get('input[name="color-scheme"][value="light"]').checked, true, "저장된 값이 없으면 밝게가 골라져 있다");
+  ui.get('input[name="color-scheme"][value="light"]').checked = false; // 라디오 묶음에서 다른 것을 고르면 앞의 것이 풀린다
+  ui.get('input[name="color-scheme"][value="dark"]').checked = true;
   ui.save();
   await settle();
   assert.equal(JSON.stringify(saved), JSON.stringify([{ colorScheme: "dark" }]));
