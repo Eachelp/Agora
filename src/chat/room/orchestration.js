@@ -25,8 +25,10 @@ function clipTail(text, limit) {
 }
 
 // 작업자 한 명의 턴 결과를 단계 결과 항목으로 바꾼다. status: done | failed | ask | unavailable | skipped.
+// files는 실행 중 Agora가 관찰한 변경 파일(Edit·Write 도구 호출 기준)이다. 작업자가 보고에 쓴 말과 따로 적는다.
 function stageEntryFromOutcome(id, outcome) {
   if (outcome === undefined) return { id, status: "unavailable" };
+  const files = outcome.evidence?.toolSummary?.changedFiles || [];
   if (!outcome.ok) {
     return {
       id,
@@ -34,12 +36,17 @@ function stageEntryFromOutcome(id, outcome) {
       stopReason: outcome.stopReason || "실패",
       error: String(outcome.error || ""),
       partialText: outcome.partialText ? String(outcome.partialText) : "",
+      files,
     };
   }
   if (outcome.controlRequest?.action === "ASK_USER") {
     return { id, status: "ask", question: outcome.controlRequest.question || "", options: outcome.controlRequest.options || [] };
   }
-  return { id, status: "done", text: String(outcome.text || "") };
+  return { id, status: "done", text: String(outcome.text || ""), files };
+}
+
+function filesLine(entry) {
+  return entry.files.length > 0 ? [`관찰된 변경 파일(Edit·Write 도구 호출 기준): ${entry.files.join(", ")}`] : [];
 }
 
 // 부를 수 없는 참가자의 까닭(방 권한·설치·로그인, chat-agents.js). 사용자가 꺼 둔 참가자는 까닭이 없다.
@@ -57,14 +64,14 @@ function renderStageEntry(entry, limit, reason = "") {
       lines.push("(실패 전까지 받은 응답)");
       lines.push(clipTail(entry.partialText, limit));
     }
-    return lines;
+    return [...lines, ...filesLine(entry)];
   }
   if (entry.status === "ask") {
     const lines = [`[@${id}] 질문 있음: ${entry.question}`];
     if (entry.options.length > 0) lines.push(`OPTION: ${entry.options.join(", ")}`);
     return lines;
   }
-  return [`[@${id}] 완료`, clipReport(entry.text, limit)];
+  return [`[@${id}] 완료`, clipReport(entry.text, limit), ...filesLine(entry)];
 }
 
 class OrchestrationMethods {

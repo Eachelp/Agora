@@ -630,6 +630,8 @@ class ResponseTurnMethods {
       messageId: appended?.id || null,
       text,
       runId,
+      // 작업자 보고에 붙일 관찰된 변경 파일(오케스트레이션이 읽는다). 실패한 차례(recordFailedTurn)도 같은 칸으로 돌려준다.
+      evidence: result.evidence || null,
       transport: "COMPLETED",
     };
   }

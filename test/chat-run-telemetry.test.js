@@ -87,3 +87,24 @@ test("실패가 반복 탐색과 결합되면 failure-loop로 승격한다", () 
   assert.equal(result.status, "LOOP_DETECTED");
   assert.ok(result.reasons.includes("failure-loop:3/4"));
 });
+
+test("파일을 쓰는 도구(Edit·Write·MultiEdit)가 성공한 대상만 changedFiles에 중복 없이 모은다", () => {
+  const telemetry = createRunTelemetry();
+  const finished = (tool, target, executionStatus = "PARTIAL") => telemetry.observe({ kind: "tool-finished", tool, target, executionStatus });
+  finished("Edit", "src/a.js");
+  finished("Write", "docs/b.md");
+  finished("Edit", "src/a.js");
+  finished("MultiEdit", "src/c.js");
+  finished("Edit", "src/failed.js", "FAILED");
+  finished("Read", "src/read.js");
+  finished("Write", null);
+  assert.deepEqual(telemetry.snapshot().toolSummary.changedFiles, ["src/a.js", "docs/b.md", "src/c.js"]);
+});
+
+test("changedFiles는 서로 다른 파일 30개까지만 모은다", () => {
+  const telemetry = createRunTelemetry();
+  for (let i = 0; i < 40; i += 1) telemetry.observe({ kind: "tool-finished", tool: "Write", target: `f${i}.md`, executionStatus: "PARTIAL" });
+  const { changedFiles } = telemetry.snapshot().toolSummary;
+  assert.equal(changedFiles.length, 30);
+  assert.equal(changedFiles[29], "f29.md");
+});

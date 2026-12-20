@@ -341,3 +341,15 @@ test("agy가 실패 상태로 끝나도 result.response 본문을 error 이벤�
   assert.equal("partialText" in noBody, false, "본문이 없으면 필드를 만들지 않는다");
 });
 
+
+test("claude 해석기: Write·Edit 결과의 파일이 실행 단위 telemetry의 changedFiles에 남는다", () => {
+  const parser = createLineParser("claude");
+  const run = (id, name, input, extra = {}) => {
+    parser(JSON.stringify({ type: "assistant", message: { content: [{ type: "tool_use", id, name, input }] } }));
+    parser(JSON.stringify({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: id, content: "ok", ...extra }] } }));
+  };
+  run("w1", "Write", { file_path: "D:/work/보고서.md", content: "..." });
+  run("e1", "Edit", { file_path: "D:/work/표.csv", old_string: "a", new_string: "b" }, { is_error: true, content: "String not found" });
+  run("r1", "Read", { file_path: "D:/work/읽기만.md" });
+  assert.deepEqual(parser.getTelemetry().toolSummary.changedFiles, ["D:/work/보고서.md"]);
+});
