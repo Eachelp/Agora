@@ -69,7 +69,7 @@ function runParent() {
   }
   for (const dir of [out, agoraHome, userData]) fs.mkdirSync(dir, { recursive: true });
   writeSettingsFile(path.join(userData, "settings.json"),
-    { geminiApiMode: true, ...(theme === "default" ? {} : { uiTheme: require("./smoke-fixtures").CUSTOM_UI_THEME }), ...(theme === "dark" ? { colorScheme: "dark" } : {}) });
+    { geminiApiMode: true, updateCheck: false, ...(theme === "default" ? {} : { uiTheme: require("./smoke-fixtures").CUSTOM_UI_THEME }), ...(theme === "dark" ? { colorScheme: "dark" } : {}) });
 
   let electron;
   try {

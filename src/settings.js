@@ -170,6 +170,7 @@ function renderGeneral({ resetAppearance = false } = {}) {
   renderUiTheme(state.appearance.uiTheme);
   renderColorScheme(state.appearance.colorScheme);
   $("#autostart").checked = state.autoStart;
+  $("#update-check").checked = state.updateCheck !== false;
   $("#show-awaiting").checked = state.appearance?.showAwaiting !== false;
   $("#builtin-memory-enabled").checked = state.builtinMemory !== false;
   const anchorMind = state.anchorMind || {};
@@ -188,6 +189,7 @@ function currentSettings() {
     fontFamily: selectedFont || null,
     fontSize: selectedFontSize,
     autoStart: $("#autostart").checked,
+    updateCheck: $("#update-check").checked,
     uiTheme: readUiTheme(),
     colorScheme: readColorScheme(),
     showAwaiting: $("#show-awaiting").checked,

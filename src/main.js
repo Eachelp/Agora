@@ -1,7 +1,7 @@
 // Codex Desktop 셸에서 켜면 그 앱이 자기 프로세스에 다는 표지 두 개가 물려 들어온다. Agora가 띄우는 Codex CLI가 이것을
 // 자기 패키지 신원으로 알고 Windows 샌드박스를 시작하지 않으므로(CodePet 0c6a255), CLI를 띄울 수 있는 모듈보다 먼저 지운다.
 for (const name of ["CODEX_WINDOWS_REGISTERED_CORE", "CODEX_WINDOWS_SANDBOX_PACKAGE_FAMILY"]) delete process.env[name];
-const { app, BrowserWindow, Menu, Tray, nativeImage, nativeTheme, ipcMain, shell, dialog, screen } = require("electron");
+const { app, BrowserWindow, Menu, Notification, Tray, nativeImage, nativeTheme, ipcMain, shell, dialog, screen } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
 const { createProviderSnapshots } = require("./provider-usage");
@@ -23,6 +23,7 @@ const {
 const { createChatFeature } = require("./chat/chat-ipc");
 const { getInstalledFonts } = require("./installed-fonts");
 const { readSettingsFile, writeSettingsFile } = require("./settings-file");
+const { createAppUpdates } = require("./app-updates");
 const { registerSessionEndTeardown } = require("./session-end");
 const { sendWhenLoaded } = require("./window-navigation");
 const { defaultAgoraHome } = require("./app-paths");
@@ -113,6 +114,9 @@ function readSettings() {
 function writeSettings(patch) {
   writeSettingsFile(getSettingsPath(), patch);
 }
+
+// 새 버전 알림: 하루 한 번 최신 릴리스 번호만 조회한다(설정 updateCheck, 기본 켬).
+const appUpdates = createAppUpdates({ currentVersion: app.getVersion(), readSettings, writeSettings, Notification, shell, onChange: () => refreshTrayMenu() });
 
 let settingsWindow = null;
 // 설정 창에 마지막으로 요청된 탭. 창이 실리는 동안 요청이 또 오면 마지막 요청이 이긴다.
@@ -279,6 +283,7 @@ function toggleAutoLaunch() {
 // 시스템 트레이 메뉴는 채팅 창이 닫혀 있어도 설정/계정/종료에 접근할 수 있는 안전장치입니다.
 function buildTrayMenu() {
   return Menu.buildFromTemplate([
+    ...appUpdates.trayItems(),
     {
       label: "설정…",
       click: openSettingsWindow,
@@ -379,6 +384,7 @@ function registerIpcHandlers() {
       patch.showAwaiting = next.showAwaiting;
     }
     if (typeof next.builtinMemory === "boolean") patch.builtinMemory = next.builtinMemory;
+    if (typeof next.updateCheck === "boolean") patch.updateCheck = next.updateCheck;
     if (typeof next.autoStart === "boolean" && next.autoStart !== isAutoLaunchEnabled()) {
       toggleAutoLaunch();
     }
@@ -556,6 +562,7 @@ app.whenReady().then(() => {
   }
   registerIpcHandlers();
   createTray();
+  appUpdates.start();
   if (process.argv.includes("--settings")) {
     openSettingsWindow();
   }
@@ -672,6 +679,7 @@ async function getSettingsData({ forceUsage = false, refreshGeminiKey = false } 
     // 키 값이 아니라 출처만("agora" | "atelier" | "none").
     geminiKey: await geminiApi.keyStatus({ refresh: refreshGeminiKey }),
     builtinMemory: settings.builtinMemory !== false,
+    updateCheck: settings.updateCheck !== false,
     anchorMind: { enabled, folder, startCommand, stopCommand, status: anchorMind.status() },
   };
 }
