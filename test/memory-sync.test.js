@@ -273,7 +273,7 @@ test("대체 레코드가 옛 판보다 먼저 들어와도 옛 판은 대체됨
   assert.equal(fs.readFileSync(path.join(c.dir, `${P}.jsonl`), "utf8"), log);
 });
 
-test("onChange는 기억을 쓸 때마다 불리고, 동기화가 들여오는 쓰기에는 불리지 않는다", (t) => {
+test("onChange는 기억을 쓸 때와 완전히 지울 때마다 불리고, 동기화가 들여오는 쓰기에는 불리지 않는다", (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "agora-sync-hook-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   let calls = 0;
@@ -286,6 +286,10 @@ test("onChange는 기억을 쓸 때마다 불리고, 동기화가 들여오는 �
   assert.equal(calls, 3, "쓰임 기록은 동기화하지 않는다");
   assert.deepEqual(store.importRecords(P, [{ ...store.get(P, rec.id), id: "other", updatedAt: DAY + 5, status: "active" }]), { applied: 1, rejected: 0 });
   assert.equal(calls, 3);
+  assert.equal(store.purge(P), 1);
+  assert.equal(calls, 4, "완전히 지우기도 알려, 동기화가 자기 파일에서 지운 글을 뺀다");
+  assert.equal(store.purge(P), 0);
+  assert.equal(calls, 4, "지울 것이 없으면 알리지 않는다");
   assert.equal(store.dir, path.join(root, "builtin"));
 });
 
@@ -404,4 +408,64 @@ test("같은 때에 한쪽은 고정하고 다른 쪽은 지워도, 내용이 �
   for (const [from, to] of [[left, b], [right, a], [left, b], [right, a]]) to.store.importRecords(P, [from]);
   assert.deepEqual([a, b].map((d) => d.store.get(P, "same-id").text), ["라마바 판", "라마바 판"]);
   assert.deepEqual(b.store.importRecords(P, [right]), { applied: 0, rejected: 0 });
+});
+
+test("지운 기억을 완전히 지우면(purge) 동기화가 되살리지 않고, 옛 판도 돌아오지 않으며, 자기 파일에서도 빠진다", async (t) => {
+  const { a, b, folder, file } = setup(t);
+  const own = (key) => JSON.parse(fs.readFileSync(file(key, A), "utf8")).records.map((r) => r.id);
+  a.at(1000);
+  const old = a.store.add(P, input("옛 판의 기억", { trust: "user" })).record;
+  a.at(1500);
+  const chain = a.store.replace(P, old.id, { text: "고친 기억", trust: "user", source: { author: "user" } }).record;
+  const keep = a.store.add(P, input("남는 기억", { trust: "user" })).record;
+  await a.sync();
+  await b.sync();
+  a.at(2000);
+  a.store.markDeleted(P, chain.id);
+  await a.sync();
+  await b.sync();
+  assert.equal(b.store.get(P, chain.id).status, "deleted");
+
+  // 양쪽이 지운 상태에서 A가 완전히 지운다: 대체 이력(옛 판)까지 A에서 사라지고, 어느 쪽이 얼마나 동기화해도 돌아오지 않는다.
+  assert.equal(a.store.purge(P), 2);
+  for (const d of [a, b, a, b, a]) assert.equal((await d.sync()).merged, 0);
+  assert.deepEqual([a.store.get(P, chain.id), a.store.get(P, old.id)], [null, null]);
+  assert.deepEqual(own(keyOf("배포")), [keep.id], "자기 파일에서도 빠진다");
+  assert.equal(b.store.get(P, chain.id).status, "deleted", "다른 기기의 것은 그 기기가 정한다");
+
+  // 지움이 폴더에 가기 전에 완전히 지워도 B 파일의 살아 있는 판이 A에 되살아나지 않는다(B의 것은 B에 남는다).
+  a.at(3000);
+  const early = a.store.add(P, input("지움이 가기 전에 지울 기억", { trust: "user" })).record;
+  await a.sync();
+  await b.sync();
+  a.at(4000);
+  a.store.markDeleted(P, early.id);
+  assert.equal(a.store.purge(P), 1);
+  assert.equal((await a.sync()).merged, 0);
+  assert.equal(a.store.get(P, early.id), null);
+  assert.deepEqual(own(keyOf("배포")), [keep.id]);
+  assert.equal(b.store.get(P, early.id).status, "active");
+
+  // 완전히 지운 때보다 나중에 다른 기기에서 새로 고친 판은 늦은 것이 이기는 규칙대로 들어온다.
+  b.at(9000);
+  b.store.setPinned(P, early.id, true);
+  await b.sync();
+  assert.equal((await a.sync()).merged, 1);
+  assert.equal(a.store.get(P, early.id).pinned, true);
+
+  // 범위가 통째로 비어도 자기 파일은 빈 목록으로 다시 쓴다(지운 글이 폴더에 남지 않는다).
+  a.at(10000);
+  a.store.add("user", input("개인 기억", { trust: "user" }));
+  await a.sync();
+  const mine = a.store.list("user")[0];
+  a.at(11000);
+  a.store.markDeleted("user", mine.id);
+  assert.equal(a.store.purge("user"), 1);
+  assert.equal((await a.sync(folder, "write")).written, 1);
+  assert.deepEqual(own("user"), []);
+
+  // 표시는 범위 옆 파일이고, 프로젝트를 지우면 함께 지운다.
+  assert.ok(fs.existsSync(path.join(a.dir, `${P}.purged.json`)));
+  a.store.removeScope(P);
+  assert.equal(fs.existsSync(path.join(a.dir, `${P}.purged.json`)), false);
 });

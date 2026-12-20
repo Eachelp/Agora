@@ -88,6 +88,17 @@ function readUses(file) {
   return uses;
 }
 
+// 완전히 지운 기억(purge)의 id → 그 판의 updatedAt. 동기화가 다른 기기 파일에 남은 같은 판을 다시 들여오지 않게 하는 표시다(importRecords).
+function readPurged(file) {
+  const purged = new Map();
+  try {
+    for (const [id, at] of Object.entries(JSON.parse(fs.readFileSync(file, "utf8")).purged)) if (Number.isFinite(at)) purged.set(id, at);
+  } catch {
+    // 읽지 못하면 빈 것으로 시작한다. 잃는 것은 지운 기억이 동기화로 다시 들어오지 않게 하는 표시뿐이다.
+  }
+  return purged;
+}
+
 function cleanSource(source) {
   const out = { ...source };
   if (typeof out.quote === "string") out.quote = cleanText(out.quote, QUOTE_LIMIT);
@@ -134,6 +145,7 @@ function createMemoryStore({ dir, now = Date.now, onChange }) {
   const scopes = new Map();
   const logFile = (scope) => path.join(dir, `${scope}.jsonl`);
   const usageFile = (scope) => path.join(dir, `${scope}.usage.json`);
+  const purgedFile = (scope) => path.join(dir, `${scope}.purged.json`);
 
   // 캐시와 store 메서드가 돌려주는 레코드는 계산한 status(active·superseded·deleted)를 가진 얼린 객체다.
   // 고르기가 이 객체를 키로 특징을 캐시하므로, 바뀐 레코드는 늘 새 객체로 넣는다.
@@ -156,7 +168,7 @@ function createMemoryStore({ dir, now = Date.now, onChange }) {
   function load(scope) {
     let state = scopes.get(scope);
     if (state) return state;
-    state = { records: new Map(), readOnly: false, imported: new Set(), uses: readUses(usageFile(scope)), activeTexts: new Map(), deletedTexts: new Set() };
+    state = { records: new Map(), readOnly: false, imported: new Set(), uses: readUses(usageFile(scope)), purged: readPurged(purgedFile(scope)), activeTexts: new Map(), deletedTexts: new Set() };
     const latest = new Map();
     for (const event of readJsonlTolerant(logFile(scope))) {
       // 더 새로운 앱이 쓴 로그를 옛 앱이 망가뜨리지 않게, 새 판의 줄이 하나라도 있으면 그 범위는 읽기 전용이다.
@@ -297,8 +309,14 @@ function createMemoryStore({ dir, now = Date.now, onChange }) {
       const result = { applied: 0, rejected: 0 };
       for (const raw of records) {
         const record = adopt(raw);
-        if (!record) result.rejected += 1;
-        else if (newer(record, latest.get(record.id))) {
+        if (!record) {
+          result.rejected += 1;
+          continue;
+        }
+        // 완전히 지운 기억은 같은 판도 지운 판도 다시 들이지 않는다. 그 뒤에 다른 기기에서 고친 살아 있는 판만 늦은 것이 이기는 규칙대로 들어온다.
+        const purgedAt = state.purged.get(record.id);
+        if (purgedAt !== undefined && (record.status === "deleted" || record.updatedAt <= purgedAt)) continue;
+        if (newer(record, latest.get(record.id))) {
           putRecord(scope, state, record, false);
           latest.set(record.id, record);
           result.applied += 1;
@@ -315,11 +333,14 @@ function createMemoryStore({ dir, now = Date.now, onChange }) {
     purge(scope) {
       const state = load(scope);
       if (state.readOnly) return 0;
-      const doomed = new Set();
+      const doomed = new Map();
       for (const r of state.records.values()) {
-        if (r.status === "deleted") for (const x of chainOf(state, r)) doomed.add(x.id);
+        if (r.status === "deleted") for (const x of chainOf(state, r)) doomed.set(x.id, x.updatedAt);
       }
       if (!doomed.size) return 0;
+      // 로그에서 빼기 전에 표시부터 남긴다(동기화 폴더의 다른 기기 파일에 남은 같은 판이 다시 들어오지 않게). 끊겨도 표시만 남을 뿐 잃는 것이 없다.
+      for (const [id, at] of doomed) state.purged.set(id, Math.max(at, state.purged.get(id) ?? at));
+      writeJsonAtomic(purgedFile(scope), { v: 1, purged: Object.fromEntries(state.purged) });
       // 찢긴 줄과 2.2에서 건너뛴 줄도 이때 떨어진다. import 줄은 남아 지운 들여온 기억이 다시 들어오지 않는다.
       const kept = readJsonlTolerant(logFile(scope)).filter((e) => validEvent(e) && !(e.op === "put" && doomed.has(e.record.id)));
       const tmp = path.join(dir, `.${scope}.jsonl.${process.pid}.tmp`);
@@ -327,9 +348,10 @@ function createMemoryStore({ dir, now = Date.now, onChange }) {
       fs.renameSync(tmp, logFile(scope));
       fs.rmSync(store.embedFile(scope), { force: true }); // 지운 기억의 벡터가 캐시에 남지 않게 한다. 캐시라 필요할 때 다시 만든다.
       let usesChanged = false;
-      for (const id of doomed) usesChanged = state.uses.delete(id) || usesChanged;
+      for (const id of doomed.keys()) usesChanged = state.uses.delete(id) || usesChanged;
       if (usesChanged) writeUses(scope, state);
       scopes.delete(scope);
+      onChange?.(); // 동기화가 자기 파일에서도 지운 글을 빼도록 쓰기를 알린다.
       return doomed.size;
     },
 
@@ -353,6 +375,7 @@ function createMemoryStore({ dir, now = Date.now, onChange }) {
     removeScope(scope) {
       fs.rmSync(logFile(scope), { force: true });
       fs.rmSync(usageFile(scope), { force: true });
+      fs.rmSync(purgedFile(scope), { force: true });
       fs.rmSync(store.embedFile(scope), { force: true });
       scopes.delete(scope);
     },

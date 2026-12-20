@@ -91,12 +91,13 @@ const byAge = (a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1);
 async function writeScopes(store, scopes, root, device, result) {
   for (const { key, scope } of scopes) {
     const records = store.list(scope).sort(byAge).map(stored);
-    if (!records.length) continue;
     const dir = path.join(root, key);
     const file = path.join(dir, `${device}.json`);
     const text = JSON.stringify({ v: 1, records }, null, 2);
+    const written = await fsp.readFile(file, "utf8").catch(() => null);
+    // 쓴 적 없는 빈 범위는 파일을 만들지 않는다. 이미 있으면 빈 목록으로도 다시 쓴다(완전히 지운 기억이 폴더의 자기 파일에 남지 않게).
     // 폴더가 git이면 Windows의 줄바꿈 변환(core.autocrlf)이 받은 파일을 CRLF로 바꿔 둘 수 있어, 그것만 다른 것은 바뀐 것으로 보지 않는다.
-    if ((await fsp.readFile(file, "utf8").catch(() => null))?.replaceAll("\r\n", "\n") === text) continue;
+    if (written === null ? !records.length : written.replaceAll("\r\n", "\n") === text) continue;
     await fsp.mkdir(dir, { recursive: true });
     const tmp = path.join(dir, `.${device}.${process.pid}.tmp`);
     try {
