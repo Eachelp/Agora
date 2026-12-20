@@ -18,7 +18,7 @@ function renumber(events, roomId) {
   const mapId = (id) => ids.get(id) ?? null;
   const finished = new Set(events.map((event) => event.message.discussionMeta?.discussionId).filter(Boolean));
   return events.map((event) => {
-    const { discussionStart, discussionMeta, simplifyMeta, turnRootId, ...rest } = event.message;
+    const { discussionStart, discussionMeta, simplifyMeta, turnRootId, limitHandoff, ...rest } = event.message;
     const message = { ...rest, id: ids.get(event.message.id) };
     // 결론이 잘려 나간 토론의 시작 표시는 가져오지 않는다. closeDanglingDiscussions는 앱을 켤 때 실행 중이던 방(status running)에서
     // 결론 없는 시작 표시를 모두 "토론이 끊겼습니다"로 닫는데, 새 방은 idle로 시작하니 복사만으로는 닫히지 않는다. 다만 새 방에서 토론을 돌리다
@@ -31,6 +31,9 @@ function renumber(events, roomId) {
     }
     if (simplifyMeta) message.simplifyMeta = { ...simplifyMeta, messageId: mapId(simplifyMeta.messageId) };
     if (turnRootId) message.turnRootId = mapId(turnRootId);
+    // 한도 넘기기 제안은 원 요청을 찾아야 보낼 수 있다. 요청이 새 방에 없으면 칸을 빼서 눌러도 오류만 뜨는 단추가 그려지지 않게 한다.
+    const requestId = limitHandoff && mapId(limitHandoff.requestId);
+    if (requestId) message.limitHandoff = { ...limitHandoff, requestId };
     return { ...event, message };
   });
 }

@@ -102,6 +102,22 @@ test("메시지가 서로 가리키는 id를 새 id로 고치고, 결론이 잘�
   assert.equal(a1.runId, "run-1");
 });
 
+test("한도 넘기기 제안의 원 요청 id도 새 id로 고치고, 요청이 복사되지 않았으면 제안 칸을 걷는다", (t) => {
+  const store = makeStore(t);
+  const meta = store.createSession({ title: "한도", projectId: "p-1", workspace: "D:/work", permissionMode: "workspace-read", agents: {} });
+  const handoff = (requestId) => ({ limitHandoff: { fromAgentId: "claude", toAgentId: "codex", requestId } });
+  for (const event of [
+    say("u1", "user", "@claude 해 줘"),
+    say("h1", "system", "한도에 걸렸습니다.", handoff("u1")),
+    say("h2", "system", "한도에 걸렸습니다.", handoff("없는-id")),
+  ]) store.appendEvent(meta.id, event);
+  const forked = forkSession(store, meta.id, "h2");
+  const [u1, h1, h2] = store.readMessages(forked.id);
+  assert.deepEqual(h1.limitHandoff, { fromAgentId: "claude", toAgentId: "codex", requestId: u1.id });
+  assert.equal(h2.limitHandoff, undefined, "가리키는 요청이 새 방에 없으면 단추가 그려지지 않게 칸을 뺀다");
+  assert.equal(h2.text, "한도에 걸렸습니다.");
+});
+
 test("방 설정은 정해 둔 것만 가져오고, 토론·지휘·주의·실행 상태는 가져오지 않는다", (t) => {
   const store = makeStore(t);
   const sourceId = seedSource(store);
