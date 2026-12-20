@@ -360,6 +360,12 @@ function createChatFeature(options) {
     registerMemorySyncChannels(ctx);
   }
 
+  // 패널의 일(도는 명령, 웹 뷰)은 창과 함께 끝나고, 방 없이 도는 백그라운드 일(기억 정리·동기화)은 앱과 함께 끝난다(shutdown).
+  function stopPanelWork() {
+    stopCommand();
+    destroyBrowser();
+  }
+
   function openWindow() {
     if (chatWindow && !chatWindow.isDestroyed()) {
       chatWindow.show();
@@ -376,17 +382,13 @@ function createChatFeature(options) {
       onClosed: () => {
         chatWindow = null;
         // 도는 명령의 출력을 받을 창이 없다. 명령도 함께 끝낸다. 웹 뷰도 창과 함께 닫는다.
-        stopCommand();
-        destroyBrowser();
+        stopPanelWork();
       },
     });
     // 창이 뒤에 있는 동안 끝난 방을 보고 있었다면, 다시 앞으로 올 때 그 표시를 걷는다(방을 새로 고르지 않으니 select를 지나지 않는다).
     chatWindow.on("focus", clearActiveAttention);
     // 채팅 화면이 새로 실리면(처음 싣기, 새로 고침, 렌더러 재시작) 패널의 상태(탭·주소·출력)는 사라진다. main에 남은 명령과 웹 뷰도 함께 끝내, 화면이 모르는 채로 돌거나 대화를 덮지 않게 한다.
-    chatWindow.webContents.on?.("did-start-loading", () => {
-      stopCommand();
-      destroyBrowser();
-    });
+    chatWindow.webContents.on?.("did-start-loading", stopPanelWork);
     return chatWindow;
   }
 
@@ -399,9 +401,9 @@ function createChatFeature(options) {
     shuttingDown = true;
     // 여러 CLI를 동시에 돌리다 종료해도 하나도 남지 않게, 아래 중지는 taskkill이 끝나기를 기다린다.
     useSynchronousTreeKill();
-    // 방 없이 도는 AI 기억 정리와 패널의 명령도 앱과 함께 끊는다.
+    // 방 없이 도는 AI 기억 정리와 기억 동기화, 패널의 일도 앱과 함께 끊는다.
     stopConsolidation();
-    stopCommand();
+    stopPanelWork();
     ctx.stopMemorySync();
     if (providerRecheckTimer) {
       clearInterval(providerRecheckTimer);

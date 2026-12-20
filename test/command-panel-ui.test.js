@@ -140,8 +140,9 @@ test("배선: main은 스위치와 화면 신호만 이어 주고, preload 채�
   assert.match(readSource("src/chat/ipc/channels-command.js"), /require\("\.\.\/command-runner"\)/);
   const host = readSource("src/chat/chat-ipc.js");
   assert.match(host, /registerCommandChannels\(ctx\);/);
-  assert.match(host, /stopConsolidation\(\);\n\s+stopCommand\(\);/, "앱을 끌 때 끝낸다");
-  assert.match(host, /chatWindow = null;\n(?:.*\n)?\s+stopCommand\(\);/, "창을 닫을 때 끝낸다");
+  assert.match(host, /stopConsolidation\(\);\n\s+stopPanelWork\(\);/, "앱을 끌 때 끝낸다");
+  assert.match(host, /chatWindow = null;\n(?:.*\n)?\s+stopPanelWork\(\);/, "창을 닫을 때 끝낸다");
+  assert.match(host, /did-start-loading", stopPanelWork\)/, "화면을 새로 실을 때 끝낸다");
   const preload = readSource("src/chat-preload.js");
   assert.match(preload, /COMMAND_RUN: "chat:command:run"/);
   assert.match(preload, /COMMAND_STOP: "chat:command:stop"/);

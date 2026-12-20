@@ -9,7 +9,7 @@ const path = require("node:path");
 //   이 파일: DEFAULTS에 키, optionalPatch에 검사, 설정 읽기 함수(또는 스위치)를 더하고 optionalFeatureOptions에 잇는다.
 //   설정 창: settings-optional.js의 표에 구역을 더한다.
 //   IPC: chat-preload.js에 채널 이름·API를, src/chat/ipc/channels-*.js에 채널을 쓰고 chat-ipc.js의 registerIpcHandlers에 등록한다.
-//     창과 함께 끝낼 일은 창을 닫을 때와 화면을 새로 실을 때, 앱과 함께 끝낼 일은 shutdown에 건다.
+//     창과 함께 끝낼 일은 stopPanelWork에, 앱과 함께 끝낼 일은 shutdown에 건다.
 //   화면: src/renderer/ 패널 스크립트를 renderer/chat/shell.js(패널) 또는 memory.js(기억 탭)가 켜졌을 때만 싣는다.
 //     패널 스위치는 main.js의 getAppearancePayload로 화면에 보낸다.
 //   확인: scripts/smoke.js의 장면, test/optional-features.test.js와 그 기능의 ipc·ui 시험.

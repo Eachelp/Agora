@@ -216,7 +216,7 @@ test("배선: 겹치는 화면 네 곳이 chat.html에 있고, main은 스위치
   assert.match(readSource("src/chat/ipc/channels-browser.js"), /require\("\.\.\/browser-view"\)/);
   const host = readSource("src/chat/chat-ipc.js");
   assert.match(host, /registerBrowserChannels\(ctx\);/);
-  assert.match(host, /stopCommand\(\);\n\s+destroyBrowser\(\);/, "창을 닫을 때 웹 뷰도 닫는다");
+  assert.match(host, /function stopPanelWork\(\) \{\n\s+stopCommand\(\);\n\s+destroyBrowser\(\);/, "창을 닫을 때 웹 뷰도 닫는다");
   const preload = readSource("src/chat-preload.js");
   for (const [name, channel] of [["BROWSER_GO", "go"], ["BROWSER_NAV", "nav"], ["BROWSER_PLACE", "place"], ["BROWSER_CLOSE", "close"]]) {
     assert.match(preload, new RegExp(`${name}: "chat:browser:${channel}"`));
