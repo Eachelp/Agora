@@ -1209,12 +1209,13 @@ textarea:focus-visible {
   white-space: nowrap;
 }
 
-/* 안내문은 입력 칸이 좁으면 두 줄로 접혀 아래가 잘린다. 한 줄에 두고 넘치는 끝은 말줄임표로 줄인다.
+/* 안내문은 입력 칸이 좁으면 두 줄로 접혀 아래가 잘린다. 한 줄에 두고 넘치는 끝은 자른다.
+   말줄임표(text-overflow)는 입력 칸이 만들어질 때 한 번 정해져 창·글자 크기를 바꾼 뒤에는 켜지지 않고,
+   끝 흐림(mask-image)은 넓은 화면에서도 안내문 전체의 글자 가장자리를 바꿔 쓰지 않는다.
    nowrap이 아니라 pre인 것은 안내문 속 겹 공백을 접지 않으려는 것이다(접으면 넓은 화면의 안내문 모양이 바뀐다). */
 #composer-input::placeholder {
   white-space: pre;
   overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .button {
