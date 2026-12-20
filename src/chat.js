@@ -131,6 +131,7 @@ const typingAgents = new Set();
 let roomTurnState = { current: null, running: [], queue: [], deferred: [] };
 const liveRuns = new Map(); // runId → { item, textEl, statusEl, text }
 let mentionState = null;
+let skillCatalog = null; // $ 목록의 스킬 { sessionId, at, skills } (renderer/chat/composer.js)
 let noticeTimer = null;
 // 방마다 쓰던 입력 초안. 방을 옮겨도 쓰던 글이 따라가거나 사라지지 않게 한다.
 const composerDrafts = new Map();

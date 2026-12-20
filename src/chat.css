@@ -1302,6 +1302,55 @@ textarea:focus-visible {
   opacity: 0.45;
 }
 
+/* --- 스킬 공유: $ 목록과 메시지의 스킬 칩 --- */
+/* 스킬은 세 CLI 것을 합쳐 수십 개일 수 있어 목록이 스크롤하고, 이름 아래에 설명을 한 줄 둔다. */
+.mention-popup:has(.skill-option) {
+  width: min(460px, calc(100% - 32px));
+  max-height: min(320px, 50vh);
+  overflow-y: auto;
+}
+
+.skill-option .skill-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1px;
+}
+
+.skill-option .alias {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.skill-option .skill-summary {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-11);
+  color: var(--muted);
+}
+
+.skill-option .desc {
+  flex: none;
+}
+
+.message-skills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.message-skill {
+  padding: 2px 8px;
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-11);
+  font-weight: 600;
+  color: var(--ink);
+  background: color-mix(in srgb, var(--agent-color, var(--muted)) 16%, transparent);
+  border: 1px solid color-mix(in srgb, var(--agent-color, var(--muted)) 40%, transparent);
+}
+
 /* --- 앱 레이아웃: 세션 사이드바 + 대화 패널 --- */
 .app {
   flex: 1;

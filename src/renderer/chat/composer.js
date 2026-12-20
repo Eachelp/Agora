@@ -188,6 +188,12 @@ function closeMentionPopup() {
 function updateMentionPopup() {
   const caret = composerInput.selectionStart;
   const value = composerInput.value.slice(0, caret);
+  // $100·$5 같은 값은 스킬 이름이 아니므로 $ 바로 뒤가 글자(또는 아직 아무것도 없음)일 때만 연다.
+  const skillMatch = value.match(/(^|[\s([{])\$((?:[\p{L}_][\p{L}\p{N}_:.-]*)?)$/u);
+  if (skillMatch) {
+    updateSkillPopup(caret, skillMatch[2]);
+    return;
+  }
   const match = value.match(/(^|[\s([{])@([\p{L}\p{N}_-]*)$/u);
   if (!match) {
     closeMentionPopup();
@@ -271,6 +277,101 @@ function moveMentionSelection(delta) {
   [...mentionPopup.children].forEach((child, index) => {
     child.classList.toggle("is-active", index === mentionState.index);
   });
+  mentionPopup.children[mentionState.index]?.scrollIntoView?.({ block: "nearest" });
+}
+
+// --- $ 목록(스킬 공유) ---
+// 입력창에서 $이름까지 쓰면 Claude·Codex·AGY의 스킬 가운데 이름이 맞는 것을 보인다. 고르면 $이름이 글에 들어가고,
+// 보낼 때 main이 그 스킬의 내용을 메시지에 붙인다(스킬 파일은 읽기만 한다).
+const SKILL_POPUP_LIMIT = 60;
+const SKILL_CATALOG_TTL_MS = 10_000;
+
+// 목록은 방마다 다르다(프로젝트 작업 폴더의 스킬이 더해진다). 새로 만든 스킬이 곧 보이도록 10초가 지나면 다시 읽는다.
+// 읽는 동안은 빈 목록이고, 도착하면 입력창에 아직 있을 때만 목록을 다시 맞춘다.
+function loadSkillCatalog(sessionId) {
+  const catalog = { sessionId, at: Date.now(), skills: [] };
+  skillCatalog = catalog;
+  window.chatApi.listSkills(sessionId)
+    .then((result) => (result?.ok && Array.isArray(result.skills) ? result.skills : []), () => [])
+    .then((skills) => {
+      if (skillCatalog !== catalog) return;
+      catalog.skills = skills;
+      if (document.activeElement === composerInput) updateMentionPopup();
+    });
+}
+
+// 메시지에 붙은 스킬 칩: 어떤 스킬이 찾아져 붙었는지 보인다(오타·없는 스킬은 붙지 않으니 칩도 없다).
+function makeSkillChips(skills) {
+  const wrap = document.createElement("div");
+  wrap.className = "message-skills";
+  for (const skill of skills) {
+    const agent = agentById(skill.provider);
+    const chip = document.createElement("span");
+    chip.className = "message-skill";
+    chip.style.setProperty("--agent-color", agent?.color || "var(--muted)");
+    chip.textContent = "$" + skill.name + " · " + (agent?.name || skill.provider);
+    chip.title = skill.description || skill.name;
+    wrap.append(chip);
+  }
+  return wrap;
+}
+
+// 이름만 본다. 설명까지 찾으면 $PATH 같은 글자에서 Enter가 스킬을 고르는 쪽으로 샌다. 앞부분이 맞는 것이 먼저.
+function updateSkillPopup(caret, query) {
+  if (skillCatalog?.sessionId !== activeSessionId || Date.now() - skillCatalog.at > SKILL_CATALOG_TTL_MS) loadSkillCatalog(activeSessionId);
+  const needle = query.toLowerCase();
+  const ranked = [];
+  for (const skill of skillCatalog.skills) {
+    const at = skill.name.toLowerCase().indexOf(needle);
+    if (at >= 0) ranked.push({ skill, rank: at === 0 ? 0 : 1 });
+  }
+  ranked.sort((a, b) => a.rank - b.rank || a.skill.name.localeCompare(b.skill.name));
+  const options = ranked.slice(0, SKILL_POPUP_LIMIT).map(({ skill }) => ({
+    alias: skill.name,
+    description: skill.description,
+    label: agentById(skill.provider)?.name || skill.provider,
+    color: agentById(skill.provider)?.color,
+  }));
+  if (options.length === 0) {
+    closeMentionPopup();
+    return;
+  }
+  const previousAlias = mentionState?.kind === "skill" ? mentionState.options[mentionState.index]?.alias : null;
+  const keptIndex = options.findIndex((option) => option.alias === previousAlias);
+  mentionState = { kind: "skill", start: caret - query.length, query, options, index: keptIndex >= 0 ? keptIndex : 0 };
+
+  mentionPopup.textContent = "";
+  options.forEach((option, index) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "mention-option skill-option";
+    button.setAttribute("role", "option");
+    if (index === mentionState.index) button.classList.add("is-active");
+    if (option.color) button.style.setProperty("--agent-color", option.color);
+    button.title = option.description || option.alias;
+    const dot = document.createElement("i");
+    dot.className = "dot";
+    const text = document.createElement("span");
+    text.className = "skill-text";
+    const alias = document.createElement("span");
+    alias.className = "alias";
+    alias.textContent = `$${option.alias}`;
+    const summary = document.createElement("span");
+    summary.className = "skill-summary";
+    summary.textContent = option.description || "";
+    text.append(alias, summary);
+    const desc = document.createElement("span");
+    desc.className = "desc";
+    desc.textContent = option.label;
+    button.append(dot, text, desc);
+    button.addEventListener("mousedown", (event) => {
+      event.preventDefault();
+      acceptMention(index);
+    });
+    mentionPopup.append(button);
+  });
+  mentionPopup.hidden = false;
+  mentionPopup.children[mentionState.index]?.scrollIntoView?.({ block: "nearest" });
 }
 
 function autoresize() {

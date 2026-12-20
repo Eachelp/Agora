@@ -478,6 +478,7 @@ function renderMessage(message) {
     }
     bubble.append(attachWrap);
   }
+  if (isUser && message.skills?.length > 0) bubble.append(makeSkillChips(message.skills));
 
   // 사용량(Usage) 표기: 토큰 사용량 정보가 제공된 경우 노출합니다.
   const usage = message.usage || agentMeta.usage || message.runOutput?.usage;
