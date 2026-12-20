@@ -229,6 +229,15 @@ test("중지·승인 대기·한도·시간 초과·출력 한도·받은 글이
   }
 });
 
+test("도구나 명령을 이미 돌린 뒤 실패했으면 같은 일을 다시 하지 않도록 다시 돌리지 않는다", async () => {
+  const idle = { tools: { started: 0 }, commands: { total: 0 } };
+  for (const [label, runMetrics, reruns] of [["읽기·편집 도구", { tools: { started: 2 }, commands: { total: 0 } }, false], ["명령", { tools: { started: 0 }, commands: { total: 1 } }, false], ["아무것도 안 함", idle, true], ["지표 없음", undefined, true]]) {
+    const { runOnce, calls } = fakeRunOnce([{ ok: false, error: "x", runMetrics }, { ok: true, text: "답" }]);
+    await withResumeFallback(runOnce)({ prompt: "전체", cliSession: planOf({ sessionId: SESSION, prompt: "차이" }) }).promise;
+    assert.equal(calls.length, reruns ? 2 : 1, label);
+  }
+});
+
 test("이어받기가 아닌 첫 실행의 실패는 다시 돌리지 않고, 계획이 없는 요청은 그대로 지나간다", async () => {
   const first = fakeRunOnce([{ ok: false, error: "x" }]);
   await withResumeFallback(first.runOnce)({ prompt: "전체", cliSession: planOf(null) }).promise;
