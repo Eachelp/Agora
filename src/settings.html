@@ -115,6 +115,13 @@
           <fieldset class="setting-section color-section ui-theme-section">
             <legend>앱 화면 색상</legend>
             <p class="section-help">채팅과 설정 화면의 주요 색상을 직접 지정합니다.</p>
+            <div class="theme-preset-row" role="radiogroup" aria-label="화면 모드">
+              <span class="theme-preset-label">화면 모드</span>
+              <label class="scheme-option"><input type="radio" name="color-scheme" value="system" />시스템</label>
+              <label class="scheme-option"><input type="radio" name="color-scheme" value="light" />밝게</label>
+              <label class="scheme-option"><input type="radio" name="color-scheme" value="dark" />어둡게</label>
+            </div>
+            <p class="section-help scheme-hint">어둡게에서는 아래 색과 빠른 테마를 쓰지 않습니다.</p>
             <div class="theme-preset-row" id="theme-preset-row" aria-label="테마 프리셋">
               <span class="theme-preset-label">빠른 테마</span>
               <button type="button" class="theme-preset" data-preset="agora-blue">아고라 블루</button>

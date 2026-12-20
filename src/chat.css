@@ -2798,6 +2798,14 @@ textarea:focus-visible {
   font-size: var(--fs-11-5);
 }
 
+/* 위 규칙은 바탕·글자색을 정하지 않아 브라우저 기본이 나온다(어두울 때는 회색). 밝게는 지금 화면을 그대로 두려고 어두울 때만 정한다. */
+@media (prefers-color-scheme: dark) {
+  .popover input[type="text"] {
+    background: var(--surface);
+    color: var(--ink);
+  }
+}
+
 .popover-submit {
   width: 100%;
   padding: 6px 0;

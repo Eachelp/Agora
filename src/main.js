@@ -1,7 +1,7 @@
 // Codex Desktop 셸에서 켜면 그 앱이 자기 프로세스에 다는 표지 두 개가 물려 들어온다. Agora가 띄우는 Codex CLI가 이것을
 // 자기 패키지 신원으로 알고 Windows 샌드박스를 시작하지 않으므로(CodePet 0c6a255), CLI를 띄울 수 있는 모듈보다 먼저 지운다.
 for (const name of ["CODEX_WINDOWS_REGISTERED_CORE", "CODEX_WINDOWS_SANDBOX_PACKAGE_FAMILY"]) delete process.env[name];
-const { app, BrowserWindow, Menu, Tray, nativeImage, ipcMain, shell, dialog, screen } = require("electron");
+const { app, BrowserWindow, Menu, Tray, nativeImage, nativeTheme, ipcMain, shell, dialog, screen } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
 const { createProviderSnapshots } = require("./provider-usage");
@@ -13,9 +13,12 @@ const { readCredential, writeCredential, deleteCredential } = require("./credent
 const { createAccountSwitching } = require("./agora/account-switching");
 const { createAnchorMind } = require("./agora/anchormind-client");
 const {
+  applyColorScheme,
+  normalizeColorScheme,
   normalizeFontFamily,
   normalizeFontSize,
   normalizeUiTheme,
+  windowBackground,
 } = require("./appearance-settings");
 const { createChatFeature } = require("./chat/chat-ipc");
 const { getInstalledFonts } = require("./installed-fonts");
@@ -153,6 +156,8 @@ const chatFeature = createChatFeature({
     write: (value) => writeSettings({ chatWindow: value }),
     workAreas: () => screen.getAllDisplays().map((display) => display.workArea),
   },
+  // 창을 띄울 때의 바탕색(어두운 화면이면 어둡게). nativeTheme은 시작할 때 설정값으로 정해 둔다.
+  windowBackground: () => windowBackground(nativeTheme),
   anchorMind,
 });
 
@@ -367,6 +372,9 @@ function registerIpcHandlers() {
     if (Object.hasOwn(next, "uiTheme")) {
       patch.uiTheme = normalizeUiTheme(next.uiTheme);
     }
+    if (Object.hasOwn(next, "colorScheme")) {
+      patch.colorScheme = normalizeColorScheme(next.colorScheme);
+    }
     if (typeof next.showAwaiting === "boolean") {
       patch.showAwaiting = next.showAwaiting;
     }
@@ -389,6 +397,8 @@ function registerIpcHandlers() {
     }
 
     writeSettings(patch);
+    // 두 창이 같은 nativeTheme을 따르므로 prefers-color-scheme이 바로 바뀐다.
+    if (patch.colorScheme) applyColorScheme(nativeTheme, patch.colorScheme);
     sendAppearanceToWindows();
     refreshTrayMenu();
     // 켜기·끄기가 바뀌었을 수 있으니 채팅 창의 기억 표시를 맞춘다(입구는 설정 저장을 모른다).
@@ -538,6 +548,8 @@ function registerIpcHandlers() {
 
 // 앱 수명주기 진입점입니다.
 app.whenReady().then(() => {
+  // 창을 만들기 전에 밝게·어둡게·시스템을 정한다(없으면 밝게).
+  applyColorScheme(nativeTheme, readSettings().colorScheme);
   // 트레이 상주형 앱이라 macOS Dock에는 남기지 않습니다.
   if (process.platform === "darwin" && app.dock) {
     app.dock.hide();
@@ -596,6 +608,7 @@ function getAppearancePayload() {
     fontFamily: settings.fontFamily || "",
     fontSize: normalizeFontSize(settings.fontSize),
     uiTheme: normalizeUiTheme(settings.uiTheme),
+    colorScheme: normalizeColorScheme(settings.colorScheme),
     // '답변 대기 표시'. 저장된 적 없으면 켬.
     showAwaiting: settings.showAwaiting !== false,
   };
@@ -643,6 +656,7 @@ async function getSettingsData({ forceUsage = false, refreshGeminiKey = false } 
       fontFamily: settings.fontFamily || "",
       fontSize: normalizeFontSize(settings.fontSize),
       uiTheme: normalizeUiTheme(settings.uiTheme),
+      colorScheme: normalizeColorScheme(settings.colorScheme),
       showAwaiting: settings.showAwaiting !== false,
     },
     autoStart: isAutoLaunchEnabled(),
@@ -685,7 +699,7 @@ function openSettingsWindow(section = "general") {
     frame: false,
     title: "Ἀγορά 설정",
     icon: path.join(__dirname, "..", "build", "icon.ico"),
-    backgroundColor: "#fafafa",
+    backgroundColor: windowBackground(nativeTheme),
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, "settings-preload.js"),

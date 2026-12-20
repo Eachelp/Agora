@@ -197,7 +197,12 @@ const settings = {
 
 // 채널 이름 → 처리기. 여기 없는 채널은 smoke.js가 { ok: true }로 답한다.
 async function createFixtures(theme = "default") {
-  const appearance = { ...baseAppearance, uiTheme: theme === "custom" ? { ...CUSTOM_UI_THEME } : normalizeUiTheme() };
+  // dark도 사용자 7색을 저장해 둔 채 어둡게로 찍는다(어두운 토큰이 7색에 덮이지 않는지 화면으로 본다).
+  const appearance = {
+    ...baseAppearance,
+    colorScheme: theme === "dark" ? "dark" : "light",
+    uiTheme: theme === "default" ? normalizeUiTheme() : { ...CUSTOM_UI_THEME },
+  };
   const settingsData = { ...settings, appearance };
   const { records, payload: providerPayload } = await providerRecords(undefined);
   const agents = roomAgents(records);

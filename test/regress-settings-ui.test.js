@@ -210,6 +210,15 @@ test("F132: 사용자가 바꾼 항목만 보낸다(글꼴·자동 실행·답�
   assert.equal(JSON.stringify(saved), JSON.stringify([{ fontSize: 16 }])); // 가짜 DOM(vm)의 객체라 JSON으로 비교
 });
 
+test("3-D: 화면 모드를 어둡게로 바꾸면 그 칸만 보낸다(7색을 덮어쓰지 않는다)", async () => {
+  const saved = [];
+  const ui = await loadSettings({ save: async (value) => { saved.push(value); return { ok: true, data: baseState() }; } });
+  ui.get('input[name="color-scheme"]:checked').value = "dark";
+  ui.save();
+  await settle();
+  assert.equal(JSON.stringify(saved), JSON.stringify([{ colorScheme: "dark" }]));
+});
+
 test("F132: 트레이에서 바뀐 값은 사용자가 건드리지 않으면 되돌리지 않는다", async () => {
   const saved = [];
   let current = baseState({ autoStart: false }); // 설정 창이 열릴 때는 꺼져 있었다

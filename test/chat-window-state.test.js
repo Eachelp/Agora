@@ -189,6 +189,15 @@ test("창 상태 저장소를 주지 않아도(기존 호출) 기본 크기로 �
   assert.deepEqual([options.width, options.height, options.minWidth, options.minHeight], [900, 700, 560, 480]);
 });
 
+test("창을 띄울 때의 바탕색을 받아 그대로 쓴다(어두운 화면의 흰 깜박임을 막는다)", () => {
+  let options;
+  class Bare extends FakeWindow {
+    constructor(value) { super(value); options = value; }
+  }
+  createChatWindow({ BrowserWindow: Bare, backgroundColor: "#0f1624" });
+  assert.equal(options.backgroundColor, "#0f1624");
+});
+
 test("설정 창의 저장(settings:save)은 chatWindow 칸을 지우지 않는다", () => {
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "agora-chatwin-")), "settings.json");
   writeSettingsFile(file, { chatWindow: SAVED });

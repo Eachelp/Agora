@@ -2,19 +2,21 @@
  * 디자인 토큰: 채팅·설정 창이 함께 쓰는 색·반경·그림자·글꼴·크기.
  * chat.html·settings.html이 창 CSS(chat.css·settings.css)보다 먼저 싣는다. 토큰을 먼저 깔고 창 규칙이 그 위에 쌓인다.
  * 7색(page·sidebar·surface·ink·muted·accent·line)의 기본값은 src/appearance-settings.js의 DEFAULT_UI_THEME과 같다
- * (test/app-theme.test.js). 저장된 7색은 렌더러가 :root 인라인 스타일로 덮어 쓴다(appearanceSettings.applyUiTheme).
+ * (test/app-theme.test.js). 저장된 7색은 렌더러가 :root 인라인 스타일의 --ui-<이름>에 쓰고(appearanceSettings.applyUiTheme),
+ * 아래 밝은 :root가 --page: var(--ui-page, 기본값)처럼 이어 받는다. 어두울 때는 맨 아래 @media 블록이 7색까지 고정값으로
+ * 다시 정하므로 사용자 7색은 밝게(와 밝은 시스템)에서만 쓰인다. 어두운 값은 이 파일에만 둔다.
  */
 :root {
   color-scheme: light;
 
   /* 사용자가 바꾸는 7색 */
-  --page: #f6f8fc;
-  --sidebar: #eef2f8;
-  --surface: #ffffff;
-  --ink: #102342;
-  --muted: #64748b;
-  --line: #dbe3ef;
-  --accent: #173f78;
+  --page: var(--ui-page, #f6f8fc);
+  --sidebar: var(--ui-sidebar, #eef2f8);
+  --surface: var(--ui-surface, #ffffff);
+  --ink: var(--ui-ink, #102342);
+  --muted: var(--ui-muted, #64748b);
+  --line: var(--ui-line, #dbe3ef);
+  --accent: var(--ui-accent, #173f78);
 
   /* 7색에서 만드는 색 */
   --surface-strong: var(--surface);
@@ -131,7 +133,67 @@
   --ease-out: ease-out;
 
   /* 설정 창 글꼴 미리보기 카드(settings.js가 테마·글자 크기로 덮어 쓴다) */
-  --preview-bg: rgba(255, 255, 255, 0.9);
-  --preview-ink: #0f172a;
+  --preview-bg: var(--surface);
+  --preview-ink: var(--ink);
   --preview-font-size: 12px;
+}
+
+/* 어둡게: 7색은 사용자 값을 쓰지 않고 고정값으로 다시 정한다. 파생 토큰(--accent-soft·--hover 등)은 위 :root의 식 그대로 따라온다.
+   파란 강조색은 어두운 바탕에서 읽히도록 밝기만 올렸고, 강조색 면 위의 글자는 어두운 색이다(--on-color·--on-accent·--surface). */
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+
+    --page: #0f1624;
+    --sidebar: #0b111c;
+    --surface: #172033;
+    --ink: #e6ecf7;
+    --muted: #98a6bd;
+    --line: #263248;
+    --accent: #5b8def;
+
+    --danger: #f87171;
+    --danger-soft: #2a1a20;
+    --danger-soft-strong: #3a1f27;
+    --danger-line: #5b2b33;
+    --danger-ink: #fca5a5;
+    --danger-ink-strong: #fecaca;
+    --danger-bar: #5b2b33;
+    --warn: #f59e0b;
+    --warn-soft: #2a2110;
+    --warn-line: #5a4416;
+    --warn-ink: #f3c46b;
+    --warn-ink-light: #e8b252;
+    --warn-bar: #5a4416;
+    --warn-fill: #f59e0b;
+    --warn-fill-deep: #d99a0b;
+    --ok: #34d27b;
+    --ok-soft: #14301f;
+    --ok-ink: #7fe0a3;
+    --badge-bg: #212c43;
+    --badge-warn-bg: #3a2c12;
+    --badge-warn-ink: #f0c274;
+    --badge-none-bg: #232b3a;
+    --badge-none-ink: #a3adbd;
+
+    --on-color: #0b1220;
+    --on-accent: #0b1220;
+    --logo-bg: #e8edf6;
+    --logo-outline: rgba(255, 255, 255, 0.14);
+
+    --titlebar-hover: rgba(11, 18, 32, 0.14);
+    --titlebar-close: #f06a6a;
+    --titlebar-close-win: #f26b6b;
+
+    --code-bg: #080d16;
+
+    --scrim: rgba(3, 7, 15, 0.62);
+    --toast-line: rgba(248, 113, 113, 0.4);
+    --panel-bar-bg: color-mix(in srgb, var(--page) 95%, transparent);
+
+    --shadow: 0 1px 3px rgba(0, 0, 0, 0.45), 0 1px 2px rgba(0, 0, 0, 0.3);
+    --shadow-popup: 0 8px 24px rgba(0, 0, 0, 0.5);
+    --shadow-popover: 0 8px 24px rgba(0, 0, 0, 0.55);
+    --shadow-dialog: 0 20px 60px rgba(0, 0, 0, 0.65);
+  }
 }

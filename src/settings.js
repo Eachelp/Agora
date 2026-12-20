@@ -1,6 +1,8 @@
 /* global appearanceSettings, usageView, renderGeminiKey, registerGeminiKeyControls */
 const api = window.settingsApi;
-const { DEFAULT_UI_THEME, UI_THEME_KEYS, applyUiTheme, applyUserFont, normalizeHexColor, quoteFontFamily } = appearanceSettings;
+const {
+  DEFAULT_UI_THEME, THEME_PRESETS, UI_THEME_KEYS, applyUiTheme, applyUserFont, normalizeColorScheme, normalizeHexColor, quoteFontFamily,
+} = appearanceSettings;
 const rootElement = document.documentElement;
 const toastElement = document.querySelector("#toast");
 const fontSelect = document.querySelector("#font");
@@ -70,18 +72,6 @@ function applyAppearance(appearance, fontFamily = appearance?.fontFamily || "") 
     rootElement.style.setProperty("--preview-font-size", `${fontSize}px`);
   } else {
     rootElement.style.removeProperty("--preview-font-size");
-  }
-
-  // 글꼴 미리보기 카드는 테마의 카드/글자 색을 따라갑니다.
-  if (appearance?.uiTheme?.surface) {
-    rootElement.style.setProperty("--preview-bg", appearance.uiTheme.surface);
-  } else {
-    rootElement.style.removeProperty("--preview-bg");
-  }
-  if (appearance?.uiTheme?.ink) {
-    rootElement.style.setProperty("--preview-ink", appearance.uiTheme.ink);
-  } else {
-    rootElement.style.removeProperty("--preview-ink");
   }
 }
 
@@ -178,6 +168,7 @@ function renderGeneral({ resetAppearance = false } = {}) {
     selectedFontSize = Number(state.appearance.fontSize) || 12;
   }
   renderUiTheme(state.appearance.uiTheme);
+  renderColorScheme(state.appearance.colorScheme);
   $("#autostart").checked = state.autoStart;
   $("#show-awaiting").checked = state.appearance?.showAwaiting !== false;
   $("#builtin-memory-enabled").checked = state.builtinMemory !== false;
@@ -198,6 +189,7 @@ function currentSettings() {
     fontSize: selectedFontSize,
     autoStart: $("#autostart").checked,
     uiTheme: readUiTheme(),
+    colorScheme: readColorScheme(),
     showAwaiting: $("#show-awaiting").checked,
     builtinMemory: $("#builtin-memory-enabled").checked,
     // 기억 애드온은 칸 넷을 한 묶음으로 보낸다. main이 저장된 값에 덮어 합쳐 화면에 없는 lastConsolidateAt을 지킨다.
@@ -228,6 +220,15 @@ function renderUiTheme(theme = {}) {
 
 function readUiTheme() {
   return Object.fromEntries(UI_THEME_KEYS.map((key) => [key, $(`#ui-${key}-color`).value.trim()]));
+}
+
+// 화면 모드(시스템·밝게·어둡게). 어둡게로 보일 때 7색 칸 위에 "쓰지 않는다"는 안내 줄을 보이는 일은 CSS가 한다(.scheme-hint).
+function readColorScheme() {
+  return normalizeColorScheme(document.querySelector('input[name="color-scheme"]:checked')?.value);
+}
+
+function renderColorScheme(scheme) {
+  document.querySelector(`input[name="color-scheme"][value="${normalizeColorScheme(scheme)}"]`).checked = true;
 }
 
 // 기억 애드온 상태. 알약에는 상태 이름만 두고, 이유와 경고는 main이 만든 문장 그대로 아래 안내 줄에 보인다.
@@ -760,6 +761,7 @@ function registerAppearanceUpdates() {
     }
     applyAppearance(appearance, appearance?.fontFamily || selectedFont);
     if (appearance?.uiTheme) renderUiTheme(appearance.uiTheme);
+    if (appearance?.colorScheme) renderColorScheme(appearance.colorScheme);
     if (state) state.appearance = { ...state.appearance, ...appearance };
   });
 }
@@ -805,31 +807,8 @@ function registerColorPickerControls() {
     applyUiTheme(rootElement, readUiTheme());
   }
 
-  // 빠른 테마 프리셋: 7개 색 입력 필드를 한 번에 채우고 라이브 반영합니다.
+  // 빠른 테마 프리셋(appearance-settings.js): 7개 색 입력 필드를 한 번에 채우고 라이브 반영합니다.
   // 저장은 기존 저장 버튼이 담당하므로 별도 저장 로직을 두지 않습니다.
-  const THEME_PRESETS = {
-    "agora-blue": {
-      page: "#f4f7fb", sidebar: "#eaf2f9", surface: "#ffffff",
-      ink: "#102a43", muted: "#657d94", accent: "#0b67a1", line: "#d5e1ec",
-    },
-    "deep-navy": {
-      page: "#f5f7fb", sidebar: "#e9edf5", surface: "#ffffff",
-      ink: "#0f172a", muted: "#64748b", accent: "#1e3a8a", line: "#dbe2ee",
-    },
-    "aubergine": {
-      page: "#faf6fb", sidebar: "#f1e8f2", surface: "#ffffff",
-      ink: "#2a1730", muted: "#7c6a80", accent: "#7c3aed", line: "#e8dcec",
-    },
-    "emerald": {
-      page: "#f3faf6", sidebar: "#e6f3ec", surface: "#ffffff",
-      ink: "#0f2a1f", muted: "#5c7d6c", accent: "#059669", line: "#d3e7db",
-    },
-    "charcoal": {
-      page: "#f6f6f7", sidebar: "#ececee", surface: "#ffffff",
-      ink: "#1f2124", muted: "#6b6f76", accent: "#27272a", line: "#dcdde0",
-    },
-  };
-
   for (const presetButton of document.querySelectorAll(".theme-preset")) {
     presetButton.addEventListener("click", () => {
       const preset = THEME_PRESETS[presetButton.dataset.preset];

@@ -11,10 +11,10 @@ const { DEFAULT_UI_THEME, UI_THEME_KEYS } = require("../src/appearance-settings"
 const read = (file) => fs.readFileSync(path.join(__dirname, "..", file), "utf8");
 const themeCss = read("src/app-theme.css");
 
-test("CSS 기본 7색은 DEFAULT_UI_THEME과 같다", () => {
+test("CSS 기본 7색은 DEFAULT_UI_THEME과 같고, 사용자 7색(--ui-<이름>)을 이어 받는다", () => {
   const root = /:root\s*\{([^}]*)\}/.exec(themeCss)[1];
   for (const key of UI_THEME_KEYS) {
-    const value = new RegExp(`--${key}:\\s*(#[0-9a-f]{6});`, "i").exec(root)?.[1];
+    const value = new RegExp(`--${key}:\\s*var\\(--ui-${key},\\s*(#[0-9a-f]{6})\\);`, "i").exec(root)?.[1];
     assert.equal(value?.toLowerCase(), DEFAULT_UI_THEME[key], `--${key}`);
   }
 });
@@ -48,4 +48,17 @@ test("창 CSS의 transition은 길이·곡선 리터럴 없이 정의된 전환 
       for (const [, name] of value.matchAll(/var\(--((?:dur|ease)[\w-]*)\)/g)) assert.ok(defined.has(name), `${file}: --${name}`);
     }
   }
+});
+
+test("설정 창의 화면 모드 조절기는 시스템·밝게·어둡게 셋이고, 7색 안내 줄은 어둡게로 보일 때만 보인다", () => {
+  const html = read("src/settings.html");
+  assert.deepEqual([...html.matchAll(/<input type="radio" name="color-scheme" value="(\w+)"/g)].map((match) => match[1]), ["system", "light", "dark"]);
+  assert.match(html, /class="[^"]*scheme-hint[^"]*"/);
+  const css = read("src/settings.css");
+  const darkMedia = /@media \(prefers-color-scheme: dark\) \{[\s\S]*?\n\}/.exec(css)[0];
+  assert.match(css, /\.scheme-hint\s*\{[^}]*display:\s*none;/);
+  assert.match(css, /\.ui-theme-section:has\(input\[name="color-scheme"\]\[value="dark"\]:checked\) \.scheme-hint\s*\{[^}]*display:\s*block;/);
+  // 시스템은 창이 지금 어두울 때(창은 시스템 색을 따른다)만 보이므로 그 규칙은 어두운 미디어 안에만 있다.
+  assert.match(darkMedia, /value="system"\]:checked\) \.scheme-hint\s*\{[^}]*display:\s*block;/);
+  assert.doesNotMatch(css.replace(darkMedia, ""), /value="system"/);
 });

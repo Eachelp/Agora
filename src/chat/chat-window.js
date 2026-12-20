@@ -45,7 +45,7 @@ function rememberState(win, write) {
 
 // 채팅 창 생성. 설정창과 같은 프레임리스 패턴을 따릅니다.
 // windowState({ read, write, workAreas })를 주면 크기·위치·최대화를 기억해 다음에 그대로 연다.
-function createChatWindow({ BrowserWindow, onReady, onClosed, windowState }) {
+function createChatWindow({ BrowserWindow, onReady, onClosed, windowState, backgroundColor }) {
   const restored = windowState && restoreState(windowState.read(), windowState.workAreas());
   const win = new BrowserWindow({
     ...DEFAULT_SIZE,
@@ -56,7 +56,7 @@ function createChatWindow({ BrowserWindow, onReady, onClosed, windowState }) {
     frame: false,
     title: "Ἀγορά 채팅",
     icon: path.join(__dirname, "..", "..", "build", "icon.ico"),
-    backgroundColor: "#fafafa",
+    backgroundColor,
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, "..", "chat-preload.js"),
