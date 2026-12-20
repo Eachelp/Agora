@@ -53,6 +53,7 @@ function createWorkEvidence(git) {
     }
     if (!groups.size) return new Set();
     const list = [...groups.values()];
+    // ponytail: 묶음마다 git을 따로 묻는다(묶음 수 × 2회). 고르기는 기억이 6건 안이라 괜찮지만, 기억 탭에서 증거가 모두 다른 기억이 많으면 한꺼번에 많이 띄운다. 문제가 되면 HEAD별로 파일을 합쳐 status를 한 번만 묻는다.
     const answers = await within(Promise.all(list.map(({ work }) => git.workChanged(workspace, work, CHECK_MS).catch(() => false))), CHECK_MS);
     return new Set(answers ? list.flatMap(({ ids }, index) => (answers[index] ? ids : [])) : []);
   }
