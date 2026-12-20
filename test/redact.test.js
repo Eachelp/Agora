@@ -315,3 +315,24 @@ test("URL 비밀번호와 password 대입을 노린 긴 입력도 선형 시간 
     assert.ok(performance.now() - started < 3000, `${input.slice(0, 20)} ${performance.now() - started}ms`);
   }
 });
+
+test("환경변수 이름 규칙: 키워드가 되풀이되는 긴 낱말도 선형 시간 안에 처리하고, 입력을 두 배로 해도 시간이 세 배를 넘지 않는다", () => {
+  const elapsed = (input) => {
+    let best = Infinity;
+    for (let run = 0; run < 3; run += 1) {
+      const started = performance.now();
+      redactSensitiveText(input);
+      best = Math.min(best, performance.now() - started);
+    }
+    return best;
+  };
+  for (const [word, count] of [["password", 10_000], ["KEY", 40_000], ["aTOKEN", 20_000]]) {
+    const single = elapsed(word.repeat(count));
+    const doubled = elapsed(word.repeat(count * 2));
+    assert.ok(single < 200, `${word}: ${single}ms`);
+    assert.ok(doubled <= single * 3 + 20, `${word}: ${single}ms -> ${doubled}ms`);
+  }
+  // 낱말 끝에 =가 붙어도, 낱말 뒤에 공백이 길게 이어져도 같다.
+  assert.ok(elapsed("SECRET".repeat(40_000) + " ".repeat(1_000_000)) < 200);
+  assert.equal(redactSensitiveText("API_KEY".repeat(1000) + "=abc"), "API_KEY".repeat(1000) + "=[REDACTED]");
+});

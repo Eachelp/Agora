@@ -224,8 +224,10 @@ function redactSensitiveText(text) {
     )
     // 민감한 이름을 가진 환경변수 대입식의 값 부분을 제거한다. password·passwd·pwd는 이름 그대로일 때만
     // 본다(앞에 글자가 붙는 DB_PWD 등까지 넓히면 KEY…처럼 반복되는 긴 낱말에서 역추적이 늘어난다).
+    // 키워드는 앞질러 보기(첫 글자 뒤 어디에 있든 처음 하나만 찾는다)로 확인하고 이름은 낱말 끝까지 한 번에 먹는다. 키워드마다
+    // 뒤를 다시 훑으면 password·KEY가 되풀이되는 긴 낱말에서 시간이 제곱으로 는다.
     .replace(
-      /\b((?:[A-Za-z_][A-Za-z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL)[A-Za-z0-9_]*|password|passwd|pwd)\s*=\s*)(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s\r\n]+)/gi,
+      /\b((?:(?=[A-Za-z_][A-Za-z0-9_]*?(?:KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL))[A-Za-z_][A-Za-z0-9_]*|password|passwd|pwd)\s*=\s*)(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s\r\n]+)/gi,
       "$1[REDACTED]",
     )
     // URL의 https://아이디:비밀번호@호스트에서 비밀번호만 가린다. 비밀번호는 /?#·공백·따옴표 앞에서 끝나고
