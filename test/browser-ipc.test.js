@@ -25,7 +25,8 @@ function makeApp(t, options = {}) {
   const windows = [];
   class FakeBrowserWindow {
     constructor() {
-      Object.assign(this, fakeWindow(), { webContents: { send: (channel, payload) => sent.push([channel, payload]) } });
+      const window = fakeWindow();
+      Object.assign(this, window, { webContents: { ...window.webContents, send: (channel, payload) => sent.push([channel, payload]) } });
       this.on = (name, handler) => { (windowEvents[name] ||= []).push(handler); };
       for (const name of ["show", "focus", "restore", "once", "setMenuBarVisibility", "loadFile", "close"]) this[name] = () => {};
       this.isMinimized = () => false;

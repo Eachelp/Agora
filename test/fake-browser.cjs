@@ -54,15 +54,18 @@ function fakeElectron() {
 
 function fakeWindow() {
   const children = [];
-  return {
+  const window = {
     children,
     destroyed: false,
+    zoom: 1,
+    webContents: { getZoomFactor: () => window.zoom },
     isDestroyed() { return this.destroyed; },
     contentView: {
       addChildView: (view) => children.push(view),
       removeChildView: (view) => { const index = children.indexOf(view); if (index >= 0) children.splice(index, 1); },
     },
   };
+  return window;
 }
 
 module.exports = { fakeElectron, fakeWindow };

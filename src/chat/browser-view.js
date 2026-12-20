@@ -97,7 +97,9 @@ function createBrowserView({ electron: { WebContentsView }, window, onUpdate }) 
       else if (action === "reload") contents.reload();
     },
     place(rect) {
-      wanted = isBounds(rect) ? { x: rect.x, y: rect.y, width: rect.width, height: rect.height } : null;
+      // 화면이 보낸 자리는 CSS 픽셀이고 뷰의 자리는 창의 DIP다. 채팅 창을 확대·축소했으면(기본 메뉴의 Ctrl+±) 그 배율만큼 다르다.
+      const zoom = window.webContents.getZoomFactor();
+      wanted = isBounds(rect) ? Object.fromEntries(["x", "y", "width", "height"].map((key) => [key, Math.round(rect[key] * zoom)])) : null;
       apply();
     },
     destroy() {

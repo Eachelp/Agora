@@ -96,6 +96,17 @@ test("자리와 숨김: 첫 주소를 열기 전에는 자리가 있어도 숨�
   }
 });
 
+test("자리의 배율: 채팅 창을 확대·축소했으면 CSS 픽셀로 온 자리에 그 배율을 곱한 정수 DIP로 둔다", () => {
+  const { browser, view, window } = setup();
+  browser.go("localhost:3000");
+  window.zoom = 1.25;
+  browser.place(bounds);
+  assert.deepEqual(view.bounds, { x: 800, y: 150, width: 450, height: 500 });
+  window.zoom = 0.9;
+  browser.place({ x: 101, y: 33, width: 359, height: 401 });
+  assert.deepEqual(view.bounds, { x: 91, y: 30, width: 323, height: 361 });
+});
+
 test("열기: 정규화한 주소로 열고, 열 수 없는 주소는 던지며 뷰를 보이게 하지 않고, 연결 실패(거부된 loadURL)는 처리되지 않은 거부가 되지 않는다", async () => {
   const { browser, contents, view } = setup();
   browser.place(bounds);
