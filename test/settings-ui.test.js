@@ -89,7 +89,7 @@ test("계정 설정은 지금 계정 하나와 로그아웃만 보이고, 전환
   assert.doesNotMatch(settingsJs, /action: "switch"|action: "delete"|"전환"|"삭제 중…"/);
   assert.match(settingsJs, /signedIn \? "계정 변경" : "로그인"/);
   assert.match(settingsJs, /createElement\("button", "button danger-button", "로그아웃"\)/);
-  assert.match(settingsJs, /window\.confirm/);
+  assert.match(settingsJs, /appDialog\.confirm/);
   assert.match(settingsCss, /\.danger-button/);
   // 설정 IPC도 로그인·로그아웃·로그인 진행 조작만 받는다.
   assert.match(mainJs, /if \(action !== "login"\) return \{ ok: false, error: "알 수 없는 계정 작업입니다." \};/);

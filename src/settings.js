@@ -1,4 +1,4 @@
-/* global appearanceSettings, usageView, renderGeminiKey, registerGeminiKeyControls */
+/* global appDialog, appearanceSettings, usageView, renderGeminiKey, registerGeminiKeyControls */
 const api = window.settingsApi;
 const {
   DEFAULT_UI_THEME, THEME_PRESETS, UI_THEME_KEYS, applyUiTheme, applyUserFont, normalizeColorScheme, normalizeHexColor, quoteFontFamily,
@@ -456,8 +456,8 @@ function createProviderGroup(provider) {
     const logoutButton = createElement("button", "button danger-button", "로그아웃");
     logoutButton.type = "button";
     logoutButton.title = "이 PC에서 공식 로그아웃 명령을 실행합니다";
-    logoutButton.addEventListener("click", () => {
-      if (!window.confirm(
+    logoutButton.addEventListener("click", async () => {
+      if (!await appDialog.confirm(
         `이 PC에서 "${accountLabel}" 계정을 로그아웃할까요?\n` +
         `${provider.label} CLI의 공식 로그아웃 명령을 실행합니다.`
       )) return;
@@ -612,7 +612,7 @@ function registerNavigation() {
   const wipeButton = $("#wipe-all");
   if (wipeButton) {
     wipeButton.addEventListener("click", async () => {
-      if (!window.confirm(
+      if (!await appDialog.confirm(
         "이 PC에 저장된 모든 로그인과 계정 정보를 지웁니다.\n" +
         "Claude·Codex는 공식 로그아웃을 하고, Agora에 저장한 Gemini API 키를 지웁니다.\n" +
         "AGY(agy) 로그인은 Agora가 건드리지 않습니다. 터미널에서 agy를 실행해 /logout으로 직접 로그아웃하세요.\n" +

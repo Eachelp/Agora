@@ -1,7 +1,7 @@
-/* global api, state:writable, $, showError, setButtonBusy, responseError */
+/* global appDialog, api, state:writable, $, showError, setButtonBusy, responseError */
 /* exported renderGeminiKey, registerGeminiKeyControls */
 // 설정 > 계정의 "Gemini API 키" 줄. settings.html이 settings.js보다 먼저 싣고, 함수 선언만 있어 싣는 순간 실행되는 코드는 없다.
-// settings.js의 전역(api, state, $, showError, setButtonBusy, responseError)을 함께 쓴다.
+// settings.js의 전역(api, state, $, showError, setButtonBusy, responseError)과 app-dialog.js의 appDialog를 함께 쓴다.
 // 키 값은 입력칸에서 main으로 한 번 보내고 끝이다. main은 키 값을 돌려주지 않고 출처(state.geminiKey.source)만 알린다.
 
 const GEMINI_KEY_SOURCE_TEXT = Object.freeze({
@@ -64,7 +64,7 @@ function registerGeminiKeyControls() {
     if (event.key === "Enter") save.click();
   });
   clear.addEventListener("click", async () => {
-    if (!window.confirm("Agora에 저장한 Gemini API 키를 지웁니다. 아틀리에에 등록한 키가 있으면 그 키를 계속 씁니다.\n\n계속할까요?")) return;
+    if (!await appDialog.confirm("Agora에 저장한 Gemini API 키를 지웁니다. 아틀리에에 등록한 키가 있으면 그 키를 계속 씁니다.\n\n계속할까요?")) return;
     const cleared = await runGeminiKeyAction({ action: "clear" }, clear, "지우는 중…");
     if (cleared) showError("Agora에 저장한 Gemini API 키를 지웠습니다.");
   });

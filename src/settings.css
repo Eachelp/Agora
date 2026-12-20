@@ -1056,6 +1056,35 @@ input[type="search"]::placeholder {
 }
 
 
+/* 앱 안 확인 창(app-dialog.js). 네이티브 <dialog>가 맨 위 층에 뜨므로 겹침·z-index를 따로 다루지 않는다. */
+.app-dialog {
+  width: min(420px, calc(100vw - 48px));
+  padding: 18px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow-dialog);
+}
+
+.app-dialog::backdrop {
+  background: var(--scrim);
+}
+
+.app-dialog p {
+  margin: 0;
+  font-size: var(--fs-13);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.app-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 14px;
+}
+
 /* --- Antigravity Custom Titlebar Styles --- */
 .titlebar {
   height: 36px;

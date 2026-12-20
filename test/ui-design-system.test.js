@@ -105,3 +105,19 @@ test("렌더러가 채우는 변수 목록의 항목은 실제로 JS가 채운�
   assert.deepEqual(stale, [], "setProperty로 채우지 않는 항목은 목록에서 뺀다");
   assert.ok(scripts.includes("setProperty(`--ui-${key}`"), "applyUiTheme가 --ui-<이름>을 채운다");
 });
+
+// 창 스크립트 = 두 창 HTML이 싣는 <script src>와 src/renderer/**. 네이티브 confirm·alert는 테마·글꼴·포커스를 따르지 않아 앱 안 창(app-dialog.js)을 쓴다.
+const WINDOW_SCRIPTS = [...new Set([
+  ...["chat.html", "settings.html"].flatMap((html) => [...read(html).matchAll(/<script[^>]*\ssrc="\.\/([^"]+)"/g)].map((match) => match[1])),
+  ...walk(".js").filter((file) => file.startsWith("renderer/")),
+])].filter((file) => !file.startsWith("vendor/"));
+const NATIVE_DIALOG = /(?<![\w$])(?:window|globalThis)\.(?:confirm|alert)\(|(?<![\w$.])(?:confirm|alert)\(/;
+
+test("창 스크립트는 네이티브 confirm()·alert()를 쓰지 않는다", () => {
+  for (const name of ["settings.js", "renderer/chat/popover.js"]) assert.ok(WINDOW_SCRIPTS.includes(name), `${name}을 창 스크립트로 읽지 못했다`);
+  const found = WINDOW_SCRIPTS.flatMap((file) => read(file)
+    .replace(/\/\*[\s\S]*?\*\/|\/\/.*/g, (comment) => comment.replace(/[^\n]/g, " "))
+    .split("\n")
+    .flatMap((text, index) => (NATIVE_DIALOG.test(text) ? [`${file}:${index + 1} ${text.trim()}`] : [])));
+  assert.deepEqual(found, [], "앱 안 확인 창(appDialog.confirm)을 쓴다");
+});

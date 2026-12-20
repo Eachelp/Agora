@@ -90,7 +90,7 @@ async function loadSettings(api) {
   };
   const context = {
     document,
-    window: { settingsApi, confirm: () => true },
+    window: { settingsApi }, appDialog: { confirm: async () => true },
     Option: class Option { constructor(label, value) { this.label = label; this.value = value; this.style = {}; } },
     console, setTimeout, clearTimeout,
   };

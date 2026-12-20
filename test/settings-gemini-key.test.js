@@ -24,7 +24,7 @@ function load({ source = "none", respond }) {
   const toasts = [];
   const requests = [];
   const context = {
-    window: { confirm: () => true },
+    appDialog: { confirm: async () => true },
     $,
     api: { geminiKey: async (input) => { requests.push(input); return respond(input); } },
     showError: (message) => toasts.push(message),

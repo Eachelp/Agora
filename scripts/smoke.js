@@ -282,6 +282,9 @@ function runFake() {
       settings.webContents.send("settings:navigate", section);
       await shoot(settings, `settings-${section}`, "", SETTINGS_WIDTHS);
     }
+    // 앱 안 확인 창: 계정 탭의 "모든 로그인 지우기"를 눌러 연 모습(폭 1000만).
+    settings.webContents.send("settings:navigate", "accounts");
+    await shoot(settings, "settings-confirm", "document.querySelector('#wipe-all').click()", [1000]);
     settings.destroy();
     layout.stale = staleRules(used).map((rule) => `${rule.scene} ${rule.kind} ${rule.key}`);
     fs.writeFileSync(path.join(process.env.AGORA_SMOKE_OUT, "layout.json"), JSON.stringify(layout, null, 2));
