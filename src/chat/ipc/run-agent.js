@@ -11,6 +11,7 @@ const {
   minPermissionMode,
   buildAgentInvocation,
   agentRunEnv,
+  SESSION_ID_PATTERN,
 } = require("../chat-argv");
 const { createLineParser } = require("../chat-events");
 const { withResumeFallback } = require("../cli-sessions");
@@ -153,7 +154,7 @@ function createRunAgent(ctx) {
 
       const hardOutputLimitBytes = ctx.resolveHardOutputLimit();
 
-      // 출력에서 읽은 CLI 세션 id. 방이 답을 기록한 뒤 저장한다.
+      // 출력에서 읽은 CLI 세션 id(UUID 모양만). 방이 답을 기록한 뒤 저장한다.
       let cliSessionId = null;
       const harnessInvocation = {
         commandPath: record.commandPath,
@@ -163,7 +164,7 @@ function createRunAgent(ctx) {
         promptTransport: invocation.promptTransport,
         cwd: invocation.cwd,
         outputFile,
-        parseLine: createLineParser(agent.id, cliSession ? { onSessionId: (id) => { cliSessionId = id; } } : {}),
+        parseLine: createLineParser(agent.id, cliSession ? { onSessionId: (id) => { if (SESSION_ID_PATTERN.test(id)) cliSessionId = id; } } : {}),
         onEvent: emitEvent,
         timeoutMs: ctx.options.timeoutMs,
         // 출력이 길다는 이유로 실행을 죽이지 않습니다. hard limit은 사용자가

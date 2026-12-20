@@ -281,9 +281,17 @@ function parseCodexLine(line) {
   return null;
 }
 
-// 출력 해석기 조립(chat/chat-events.js)이 쓰는 설명. Codex 해석은 줄마다 독립이라 같은 함수를 쓰고, native id는 읽지 않는다.
+// 새 실행과 이어받은 실행이 모두 첫 줄에 {"type":"thread.started","thread_id":"<UUID>"}를 낸다. 이어받기 세션 id(chat/cli-sessions.js)로 읽는다.
+function extractCodexThreadId(raw) {
+  return raw.type === "thread.started" && typeof raw.thread_id === "string" ? raw.thread_id : null;
+}
+
+// 출력 해석기 조립(chat/chat-events.js)이 쓰는 설명. Codex 해석은 줄마다 독립이라 같은 함수를 쓴다.
+// native id 추출기와 그 id를 알릴 콜백의 선택 이름: 스레드 id를 이어받기 세션 id로 쓴다.
 const outputParser = Object.freeze({
   create: () => parseCodexLine,
+  extractNativeId: extractCodexThreadId,
+  nativeIdOption: "onSessionId",
 });
 
 module.exports = {
@@ -295,5 +303,6 @@ module.exports = {
   codexArgv,
   invocation,
   parseCodexLine,
+  extractCodexThreadId,
   outputParser,
 };

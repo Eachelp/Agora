@@ -51,7 +51,9 @@ test("출력 해석기는 공급자 파일의 outputParser로 만들고, native 
   createLineParser("claude", callbacks)(JSON.stringify({ type: "system", subtype: "init", session_id: "s-1", model: "opus" }));
   createLineParser("agy", callbacks)(JSON.stringify({ event: "init", conversation_id: "c-1" }));
   createLineParser("codex", callbacks)(JSON.stringify({ type: "thread.started", thread_id: "t-1", session_id: "s-2" }));
-  assert.deepEqual(seen, [["session", "s-1"], ["conversation", "c-1"]]);
+  // Codex는 thread.started의 thread_id만 읽는다(이어받기 세션 id). 다른 줄의 session_id는 읽지 않는다.
+  createLineParser("codex", callbacks)(JSON.stringify({ type: "turn.started", session_id: "s-3" }));
+  assert.deepEqual(seen, [["session", "s-1"], ["conversation", "c-1"], ["session", "t-1"]]);
 });
 
 test("출력 해석기는 부를 때마다 새로 만들어, 앞 실행이 시작한 도구를 다음 실행이 이어 받지 않는다", () => {
