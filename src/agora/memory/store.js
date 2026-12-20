@@ -385,4 +385,4 @@ function createMemoryStore({ dir, now = Date.now, onChange }) {
   return store;
 }
 
-module.exports = { createMemoryStore, cleanText, chunkText, scopeOf, squeeze, textKey, TEXT_LIMIT };
+module.exports = { createMemoryStore, cleanText, chunkText, scopeOf, squeeze, textKey };
