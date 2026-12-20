@@ -1,9 +1,10 @@
 "use strict";
 
-// 앱 전체 채널: 처음 상태, 화면 설정, CLI 다시 찾기, 외부 주소와 실행 로그 폴더 열기, 창 단추.
+// 앱 전체 채널: 처음 상태, 화면 설정, CLI 다시 찾기, 외부 주소·답 속 링크와 실행 로그 폴더 열기, 창 단추.
 // ctx는 createChatFeature(chat-ipc.js)가 넘기는 공용 상태와 함수다. let 상태는 접근자라 늘 지금 값을 읽는다.
 
 const fs = require("node:fs");
+const { createChatLinks } = require("../chat-links");
 
 function registerAppChannels(ctx) {
   ctx.ipcMain.handle("chat:state", ctx.wrap(async (input) => ctx.fullState(input)));
@@ -42,6 +43,11 @@ function registerAppChannels(ctx) {
       return {};
     })
   );
+
+  // 답 속 링크 열기. 주소·경로가 무엇인지 판정은 chat-links.js(main)가 한다.
+  const links = createChatLinks({ shell: ctx.shell });
+  ctx.ipcMain.handle("chat:link:open-web", ctx.wrap(async ({ url }) => { await links.openWeb(url); return {}; }));
+  ctx.ipcMain.handle("chat:link:open-file", ctx.wrap(async ({ path }) => links.openFile(path)));
 
   // 실패한 실행의 원본 로그가 있는 폴더를 OS 파일 탐색기로 엽니다.
   // 화면에는 파일 이름만 보여 주고 경로는 내보내지 않으므로, 경로를 renderer로

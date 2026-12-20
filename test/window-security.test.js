@@ -30,6 +30,32 @@ test("채팅 창은 샌드박스·격리된 preload로 뜬다", () => {
   assert.match(options.webPreferences.preload, /chat-preload\.js$/);
 });
 
+test("채팅 창은 문서 밖으로의 이동(링크·끌어다 놓은 파일)과 새 창을 막는다", () => {
+  const events = {};
+  let openHandler = null;
+  class FakeWindow {
+    constructor() {
+      this.webContents = {
+        send() {},
+        setWindowOpenHandler: (fn) => { openHandler = fn; },
+        on: (name, fn) => { events[name] = fn; },
+      };
+    }
+    on() {}
+    once() {}
+    setMenuBarVisibility() {}
+    loadFile() {}
+  }
+  createChatWindow({ BrowserWindow: FakeWindow });
+  assert.equal(typeof events["will-navigate"], "function", "will-navigate 가드가 없습니다");
+  for (const url of ["https://example.com/", "file:///C:/Users/me/dropped.pdf", "javascript:alert(1)"]) {
+    let prevented = false;
+    events["will-navigate"]({ preventDefault: () => { prevented = true; } }, url);
+    assert.equal(prevented, true, url);
+  }
+  assert.deepEqual(openHandler({ url: "https://example.com/" }), { action: "deny" });
+});
+
 test("설정 창은 샌드박스·격리된 preload로 뜬다", () => {
   const block = /settingsWindow = new BrowserWindow\(\{[\s\S]*?\n {2}\}\);/.exec(readSource("src/main.js"))?.[0];
   assert.ok(block, "main.js에서 설정 창을 만드는 곳을 찾지 못했습니다");

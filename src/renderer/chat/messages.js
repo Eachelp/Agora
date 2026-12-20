@@ -14,15 +14,14 @@ function renderInlineTokens(container, tokens) {
       strong.textContent = token.text;
       container.append(strong);
     } else if (token.type === "file") {
-      // 임의 경로 열기는 막혀 있습니다.
-      // 그래서 이동시키지 않고, 읽을 수 있는 파일 이름 + 전체 경로 툴팁 + 경로 복사만 제공합니다.
+      // 창은 이동하지 않는다. 누르면 main에 열기를 맡기고(무엇을 어떻게 열지는 chat-links.js가 판정), 오른쪽 클릭·Ctrl+클릭은 경로를 복사한다.
       const chip = document.createElement("button");
       chip.type = "button";
       chip.className = "file-chip";
       chip.textContent = token.text;
-      chip.title = `${token.path}\n클릭하면 경로를 복사합니다`;
+      chip.title = `${token.path}\n클릭하면 열고, 오른쪽 클릭(Ctrl+클릭)하면 경로를 복사합니다`;
       let resetTimer = null;
-      chip.addEventListener("click", async () => {
+      const copyPath = async () => {
         try {
           await navigator.clipboard.writeText(token.path);
           chip.textContent = "경로 복사됨";
@@ -34,16 +33,25 @@ function renderInlineTokens(container, tokens) {
         resetTimer = setTimeout(() => {
           chip.textContent = token.text;
         }, 1200);
+      };
+      chip.addEventListener("click", (event) => {
+        if (event.ctrlKey || event.metaKey) copyPath();
+        else call(window.chatApi.openFile(token.path));
       });
+      chip.addEventListener("contextmenu", copyPath);
       container.append(chip);
     } else if (token.type === "link") {
       const anchor = document.createElement("a");
       anchor.href = token.href;
       anchor.textContent = token.text;
       anchor.rel = "noreferrer noopener";
-      // 가운데 클릭은 click이 아니라 auxclick으로 와서 따로 막아야 한다.
-      for (const type of ["click", "auxclick"]) anchor.addEventListener(type, (event) => event.preventDefault());
-      anchor.title = "외부 링크는 채팅창에서 열리지 않습니다";
+      // 창은 이동하지 않는다. 왼쪽 클릭만 main에 열기를 맡기고(http·https인지는 main이 판정), 가운데 클릭은 click이 아니라 auxclick으로 와서 따로 막는다.
+      anchor.addEventListener("click", (event) => {
+        event.preventDefault();
+        call(window.chatApi.openLink(token.href));
+      });
+      anchor.addEventListener("auxclick", (event) => event.preventDefault());
+      anchor.title = `${token.href}\n클릭하면 기본 브라우저에서 엽니다`;
       container.append(anchor);
     } else if (token.type === "mention") {
       const span = document.createElement("span");

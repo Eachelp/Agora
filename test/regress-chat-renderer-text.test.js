@@ -1,7 +1,7 @@
 "use strict";
 
 // 채팅 렌더러의 글 처리 회귀: F16 서식 없이 복사, F17 순서 목록 시작 번호, F18 내 말풍선, F19 멘션 팝업,
-// F20 파일 칩, F23 링크 가운데 클릭. chat.js의 실제 함수를 격리된 컨텍스트에서 돌린다.
+// F20 파일 칩, F23 링크 열기. chat.js의 실제 함수를 격리된 컨텍스트에서 돌린다.
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const vm = require("node:vm");
@@ -106,28 +106,72 @@ test("F18 내 말풍선은 쓴 글(**, 백틱, 링크 주소, 파일 경로)을 
   assert.equal(show("`@claude` 예시").byClass("mention").length, 0, "코드 안의 @는 멘션이 아니다");
 });
 
-test("F20 파일 칩을 연달아 눌러도 라벨은 파일 이름으로 돌아온다", async () => {
-  const { context, runTimers } = load(INLINE());
+// 링크·파일 칩을 눌렀을 때의 판정은 main(chat-links.js)이 한다. 렌더러는 누른 것만 알린다.
+function chatApiStub(overrides = {}) {
+  const calls = { link: [], file: [], copied: [] };
+  return {
+    calls,
+    extra: {
+      window: {
+        chatApi: {
+          openLink: async (href) => { calls.link.push(href); return { ok: true }; },
+          openFile: async (path) => { calls.file.push(path); return { ok: true, revealed: false }; },
+          ...overrides,
+        },
+      },
+      call: async (promise) => promise,
+      navigator: { clipboard: { writeText: async (text) => { calls.copied.push(text); } } },
+    },
+  };
+}
+
+test("F20 파일 칩은 누르면 main에 열기를 맡기고, 오른쪽 클릭·Ctrl+클릭은 경로를 복사한다", async () => {
+  const { calls, extra } = chatApiStub();
+  const { context, runTimers } = load(INLINE(), extra);
   const container = new UiNode("div");
   context.renderInlineTokens(container, [{ type: "file", href: "file:///C:/r/report.xlsx", path: "C:/r/report.xlsx", text: "report.xlsx" }]);
   const chip = container.byClass("file-chip")[0];
   chip.click();
   await tick();
-  chip.click();
+  assert.deepEqual(calls.file, ["C:/r/report.xlsx"]);
+  assert.deepEqual(calls.copied, [], "그냥 누르면 복사하지 않는다");
+  assert.equal(chip.textContent, "report.xlsx");
+
+  // 연달아 복사해도 라벨은 파일 이름으로 돌아온다('경로 복사됨'을 원래 값으로 기억하지 않는다).
+  chip.dispatch("contextmenu");
   await tick();
+  chip.dispatch("click", { ctrlKey: true });
+  await tick();
+  assert.deepEqual(calls.copied, ["C:/r/report.xlsx", "C:/r/report.xlsx"]);
+  assert.deepEqual(calls.file, ["C:/r/report.xlsx"], "복사는 열지 않는다");
   assert.equal(chip.textContent, "경로 복사됨");
   runTimers();
   assert.equal(chip.textContent, "report.xlsx");
 });
 
-test("F23 링크는 가운데 클릭(auxclick)으로도 이동하지 않는다", () => {
-  const { context } = load(INLINE());
+test("F20 파일 칩 복사가 막히면 '복사 실패'를 보인다", async () => {
+  const { extra } = chatApiStub();
+  extra.navigator.clipboard.writeText = async () => { throw new Error("denied"); };
+  const { context } = load(INLINE(), extra);
+  const container = new UiNode("div");
+  context.renderInlineTokens(container, [{ type: "file", href: "file:///C:/r/a.pdf", path: "C:/r/a.pdf", text: "a.pdf" }]);
+  const chip = container.byClass("file-chip")[0];
+  chip.dispatch("contextmenu");
+  await tick();
+  assert.equal(chip.textContent, "복사 실패");
+});
+
+test("F23 링크는 누르면 main에 열기를 맡기고 창은 이동하지 않는다(가운데 클릭은 열지도 않는다)", async () => {
+  const { calls, extra } = chatApiStub();
+  const { context } = load(INLINE(), extra);
   const container = new UiNode("div");
   context.renderInlineTokens(container, [{ type: "link", href: "https://example.com/", text: "예" }]);
   const anchor = container.children[0];
   for (const type of ["click", "auxclick"]) {
     assert.equal(anchor.dispatch(type, { button: type === "click" ? 0 : 1 }).prevented, true, `${type}이 막혀야 한다`);
   }
+  await tick();
+  assert.deepEqual(calls.link, ["https://example.com/"], "왼쪽 클릭만 연다");
 });
 
 test("F23 채팅 창은 새 창 열기를 모두 거절한다", () => {

@@ -76,6 +76,8 @@ function createChatWindow({ BrowserWindow, onReady, onClosed, windowState, backg
 
   // 외부 주소가 앱 안의 새 창으로 열리지 않게 한다(가운데 클릭·Ctrl+클릭·window.open 모두).
   win.webContents.setWindowOpenHandler?.(() => ({ action: "deny" }));
+  // 링크 누름이나 끌어다 놓은 파일이 채팅 문서를 바꾸지 못하게 한다. 열기는 chat:link:* 채널이 main에서 판정해 한다.
+  win.webContents.on?.("will-navigate", (event) => event.preventDefault());
 
   win.setMenuBarVisibility(false);
   if (windowState) rememberState(win, windowState.write);

@@ -5,6 +5,8 @@ const INVOKE = Object.freeze({
   STATE: "chat:state",
   PROVIDERS_REFRESH: "chat:providers:refresh",
   OPEN_EXTERNAL: "chat:open-external",
+  LINK_OPEN_WEB: "chat:link:open-web",
+  LINK_OPEN_FILE: "chat:link:open-file",
   GEMINI_API_MODE: "chat:gemini-api-mode:set",
   OPEN_SETTINGS: "chat:open-settings",
   USAGE: "chat:usage",
@@ -80,6 +82,9 @@ contextBridge.exposeInMainWorld("chatApi", {
   state: (input) => ipcRenderer.invoke(INVOKE.STATE, input),
   providersRefresh: () => ipcRenderer.invoke(INVOKE.PROVIDERS_REFRESH),
   openExternal: (url) => ipcRenderer.invoke(INVOKE.OPEN_EXTERNAL, { url }),
+  // 답 속 링크: 무엇을 열지는 main이 판정한다.
+  openLink: (url) => ipcRenderer.invoke(INVOKE.LINK_OPEN_WEB, { url }),
+  openFile: (path) => ipcRenderer.invoke(INVOKE.LINK_OPEN_FILE, { path }),
   openSettings: (section) => ipcRenderer.send(INVOKE.OPEN_SETTINGS, section),
   // Gemini 팝오버의 "API 모드" 토글. 응답은 새 공급자 목록(providers·diagnostics)이다.
   setGeminiApiMode: (enabled) => ipcRenderer.invoke(INVOKE.GEMINI_API_MODE, { enabled: enabled === true }),
