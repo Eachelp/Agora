@@ -409,7 +409,7 @@ test("기억 동기화 설정: 기본은 꺼짐이고, 켜려면 전체 경로 �
     assert.match(fixed.memorySyncDevice, /^[0-9a-f]{8}$/, `손으로 고친 기기 id는 파일 이름이 되기 전에 새로 정한다: ${device}`);
   }
   // 끄는 저장은 손으로 고친 값이 어떻든 막지 않는다.
-  assert.deepEqual(optionalPatch({ memorySync: false }, { memorySync: true, memorySyncFolder: "상대", memorySyncDevice: "x" }), { patch: { memorySync: false, memorySyncGit: false } });
+  assert.deepEqual(optionalPatch({ memorySync: false }, { memorySync: true, memorySyncFolder: "상대", memorySyncDevice: "x" }), { patch: { memorySync: false } });
 });
 
 test("읽기(기억 동기화): 켜짐·전체 경로 폴더·모양이 맞는 기기 id가 모두 있을 때만 설정을 돌려주고 코어는 불러오지 않는다", () => {
@@ -480,6 +480,10 @@ test("6-4b 저장 검사: 원격 git은 기억 동기화 폴더가 켜져 있어
   // 화면은 저장할 때마다 모든 값을 보낸다: 폴더를 끄는 저장은 git 스위치가 켜진 채 와도 git까지 꺼서 막히지 않는다.
   assert.deepEqual(optionalPatch({ memorySync: false, memorySyncGit: true }, { ...folder, memorySync: true, memorySyncGit: true }), { patch: { memorySync: false, memorySyncGit: false } });
   assert.deepEqual(optionalPatch({ memorySyncGit: false }, {}), { patch: { memorySyncGit: false } });
+  // 화면은 모든 칸을 보낸다: 폴더를 끈 채 git만 켜려는 저장은 되돌리지 않고 안내한다(스위치가 말없이 꺼지지 않는다).
+  assert.match(optionalPatch({ ...DEFAULTS, memorySyncGit: true }, {}).error, /동기화 폴더를 켠 뒤에/);
+  assert.match(optionalPatch({ ...DEFAULTS, memorySyncGit: true }, { ...folder, memorySync: false }).error, /동기화 폴더를 켠 뒤에/);
+  assert.deepEqual(optionalPatch({ ...DEFAULTS, memorySync: true, memorySyncFolder: SYNC_FOLDER, memorySyncGit: true }, {}).patch.memorySyncGit, true);
   // 손으로 고친 settings.json(폴더는 꺼져 있고 git만 켜짐)이 다른 저장을 막지는 않고, 읽을 때는 폴더가 꺼져 있어 쓰이지 않는다.
   const handEdited = { ...folder, memorySync: false, memorySyncGit: true };
   assert.deepEqual(optionalPatch({ memorySyncGit: true, fontSize: 14 }, handEdited), { patch: { memorySyncGit: true } });

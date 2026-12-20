@@ -64,8 +64,8 @@ function optionalPatch(next, current) {
   if (typeof next.memorySync === "boolean") patch.memorySync = next.memorySync;
   if (typeof next.memorySyncFolder === "string") patch.memorySyncFolder = next.memorySyncFolder.trim();
   if (typeof next.memorySyncGit === "boolean") patch.memorySyncGit = next.memorySyncGit;
-  // 동기화 폴더를 끄는 저장은 원격 git도 함께 끈다(끄는 저장은 막지 않는다).
-  if (patch.memorySync === false) patch.memorySyncGit = false;
+  // 켜져 있던 동기화 폴더를 끄는 저장은 원격 git도 함께 끈다(끄는 저장은 막지 않는다). 화면은 모든 값을 보내므로, 폴더를 끈 채 git만 켜려는 저장은 여기서 되돌리지 않고 아래에서 알린다.
+  if (patch.memorySync === false && optionalState(current).memorySyncGit) patch.memorySyncGit = false;
   if (patch.memoryEmbedUrl !== undefined && !isLocalEmbedUrl(patch.memoryEmbedUrl)) return { error: LOCAL_ONLY };
   if (patch.memoryConsolidateAgent && !CONSOLIDATE_AGENTS.includes(patch.memoryConsolidateAgent)) return { error: NEED_AGENT };
   const after = optionalState({ ...current, ...patch });
