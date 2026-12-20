@@ -51,14 +51,11 @@ const within = (promise, ms) => {
 // git은 createWorkspaceGit()의 것이다. 아래 둘은 던지지 않는다: 확인하지 못하면 붙이지도, 표시하지도 않는다.
 function createWorkEvidence(git) {
   async function read(workspace, targets) {
-    // 작업 폴더가 링크(junction·subst)여도 git이 알려 주는 실제 경로와 견주도록, 폴더 안의 경로는 실제 폴더 기준으로 옮긴다.
-    const [root, base] = await Promise.all([git.repoRoot(workspace), fs.promises.realpath(workspace)]);
-    const real = (target) => {
-      const abs = path.resolve(workspace, target);
-      const inner = path.relative(workspace, abs);
-      return /^\.\.(?:[\\/]|$)/.test(inner) || path.isAbsolute(inner) ? abs : path.join(base, inner);
-    };
-    const files = [...new Set(targets.map((target) => path.relative(root, real(target)).split(path.sep).join("/")))].filter(isRelative);
+    // git이 알려 주는 맨 위 폴더는 실제 경로다. 파일도 저마다 실제 경로로 풀어야 링크(junction·subst)나 8.3 짧은 이름으로
+    // 적힌 경로가 저장소 밖으로 잘못 빠지지 않는다. 풀리지 않는 파일(없는 파일)은 지문도 없으니 여기서 뺀다.
+    const root = await git.repoRoot(workspace);
+    const reals = await Promise.all(targets.map((target) => fs.promises.realpath(path.resolve(workspace, target)).catch(() => null)));
+    const files = [...new Set(reals.filter(Boolean).map((real) => path.relative(root, real).split(path.sep).join("/")))].filter(isRelative);
     const prints = await Promise.all(files.map((file) => fingerprint(path.join(root, file))));
     const kept = files.flatMap((file, index) => (prints[index] ? [[file, prints[index]]] : [])).slice(0, MAX_FILES);
     return kept.length ? { files: Object.fromEntries(kept) } : null;

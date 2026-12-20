@@ -116,6 +116,8 @@ test("저장: 작업 폴더가 링크(junction)여도 그 안의 경로가 저�
   fs.symlinkSync(dir, link, "junction");
   const result = await evidence.capture(link, [path.join(link, "src", "a.js"), "src/b.js"]);
   assert.deepEqual(result, work({ "src/a.js": sha1("a\n"), "src/b.js": sha1("b\n") }));
+  // 작업 폴더(하위 폴더) 밖이지만 저장소 안인 파일을 다른 이름(링크, CI의 8.3 짧은 이름)으로 적어도 빠지지 않는다.
+  assert.deepEqual(await evidence.capture(path.join(dir, "src"), ["a.js", path.join(link, "docs", "ok.md")]), work({ "src/a.js": sha1("a\n"), "docs/ok.md": sha1("ok\n") }));
 });
 
 test("고르기: 내용이 달라졌거나 사라졌으면 바뀜, 같으면 안 바뀜이다(내용이 같게 다시 쓰이면 안 바뀜)", async (t) => {
