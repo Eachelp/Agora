@@ -265,12 +265,19 @@ const stateWithTasks = () => ({
   },
 });
 
+// 프로젝트 기록은 방 ⋯ 메뉴의 첫 항목이다.
+function openProjectRecord(elements) {
+  elements.get("btn-room-menu").listeners.click.at(-1)();
+  const [record] = findAll(elements.get("popover"), (n) => n.className === "popover-menu-item");
+  record.listeners.click.at(-1)();
+}
+
 test("파일 기반 카드는 라벨과 내용 보기 토글을 보이고, 내용은 textContent로만 넣는다", async () => {
   const body = "<img src=x onerror=alert(1)>\n# 본문";
   const { elements, calls } = loadRenderer(stateWithTasks(), { ok: true, content: body });
   await settle();
   await settle();
-  elements.get("btn-workflow").listeners.click.at(-1)();
+  openProjectRecord(elements);
   const popover = elements.get("popover");
 
   const labels = findAll(popover, (n) => /^TASK 파일: /.test(n.textContent));
@@ -303,7 +310,7 @@ test("읽기에 실패하면 내용을 펼치지 않는다", async () => {
   const { elements } = loadRenderer(stateWithTasks(), { ok: false, error: "TASK 파일을 찾을 수 없습니다." });
   await settle();
   await settle();
-  elements.get("btn-workflow").listeners.click.at(-1)();
+  openProjectRecord(elements);
   const popover = elements.get("popover");
   const [toggle] = findAll(popover, (n) => n.textContent === "내용 보기");
   const [pre] = findAll(popover, (n) => n.className === "workflow-card-file-body");

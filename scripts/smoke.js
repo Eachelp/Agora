@@ -256,8 +256,8 @@ function runFake() {
     for (const [channel, payload] of liveEvents) chat.webContents.send(channel, payload);
     await until(() => js(chat, "!!document.querySelector('.message.is-live')"), "실행 중 표시");
     await shoot(chat, "chat-live", "chatScroll.scrollTop = chatScroll.scrollHeight");
-    // [프로젝트 기록]의 기억 탭: 기본 모습, 그리고 자세히와 잠든 기억을 펼치고 맨 아래까지 내린 모습. 팝오버는 창 크기가 바뀌면 닫히므로 폭마다 연다.
-    const memoryTab = "workflowButton.click(); [...popover.querySelectorAll('.workflow-tab-button')].find((tab) => tab.textContent === '기억').click();";
+    // 방 ⋯ 메뉴의 [프로젝트 기록]에서 연 기억 탭: 기본 모습, 그리고 자세히와 잠든 기억을 펼치고 맨 아래까지 내린 모습. 팝오버는 창 크기가 바뀌면 닫히므로 폭마다 연다.
+    const memoryTab = "document.getElementById('btn-room-menu').click(); [...popover.querySelectorAll('.popover-menu-item')].find((item) => item.textContent === '프로젝트 기록').click(); [...popover.querySelectorAll('.workflow-tab-button')].find((tab) => tab.textContent === '기억').click();";
     await shoot(chat, "memory-tab", "(() => {" + memoryTab + "})()");
     await shoot(chat, "memory-tab-detail", "(async () => {" + memoryTab + "await new Promise((resolve) => setTimeout(resolve, 200));"
       + "[...popover.querySelectorAll('.workflow-card')[1].querySelectorAll('button')].find((button) => button.textContent === '자세히').click(); popover.querySelector('details').open = true;"

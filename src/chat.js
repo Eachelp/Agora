@@ -47,10 +47,8 @@ const sessionTitleEl = document.getElementById("session-title");
 const workspaceButton = document.getElementById("btn-workspace");
 const workspaceLabel = document.getElementById("workspace-label");
 const permissionSelect = document.getElementById("permission-select");
-const enforcementHint = document.getElementById("enforcement-hint");
 const anchorMindStatusEl = document.getElementById("anchormind-status");
 const discussionButton = document.getElementById("btn-discussion");
-const workflowButton = document.getElementById("btn-workflow");
 const orchestratorChip = document.getElementById("btn-orchestrator");
 const chkKeepCalling = document.getElementById("chk-keep-calling");
 const orchestrationStatusRow = document.getElementById("orchestration-status-row");
@@ -334,7 +332,6 @@ let workflowView = null;
 let workflowResume = null;
 
 // --- 토론 팝오버 ---
-workflowButton.addEventListener("click", () => openWorkflowPopover(workflowButton));
 discussionButton.addEventListener("click", () => {
   openPopover(discussionButton, (root) => {
     const head = document.createElement("div");

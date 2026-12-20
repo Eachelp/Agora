@@ -139,7 +139,7 @@ test("Ctrl·⌘+K는 칸에 포커스하고, 접힌 사이드바는 펼친다. �
   }
 });
 
-test("방 머리의 ⋯ 메뉴: 'Markdown으로 저장'이 지금 방을 내보내고 결과를 알린다", async () => {
+test("방 머리의 ⋯ 메뉴: '프로젝트 기록'은 ⋯ 단추 자리에서 기록 팝오버를 열고, 'Markdown으로 저장'은 지금 방을 내보내고 결과를 알린다", async () => {
   const menus = [];
   const notices = [];
   const button = new FakeNode("button");
@@ -151,6 +151,7 @@ test("방 머리의 ⋯ 메뉴: 'Markdown으로 저장'이 지금 방을 내보�
     openPopover: (anchor, build) => { const target = new FakeNode("div"); build(target); menus.push({ anchor, target }); },
     buildPopoverMenu: (target, items) => { target.items = items; },
     closePopover: () => { menus.closed = true; },
+    openWorkflowPopover: (anchor) => { menus.workflowAnchor = anchor; },
     flashNotice: (...args) => notices.push(args),
     window: { chatApi: { sessionsExport: async (id) => { exported.push(id); return context.reply; } } },
   };
@@ -159,7 +160,11 @@ test("방 머리의 ⋯ 메뉴: 'Markdown으로 저장'이 지금 방을 내보�
   context.bindRoomMenu();
   button.click();
   assert.equal(menus[0].anchor, button);
-  const [item] = menus[0].target.items;
+  const [record, item] = menus[0].target.items;
+  assert.equal(record.label, "프로젝트 기록");
+  record.run();
+  assert.equal(menus.workflowAnchor, button, "머리줄에서 옮겨 온 기록 팝오버는 ⋯ 단추를 기준 자리로 삼는다");
+  assert.equal(menus.closed, undefined, "메뉴 팝오버는 기록 팝오버가 그 자리에서 대신한다");
   assert.equal(item.label, "Markdown으로 저장");
 
   context.reply = { ok: true, saved: true, name: "방-2026-12-20.md" };

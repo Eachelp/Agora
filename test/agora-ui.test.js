@@ -129,8 +129,9 @@ test("Agora 화면 재배치는 기존 채팅 제어 연결을 유지한다", ()
     "btn-new-project",
     "btn-workspace",
     "permission-select",
-    "btn-workflow",
+    "btn-orchestrator",
     "btn-discussion",
+    "btn-room-menu",
     "agent-chips",
     "btn-attach",
     "composer-input",
@@ -352,7 +353,7 @@ test("Agora 채팅 화면은 기능 라벨을 간결하게 유지한다", () => 
   assert.doesNotMatch(css, /btn-settings/);
 });
 
-test("작업공간은 창 전체를 쓰고 상단 줄은 역할별로 한 줄씩 쌓인다", () => {
+test("작업공간은 창 전체를 쓰고 헤더는 한 줄이다", () => {
   const html = read("src/chat.html");
   const css = read("src/chat.css");
   const renderer = chatRendererSource();
@@ -361,17 +362,21 @@ test("작업공간은 창 전체를 쓰고 상단 줄은 역할별로 한 줄씩
   assert.match(css, /\.workspace-shell \{[^}]*margin: 0/);
   assert.match(css, /\.workspace-shell \{[^}]*border: 0/);
   assert.match(css, /\.workspace-shell \{[^}]*border-radius: 0/);
-  // 상단 줄은 두 줄로 고정한다: 제목+동작 / 작업공간·권한+참가자.
-  declares(css, ".room-bar", "grid-template-areas", '"info buttons" "controls chips"');
-  declares(css, ".room-actions", "display", "contents");
-  assert.match(css, /\.agent-chips \{[^}]*grid-area: chips/);
-  assert.match(css, /\.room-controls-actions \{[^}]*grid-area: buttons/);
+  // 헤더는 한 줄이다: 왼쪽 방 이름·작업 폴더·권한·기억 상태, 오른쪽 오케스트레이터·토론 시작·⋯. 참가자 칩과 프로젝트 기록은 헤더에 없다.
+  const bar = html.slice(html.indexOf('<header class="room-bar">'), html.indexOf("</header>"));
+  const order = ["session-title", "btn-workspace", "permission-select", "anchormind-status", "btn-orchestrator", "btn-discussion", "btn-room-menu"]
+    .map((id) => bar.indexOf(`id="${id}"`));
+  assert.ok(order.every((at, i) => at > 0 && (i === 0 || at > order[i - 1])), "헤더 요소가 화면 순서(왼쪽에서 오른쪽)대로 놓여야 Tab 순서가 같다");
+  assert.doesNotMatch(bar, /id="(btn-workflow|agent-chips|enforcement-hint)"/);
+  declares(css, ".room-bar", "display", "flex");
+  declares(css, ".room-info", "flex", "0 100 auto");
+  declares(css, ".room-controls-actions", "margin-left", "auto");
+  assert.doesNotMatch(css, /grid-area: (info|buttons|controls|chips)|\.room-actions|\.room-controls \{|\.enforcement-hint/);
   assert.match(css, /\.chat-main \{[^}]*margin: 0/);
   // 세로 레일을 걷어냈으므로 레일 치수 규칙도 남기지 않는다.
   assert.doesNotMatch(css, /app-rail/);
   // 레일이 가리던 사이드바 설정 버튼을 다시 드러낸다.
   assert.doesNotMatch(css, /\.sidebar-foot \.foot-button-icon \{[^}]*display: none/);
-  assert.match(html, /class="room-actions"[\s\S]*id="btn-workflow"[\s\S]*id="btn-discussion"/);
   // 일반/전문 전환 스위치와 전문 실행 줄은 없어졌다 — 그 자리를 비워 둔다.
   assert.doesNotMatch(html, /btn-specialist|work-mode-switch|professional-actions|specialist-backdrop/);
   assert.doesNotMatch(css, /work-mode|professional-|specialist-|auto-revise/);
@@ -383,16 +388,30 @@ test("작업공간은 창 전체를 쓰고 상단 줄은 역할별로 한 줄씩
   declares(css, ".composer", "background", "var(--surface)");
 });
 
-test("좁은 창에서도 상단 줄의 칸 이름이 어긋나지 않는다", () => {
+// 560 폭이면 사이드바를 빼고 대화 쪽이 340px 안팎이라 한 줄에 다 안 들어간다. 방 이름이 한 줄을 쓰고 나머지는 이어 서다 줄을 바꾼다.
+test("좁은 창에서는 헤더가 줄을 바꾸고 방 이름이 한 줄을 쓴다", () => {
   const css = read("src/chat.css");
-  // 자식이 찾는 칸 이름이 격자에 없으면 그 자식은 이름 없는 칸을 새로 만들어
-  // 격자 밖으로 흘러 나간다. 넓은 창과 좁은 창이 같은 이름을 쓰는지 본다.
-  const templates = [...css.matchAll(/\.room-bar \{[^}]*grid-template-areas:([^;]+);/g)]
-    .map((match) => [...new Set(match[1].match(/[a-z-]+/g))].sort());
-  assert.ok(templates.length >= 2, "넓은 창과 좁은 창의 배치가 모두 있어야 합니다");
-  for (const areas of templates) {
-    assert.deepEqual(areas, ["buttons", "chips", "controls", "info"]);
-  }
+  const narrow = css.slice(css.indexOf("@media (max-width: 760px)"));
+  assert.match(narrow, /\.room-bar \{[^}]*flex-wrap: wrap/);
+  assert.match(narrow, /\.room-info \{[^}]*flex: 1 0 100%/);
+});
+
+test("참가자 칩·응답 방식·잠깐/중지/전송은 입력창 카드 안의 도구 줄에 화면 순서대로 있다", () => {
+  const html = read("src/chat.html");
+  const css = read("src/chat.css");
+  const box = html.slice(html.indexOf('id="composer-box"'), html.indexOf("</footer>"));
+  const order = ["composer-input", "btn-attach", "agent-chips", "response-mode-bar", "btn-mode-sequential", "btn-mode-independent", "keep-calling-toggle", "btn-interject", "btn-stop", "btn-send"]
+    .map((id) => box.indexOf(`id="${id}"`));
+  assert.ok(order.every((at, i) => at > 0 && (i === 0 || at > order[i - 1])), "카드 안 요소가 위에서 아래·왼쪽에서 오른쪽 순서여야 Tab 순서가 같다");
+  // 응답 방식 줄은 입력창 위에 따로 남지 않는다. 카드는 위 입력 칸, 아래 도구 줄이다.
+  assert.ok(html.indexOf('id="response-mode-bar"') > html.indexOf('id="composer-box"'));
+  declares(css, ".composer-box", "flex-direction", "column");
+  declares(css, ".composer-tools", "flex-wrap", "wrap");
+  declares(css, ".composer-actions", "margin-left", "auto");
+  declares(css, ".agent-chips", "display", "contents");
+  // 입력 칸은 카드 폭 전체이고 높이는 composer.js가 정한다(flex로 늘이지 않는다).
+  declares(css, "#composer-input", "width", "100%");
+  declares(css, "#composer-input", "flex", "none");
 });
 
 test("저장된 UI 테마가 채팅 화면의 색상 변수에 적용된다", () => {
@@ -622,14 +641,14 @@ test("채팅 화면 컨트롤은 인라인 스타일 없이 공통 크기 토큰
     assert.match(foot, new RegExp(`id="${id}"`));
   }
   assert.doesNotMatch(html, /room-more/);
-  assert.match(html, /id="btn-workflow"[^>]*>프로젝트 기록/);
+  // 프로젝트 기록은 머리줄 단추가 아니라 방 ⋯ 메뉴의 항목이다(chat-search-ui.test.js가 동작을 본다).
+  assert.doesNotMatch(html, /id="btn-workflow"/);
 
   // 공통 컨트롤 토큰
   assert.match(read("src/app-theme.css"), /--control-h: 32px/);
   assert.match(read("src/app-theme.css"), /--control-h-sm: 26px/);
   assert.match(css, /var\(--control-h\)/);
   assert.match(css, /var\(--control-h-sm\)/);
-  assert.match(css, /\.room-controls \{[^}]*grid-area: controls/s);
   assert.ok(!valuesOf(css, ".discussion-button", "margin-left").includes("auto"), "토론 버튼을 오른쪽으로 밀지 않습니다(밀기는 .room-controls-actions가 한다)");
 });
 
@@ -650,10 +669,9 @@ test("에이전트가 낸 파일 경로와 링크가 읽을 수 있는 형태로
   assert.match(css, /\.file-chip \{/);
 });
 
-test("상단 적용 방식은 짧은 라벨로 두고 상세는 툴팁으로 넘긴다", () => {
+test("적용 방식은 한 줄 헤더에 글로 두지 않고 권한 선택 칸의 툴팁으로 둔다", () => {
   const renderer = chatRendererSource();
-  assert.match(renderer, /enforcementHint\.textContent = \[\.\.\.enforcementKinds\]\.join/);
-  assert.match(renderer, /enforcementHint\.title = enforcementDetail/);
+  assert.doesNotMatch(renderer, /enforcementHint|enforcement-hint/);
   assert.match(renderer, /permissionSelect\.title = enforcementDetail/);
   // 참여 에이전트가 둘 미만이면 @all 응답 방식은 숨깁니다.
   assert.match(renderer, /responseModeBar\.hidden = !discussable/);

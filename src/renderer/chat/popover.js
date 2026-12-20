@@ -22,6 +22,8 @@ function openPopoverAt(rect, build) {
   // 위치 계산 전에 이전 위치를 지워 크기를 정확히 측정합니다.
   popover.style.top = "0px";
   popover.style.left = "0px";
+  popover.style.bottom = "auto";
+  popover.style.maxHeight = "";
 
   const margin = 8;
   const popRect = popover.getBoundingClientRect();
@@ -39,17 +41,16 @@ function openPopoverAt(rect, build) {
   // 팝오버 내부 스크롤(CSS max-height)로 나머지를 처리합니다.
   const spaceBelow = viewportHeight - rect.bottom - margin;
   const spaceAbove = rect.top - margin;
-  let top;
-  if (popRect.height <= spaceBelow) {
-    top = rect.bottom + 6;
-  } else if (popRect.height <= spaceAbove) {
-    top = rect.top - popRect.height - 6;
-  } else {
-    top = Math.max(margin, viewportHeight - popRect.height - margin);
-  }
-
   popover.style.left = `${left}px`;
-  popover.style.top = `${top}px`;
+  if (popRect.height > spaceBelow && popRect.height <= spaceAbove) {
+    // 입력창 아래 도구 줄의 칩처럼 창 아래쪽 단추는 팝오버가 위로 열린다. 아래 끝을 단추 위에 붙이고 높이를 위쪽 빈자리로 묶어,
+    // 열린 뒤 내용이 자라도(알림·긴 목록) 단추를 덮거나 창 아래로 나가지 않고 위로 자라게 한다.
+    popover.style.top = "auto";
+    popover.style.bottom = `${viewportHeight - rect.top + 6}px`;
+    popover.style.maxHeight = `${spaceAbove - 6}px`;
+    return;
+  }
+  popover.style.top = `${popRect.height <= spaceBelow ? rect.bottom + 6 : Math.max(margin, viewportHeight - popRect.height - margin)}px`;
 }
 
 function openPopover(anchor, build) {

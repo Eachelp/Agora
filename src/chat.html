@@ -132,37 +132,30 @@
               </svg>
             </button>
             <button class="room-title-button" id="session-title" type="button" title="클릭해서 이름 바꾸기 (F2)">세션</button>
+          </div>
+          <div class="room-controls-context">
+            <button class="chip-button workspace-button" id="btn-workspace" type="button" title="프로젝트 워크스페이스 폴더">
+              <svg class="workspace-icon" viewBox="0 0 16 16" width="13" height="13" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M1.8 12.6V3.9c0-.5.4-.9.9-.9h3.1l1.4 1.6h6.1c.5 0 .9.4.9.9v7.1c0 .5-.4.9-.9.9H2.7a.9.9 0 0 1-.9-.9Z" />
+              </svg>
+              <span id="workspace-label">워크스페이스 없음</span>
+            </button>
+            <select id="permission-select" aria-label="권한 모드">
+              <option value="chat">대화만 (도구 없음)</option>
+              <option value="workspace-read">워크스페이스 읽기</option>
+              <option value="workspace-write">워크스페이스 쓰기</option>
+            </select>
+            <span class="anchormind-status" id="anchormind-status" title="설정의 기억 애드온에서 연결을 확인할 수 있습니다" hidden></span>
+          </div>
+          <div class="room-controls-actions">
+            <button
+              class="chip-button orchestrator-chip"
+              id="btn-orchestrator"
+              type="button"
+              title="AI 한 명(지휘 AI)이 다른 AI에게 일을 나눠 맡기고 결과를 모아 답합니다"
+            >오케스트레이터</button>
+            <button class="chip-button discussion-button" id="btn-discussion" type="button" title="에이전트 토론 시작">토론 시작</button>
             <button class="room-menu-button" id="btn-room-menu" type="button" title="이 방 메뉴" aria-label="이 방 메뉴" aria-haspopup="menu">⋯</button>
-          </div>
-          <div class="room-actions">
-            <div class="agent-chips" id="agent-chips" aria-label="참여 에이전트"></div>
-            <div class="room-controls-actions">
-              <button class="chip-button workflow-button" id="btn-workflow" type="button" title="이 프로젝트의 메모리·결정·작업 기록">프로젝트 기록</button>
-              <button
-                class="chip-button orchestrator-chip"
-                id="btn-orchestrator"
-                type="button"
-                title="AI 한 명(지휘 AI)이 다른 AI에게 일을 나눠 맡기고 결과를 모아 답합니다"
-              >오케스트레이터</button>
-              <button class="chip-button discussion-button" id="btn-discussion" type="button" title="에이전트 토론 시작">토론 시작</button>
-            </div>
-          </div>
-          <div class="room-controls">
-            <div class="room-controls-context">
-              <button class="chip-button workspace-button" id="btn-workspace" type="button" title="프로젝트 워크스페이스 폴더">
-                <svg class="workspace-icon" viewBox="0 0 16 16" width="13" height="13" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M1.8 12.6V3.9c0-.5.4-.9.9-.9h3.1l1.4 1.6h6.1c.5 0 .9.4.9.9v7.1c0 .5-.4.9-.9.9H2.7a.9.9 0 0 1-.9-.9Z" />
-                </svg>
-                <span id="workspace-label">워크스페이스 없음</span>
-              </button>
-              <select id="permission-select" aria-label="권한 모드">
-                <option value="chat">대화만 (도구 없음)</option>
-                <option value="workspace-read">워크스페이스 읽기</option>
-                <option value="workspace-write">워크스페이스 쓰기</option>
-              </select>
-              <span class="anchormind-status" id="anchormind-status" title="설정의 기억 애드온에서 연결을 확인할 수 있습니다" hidden></span>
-              <span class="enforcement-hint" id="enforcement-hint"></span>
-            </div>
           </div>
         </header>
 
@@ -183,39 +176,45 @@
           <!-- 에이전트가 일하는 도중 던진 질문 카드. 답(보내기)이나 건너뛰기를 하면 같은 작업이 이어진다. -->
           <div class="question-row" id="question-row" hidden aria-live="polite"></div>
           <div class="attachment-row" id="attachment-row" hidden></div>
-          <div class="response-mode-bar" id="response-mode-bar">
-            <span class="response-mode-label" id="response-mode-label">@all 응답 방식</span>
-            <!-- 둘 중 하나만 고르는 값이라 떨어진 칩 두 개가 아니라 붙은 한 묶음으로 보인다. -->
-            <span class="segmented" role="group" aria-labelledby="response-mode-label">
-              <button class="mode-chip is-active" id="btn-mode-sequential" type="button" title="이어 발언: 앞선 AI의 답변을 순차적으로 전달하여 참고합니다">이어 발언</button>
-              <button class="mode-chip" id="btn-mode-independent" type="button" title="독립 발언: 같은 턴의 다른 AI 답변을 서로 전달하지 않고 독립 응답을 받습니다">독립 발언</button>
-            </span>
-            <!-- 꺼짐 밝기는 오케스트레이터가 켜져 있어도 그대로 둔다 — 지휘 AI·작업자 호출에는
-                 적용되지 않지만, @로 직접 부른 곁가지 대화의 멘션 연쇄에는 그대로 적용되기 때문이다. -->
-            <label
-              class="keep-calling-toggle"
-              id="keep-calling-toggle"
-              title="꺼짐: 에이전트가 @로 다른 에이전트를 부르는 호출이 한 메시지당 2번까지만 이어집니다. 켜짐: 상한 없이 이어지다 안전선에서 멈춥니다(AI끼리 대화가 길어지면 사용량이 늘 수 있습니다). 오케스트레이터의 지휘 AI·작업자 호출에는 적용되지 않고, @로 직접 부른 곁가지 대화의 멘션 연쇄에만 적용됩니다."
-            >
-              <input type="checkbox" id="chk-keep-calling" />
-              <span>AI끼리 계속 부르기</span>
-            </label>
-          </div>
           <div class="composer-box" id="composer-box">
-            <button class="icon-button" id="btn-attach" type="button" title="파일 첨부 (이미지·문서, 최대 20MiB)" aria-label="파일 첨부">
-              <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-                <path d="m13.2 7.6-5.4 5.4a3.2 3.2 0 0 1-4.6-4.6l5.8-5.8a2.1 2.1 0 0 1 3 3L6.3 11.3a1 1 0 0 1-1.5-1.5l5.1-5.1" />
-              </svg>
-            </button>
             <textarea
               id="composer-input"
               rows="1"
               placeholder="질문이나 작업을 입력하세요  (@로 대상 지정 · Enter 전송)"
               autocomplete="off"
             ></textarea>
-            <button class="button" id="btn-interject" type="button" hidden title="진행 중인 응답과 대기 중인 발언을 모두 멈추고 발언권을 내게 돌립니다. 다음 내 메시지 전까지 AI끼리 서로 부르지 않습니다.">잠깐</button>
-            <button class="button button-danger" id="btn-stop" type="button" hidden>중지</button>
-            <button class="button button-primary" id="btn-send" type="button">전송</button>
+            <div class="composer-tools">
+              <button class="icon-button" id="btn-attach" type="button" title="파일 첨부 (이미지·문서, 최대 20MiB)" aria-label="파일 첨부">
+                <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="m13.2 7.6-5.4 5.4a3.2 3.2 0 0 1-4.6-4.6l5.8-5.8a2.1 2.1 0 0 1 3 3L6.3 11.3a1 1 0 0 1-1.5-1.5l5.1-5.1" />
+                </svg>
+              </button>
+              <div class="agent-chips" id="agent-chips" aria-label="참여 에이전트"></div>
+              <!-- 참가자가 둘 이상일 때만 보인다. 앞의 칩과는 이 묶음의 왼쪽 선으로 나뉜다.
+                   한 줄에 들도록 "@all 응답 방식" 이름표는 글로 두지 않고 묶음의 이름·툴팁으로 둔다. -->
+              <div class="response-mode-bar" id="response-mode-bar">
+                <!-- 둘 중 하나만 고르는 값이라 떨어진 칩 두 개가 아니라 붙은 한 묶음으로 보인다. -->
+                <span class="segmented" role="group" aria-label="@all 응답 방식" title="@all 응답 방식">
+                  <button class="mode-chip is-active" id="btn-mode-sequential" type="button" title="이어 발언: 앞선 AI의 답변을 순차적으로 전달하여 참고합니다">이어 발언</button>
+                  <button class="mode-chip" id="btn-mode-independent" type="button" title="독립 발언: 같은 턴의 다른 AI 답변을 서로 전달하지 않고 독립 응답을 받습니다">독립 발언</button>
+                </span>
+                <!-- 꺼짐 밝기는 오케스트레이터가 켜져 있어도 그대로 둔다 — 지휘 AI·작업자 호출에는
+                     적용되지 않지만, @로 직접 부른 곁가지 대화의 멘션 연쇄에는 그대로 적용되기 때문이다. -->
+                <label
+                  class="keep-calling-toggle"
+                  id="keep-calling-toggle"
+                  title="꺼짐: 에이전트가 @로 다른 에이전트를 부르는 호출이 한 메시지당 2번까지만 이어집니다. 켜짐: 상한 없이 이어지다 안전선에서 멈춥니다(AI끼리 대화가 길어지면 사용량이 늘 수 있습니다). 오케스트레이터의 지휘 AI·작업자 호출에는 적용되지 않고, @로 직접 부른 곁가지 대화의 멘션 연쇄에만 적용됩니다."
+                >
+                  <input type="checkbox" id="chk-keep-calling" />
+                  <span>AI끼리 계속 부르기</span>
+                </label>
+              </div>
+              <div class="composer-actions">
+                <button class="button" id="btn-interject" type="button" hidden title="진행 중인 응답과 대기 중인 발언을 모두 멈추고 발언권을 내게 돌립니다. 다음 내 메시지 전까지 AI끼리 서로 부르지 않습니다.">잠깐</button>
+                <button class="button button-danger" id="btn-stop" type="button" hidden>중지</button>
+                <button class="button button-primary" id="btn-send" type="button">전송</button>
+              </div>
+            </div>
           </div>
         </footer>
         </div>

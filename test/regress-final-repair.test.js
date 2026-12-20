@@ -507,7 +507,10 @@ test("6. 화면: 작업 카드와 새 작업 폼에 역할 선택·역할 표기
     { id: "t2", projectId: "p1", title: "담당 있는 작업", description: "", contentSource: "inline", taskPath: null, status: "todo", role: "planning", agentId: "claude" },
   ];
   const ui = await boot({ sessions: { s1: roomState("s1") }, tasks });
-  ui.el("btn-workflow").listeners.click.at(-1)();
+  // 프로젝트 기록은 방 ⋯ 메뉴의 첫 항목이다.
+  ui.el("btn-room-menu").listeners.click.at(-1)();
+  const [record] = findAll(ui.el("popover"), (node) => node.className === "popover-menu-item");
+  record.listeners.click.at(-1)();
   const popover = ui.el("popover");
 
   const cards = findAll(popover, (node) => node.className === "workflow-card");

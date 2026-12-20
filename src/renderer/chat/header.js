@@ -25,20 +25,15 @@ function renderHeader() {
   }
 
   const hints = [];
-  const enforcementKinds = new Set();
   for (const provider of providers) {
     if (!provider.available) continue;
     const info = provider.permissions?.[mode];
     if (!info) continue;
     const label = ENFORCEMENT_LABEL[info.enforcement] || info.enforcement;
     hints.push(`${provider.name}: ${label}`);
-    enforcementKinds.add(label);
   }
-  // 좁은 상단 바에서 "적용 방식 — AGY: 샌드박스"가 "적…"으로 잘려 정보가 0이 되던 자리입니다.
-  // 화면에는 적용 방식 종류만 짧게 남기고, 공급자별 상세는 툴팁으로 넘깁니다.
+  // 한 줄 머리줄에는 적용 방식을 글로 두지 않고, 공급자별 적용 방식을 권한 선택 칸의 툴팁으로 둔다.
   const enforcementDetail = hints.length > 0 ? `적용 방식 — ${hints.join(" · ")}` : "";
-  enforcementHint.textContent = [...enforcementKinds].join(" · ");
-  enforcementHint.title = enforcementDetail;
   permissionSelect.title = enforcementDetail || "이 채팅에서 도구에 허용할 범위입니다";
 
   renderProviderHealth();
@@ -243,12 +238,16 @@ function renderOrchestrationStatus() {
   orchestrationStatusRow.hidden = false;
 }
 
-// 방 머리의 ⋯ 메뉴. 지금은 지금 방을 Markdown으로 저장하는 것 하나다(저장 창과 파일 쓰기는 main: chat-export.js).
+// 방 머리의 ⋯ 메뉴: 프로젝트 기록(예전 머리줄 단추)과 지금 방을 Markdown으로 저장하는 것(저장 창과 파일 쓰기는 main: chat-export.js).
+// 프로젝트 기록 팝오버는 이 ⋯ 단추를 기준 자리로 삼아 같은 자리에서 다시 그려진다(refreshWorkflowPopover).
 function bindRoomMenu() {
   const button = document.getElementById("btn-room-menu");
   button.addEventListener("click", () => {
     openPopover(button, (target) => {
       buildPopoverMenu(target, [{
+        label: "프로젝트 기록",
+        run: () => openWorkflowPopover(button),
+      }, {
         label: "Markdown으로 저장",
         run: () => {
           closePopover();

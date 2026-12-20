@@ -177,9 +177,9 @@ test("chat.html에서 전문 모드 화면 요소가 모두 빠졌고 일반 화
     assert.ok(!htmlIds.has(id), `${id} 요소가 남아 있습니다`);
   }
   assert.doesNotMatch(html, /work-mode|전문 실행|막힘 처리|일반 대화와 전문/);
-  // 프로젝트 기록·토론·권한·답변 대기·이어/독립 발언·권한 요청 카드는 그대로다.
+  // 방 ⋯ 메뉴(프로젝트 기록이 들어 있다)·토론·권한·답변 대기·이어/독립 발언·권한 요청 카드는 그대로다.
   for (const id of [
-    "btn-workflow", "btn-discussion", "btn-workspace", "permission-select", "awaiting-row",
+    "btn-room-menu", "btn-discussion", "btn-workspace", "permission-select", "awaiting-row",
     "response-mode-bar", "btn-mode-sequential", "btn-mode-independent", "approval-backdrop",
     "approval-approve", "approval-deny", "composer-input", "btn-send", "btn-stop", "btn-attach",
   ]) {
