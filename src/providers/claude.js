@@ -231,7 +231,7 @@ const definition = Object.freeze({
   installUrl: "https://claude.com/claude-code",
   authProbeArgs: Object.freeze(["auth", "status"]),
   loginCommand: "claude auth login",
-  // 별칭 목록은 발견 시 `claude --help`로 갱신되며, 아래는 그 폴백입니다.
+  // 모델 목록은 발견 시 CLI가 알려 주는 것(claude-model-catalog.js)으로, 못 받으면 `claude --help`로 갱신되며, 아래는 마지막 폴백입니다.
   // 조회에 실패했을 때 쓰는 기본 목록. CLAUDE_MODEL_OPTIONS와 같은 집합이어야
   // 한다 — 여기서 haiku가 빠져 있으면 haiku를 골라 둔 사용자가 조회 실패 한 번에
   // 조용히 다른 모델로 옮겨 간다.
