@@ -11,7 +11,8 @@ const path = require("node:path");
 const { createChatFeature } = require("../src/chat/chat-ipc");
 const { waitFor } = require("./question-helpers.cjs");
 
-const loadedCore = () => Object.keys(require.cache).filter((file) => /agora[\\/]memory[\\/]consolidate\.js$/.test(file));
+// 꺼져 있으면 정리 코어(consolidate.js)와 CLI 실행기(consolidate-run.js) 모두 불러오지 않는다.
+const loadedCore = () => Object.keys(require.cache).filter((file) => /agora[\\/]memory[\\/]consolidate\.js$|ipc[\\/]consolidate-run\.js$/.test(file));
 
 function fakeRecord(id, name) {
   return {
@@ -60,7 +61,7 @@ function makeApp(t, { config } = {}) {
   });
   const invoke = (channel, input = {}) => handlers.get(channel)({}, input);
   const app = {
-    root, harness, invoke,
+    root, harness, invoke, shutdown: () => feature.shutdown(),
     async setup(...texts) {
       app.projectId = (await invoke("chat:projects:create", { name: "배포" })).activeProjectId;
       for (const text of texts) assert.equal((await invoke("chat:memories:add", { projectId: app.projectId, scope: "project", type: "decision", text })).ok, true);
@@ -219,13 +220,14 @@ test("중지: 도는 정리를 끊고 { cancelled }로 돌려주며, 도는 중�
   assert.deepEqual(await app.invoke("chat:memories:consolidate-stop"), { ok: true });
   assert.deepEqual(await running, { ok: true, cancelled: true, groups: 1, proposals: [], rejected: 0 });
   assert.equal(cancelled.length, 1);
-  // 중지는 도는 정리가 없을 때 아무 일도 하지 않고, 앱 종료(shutdown)도 도는 정리를 끊는다.
+  // 중지는 도는 정리가 없을 때 아무 일도 하지 않고, 앱 종료(feature.shutdown)는 도는 정리를 끊는다(t.after가 한 번 더 불러도 탈이 없다).
   assert.deepEqual(await app.invoke("chat:memories:consolidate-stop"), { ok: true });
   assert.equal(cancelled.length, 1);
   const second = app.consolidate();
   await waitFor(() => app.harness.calls.length === 2, 3000, "다시 시작");
-  require("../src/chat/ipc/channels-consolidate").stopConsolidation();
+  app.shutdown();
   assert.equal((await second).cancelled, true);
+  assert.equal(cancelled.length, 2);
 });
 
 test("분류되지 않음 프로젝트에서는 개인 범위만 정리할 수 있다", async (t) => {

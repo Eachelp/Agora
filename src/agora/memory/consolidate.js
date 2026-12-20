@@ -122,8 +122,10 @@ function reviewProposals(store, scope, groups, output) {
   return { proposals, rejected };
 }
 
-// 사용자가 적용한 제안을 저장소에 쓴다. 등급은 원래 기억 가운데 가장 높은 것을 잇는다: 사용자가 쓴 기억을 낮추지도,
-// AI 추정을 사용자 말로 올리지도 않는다. 합친 기억의 출처는 "AI 정리"이고, 고친 기억은 원래 출처를 그대로 둔다.
+// 사용자가 적용한 제안을 저장소에 쓴다. 등급은 원래 기억 가운데 가장 높은 것을 잇는다: 사용자가 쓴 기억의 등급을 낮추지 않는다
+// (저장소도 낮은 등급이 높은 등급을 덮지 못하게 막는다). 대신 섞인 묶음의 AI 추정은 그 등급을 얻는다: 사용자가 원래 기억과 나란히 본
+// 글을 직접 [적용]했기 때문이며, 사용자 등급은 지운 글을 되살리지 못하는 제한도 받지 않는다. 합친 기억의 출처는 "AI 정리"이고,
+// 고친 기억은 원래 출처를 그대로 둔다.
 // 저장소의 거절({ action: "refused", code })은 그대로 돌려준다(그 사이 기억이 바뀌었으면 not_found·not_active).
 function applyProposal(store, scope, { ids, text }) {
   const records = ids.map((id) => store.get(scope, id));
