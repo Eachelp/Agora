@@ -168,7 +168,7 @@ class ResponseTurnMethods {
           // 못 붙였으면 프롬프트도 도구 없는 모양으로(ask_user를 쓰라고 해 놓고 없으면 안 된다).
           if (!questionHandle) runPrompt = buildPrompt(false);
         }
-        // 일반 대화의 Claude는 앞 차례의 CLI 세션을 이어받는다(승인 뒤 재실행은 늘 새 실행). 계획의 전체 프롬프트가 이 차례의 프롬프트다.
+        // 일반 대화의 Claude·Codex는 앞 차례의 CLI 세션을 이어받는다(승인 뒤 재실행은 늘 새 실행이다. 승인한 폴더(grantDirs)는 그 재실행에만 생기고 Codex 이어받기로는 열 수 없다). 계획의 전체 프롬프트가 이 차례의 프롬프트다.
         const cliSession = approvedRetry ? null : this.cliSessions?.plan(
           this.turnPromptArgs(turn, context, memoryBlock, Boolean(questionHandle)),
           { rawMessages: this.messages, workspace: this.meta.workspace }

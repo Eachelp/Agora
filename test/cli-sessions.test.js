@@ -1,6 +1,6 @@
 "use strict";
 
-// 4단계 G: 일반 대화 차례의 Claude는 CLI 세션을 이어받고, 두 번째 차례부터 프롬프트에는 달라진 것만 싣는다.
+// 4단계 G: 일반 대화 차례의 Claude는 CLI 세션을 이어받고(Codex는 test/cli-sessions-codex.test.js), 두 번째 차례부터 프롬프트에는 달라진 것만 싣는다.
 // 지문이 하나라도 다르거나 방 기록이 바뀌었으면 세션을 버리고 지금처럼 전체를 보낸다. 이어받기가 실패하면 그 자리에서 전체 프롬프트로 한 번 더 돈다.
 
 const test = require("node:test");
@@ -49,12 +49,13 @@ function setup({ on = true, meta } = {}) {
 
 const plan = (sessions, messages, overrides, raw = messages, workspace = "D:/work") => sessions.plan(argsFor(messages, overrides), { rawMessages: raw, workspace });
 
-test("이어받기 대상이 아닌 차례는 계획이 없다(끈 설정, Claude 아닌 공급자, 토론·지휘·전달·종합·쉽게 설명)", () => {
+test("이어받기 대상이 아닌 차례는 계획이 없다(끈 설정, Claude·Codex 아닌 공급자, 토론·지휘·전달·종합·쉽게 설명)", () => {
   const messages = [user("m1", "안녕")];
   const { sessions } = setup();
   assert.ok(plan(sessions, messages), "일반 대화 차례는 계획이 있다");
   assert.equal(plan(setup({ on: false }).sessions, messages), null);
-  assert.equal(plan(sessions, messages, { agent: { id: "codex", name: "Codex" } }), null);
+  assert.equal(plan(sessions, messages, { agent: { id: "agy", name: "AGY" } }), null);
+  assert.equal(plan(sessions, messages, { agent: { id: "gemini", name: "Gemini" } }), null);
   for (const extra of [
     { discussion: { turn: 1, maxTurns: 3 } },
     { discussionSummary: { record: false } },

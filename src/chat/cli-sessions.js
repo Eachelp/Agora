@@ -1,10 +1,11 @@
 "use strict";
 
-// CLI 세션 이어받기: 일반 대화 차례의 Claude는 매번 새로 시작하지 않고 앞 차례의 CLI 세션을 이어받는다.
-// 캐시가 살아 있는 연속 차례에서 새로 처리하는 입력이 크게 준다(전체 입력 토큰은 같다). 이어받는 세션은 사용자의 Claude 기록(작업 폴더 기준)에 남고 Agora는 그 파일을 지우지 않는다.
-// 범위 밖(지금처럼 매번 새 실행): 토론·지휘·작업자·기록 담당·승인 뒤 재실행, AGY, Gemini API, Codex.
-// Codex를 뺀 까닭: codex exec resume에는 --sandbox·--cd·--add-dir이 없고 -c(deprecated)만 받는다. -c sandbox_mode가 이어받은 스레드의 저장된 정책을 덮는지는
-// 모델을 부르지 않고는 확인할 수 없고, 지금 권한 모드의 샌드박스가 그대로 걸린다고 보장할 수 없으면 이어받지 않는다는 것이 명세다.
+// CLI 세션 이어받기: 일반 대화 차례의 Claude·Codex는 매번 새로 시작하지 않고 앞 차례의 CLI 세션을 이어받는다.
+// 캐시가 살아 있는 연속 차례에서 새로 처리하는 입력이 크게 준다(전체 입력 토큰은 같다). 이어받는 세션은 사용자의 CLI 기록(Claude는 작업 폴더 기준, Codex는 ~/.codex/sessions)에 남고 Agora는 그 파일을 지우지 않는다.
+// 범위 밖(지금처럼 매번 새 실행): 토론·지휘·작업자·기록 담당·승인 뒤 재실행, AGY, Gemini API.
+// Codex: codex exec resume에는 --sandbox·--cd·--add-dir이 없고 -c만 받는다. 2026-12-20 실제 CLI(codex-cli 0.177.3, Windows)로 확인했다: 쓰기로 시작한 스레드를
+// -c sandbox_mode="read-only"로 이어받으면 쓰기가 샌드박스에 막히고 "workspace-write"로 이어받으면 쓰기가 된다. 이어받을 때 -c가 저장된 정책을 양쪽으로 덮으므로 권한은 매 차례 다시 건다.
+// 작업 폴더는 프로세스 cwd가 정하며 처음 실행과 같은 값이다(chat-argv.js의 cwd). 승인한 폴더(--add-dir)가 있는 차례는 승인 뒤 재실행뿐이라 늘 새 실행이다.
 //
 // 상태: 방 메타의 cliSessions[참가자 id] = { sessionId, lastMessageId, fingerprint, runId }. lastMessageId는 세션이 받은 프롬프트의 마지막 메시지이고,
 // runId는 그 실행의 답(세션이 이미 아는 자기 답)을 차이에서 빼는 데 쓴다.
@@ -18,7 +19,7 @@ const crypto = require("node:crypto");
 const { SESSION_ID_PATTERN } = require("./chat-argv");
 const { MEMORY_FRAME, DEFAULT_MAX_MESSAGES, buildAgentPrompt, broadcastLine, speakerLabel, attachmentSuffix } = require("./chat-prompt");
 
-const RESUMABLE_PROVIDERS = new Set(["claude"]);
+const RESUMABLE_PROVIDERS = new Set(["claude", "codex"]);
 // 이어받기를 실패로 보고 전체 프롬프트로 다시 돌리면 안 되는 결과: 사용자가 멈췄거나, 승인·한도·시간·출력 상한 같은 다시 해도 같은 이유이거나, 이미 화면에 글이 나간 것.
 const NO_RERUN = ["cancelled", "approvalRequired", "rateLimited", "timedOut", "outputLimited", "partialText"];
 // 도구나 명령을 이미 돌렸다면(파일을 고쳤을 수 있다) 같은 일을 소리 없이 되풀이하지 않는다. 세션이 없어 곧바로 죽는 실패는 도구를 돌리기 전이다.

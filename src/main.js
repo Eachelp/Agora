@@ -151,7 +151,7 @@ const chatFeature = createChatFeature({
   builtinMemoryOn,
   // 채팅 창이 뒤에 있을 때의 OS 알림·깜박임 스위치(settings.json의 chatAttention, 없으면 켜짐). 사이드바 표시는 이 스위치와 무관하다.
   chatAttentionOn: () => readSettings().chatAttention !== false,
-  // 일반 대화의 Claude가 CLI 세션을 이어받는 스위치(settings.json의 chatCliSessions, 없으면 켜짐). 끄면 지금처럼 매번 새 실행이다.
+  // 일반 대화의 Claude·Codex가 CLI 세션을 이어받는 스위치(settings.json의 chatCliSessions, 없으면 켜짐). 끄면 지금처럼 매번 새 실행이다.
   cliSessionsOn: () => readSettings().chatCliSessions !== false,
   // 선택 기능의 스위치·설정 읽기 함수(부를 때마다 설정을 읽는다). 꺼진 기능의 코드는 채팅 쪽이 불러오지 않는다.
   ...optionalFeatureOptions(readSettings),
