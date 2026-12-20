@@ -29,10 +29,11 @@ class LimitHandoffMethods {
       && candidate.available && candidate.enabled !== false
       && now - (this.limitedAt.get(candidate.id) ?? -Infinity) > LIMIT_MEMORY_MS);
     if (!target) return;
+    // 이름은 채팅 머리의 참가자 칩(renderer/chat/agents.js)과 같은 @id다. 별칭 첫 번째를 쓰면 Codex가 @gpt로 나온다.
     this.appendMessage({
       authorType: "system",
       author: "system",
-      text: `${agent.name}가 한도에 걸렸습니다. @${target.aliases?.[0] || target.id}에게 넘길까요?`,
+      text: `${agent.name}가 한도에 걸렸습니다. @${target.id}에게 넘길까요?`,
       limitHandoff: { fromAgentId: agent.id, toAgentId: target.id, requestId: request.id },
     });
   }

@@ -48,7 +48,8 @@ test("이름으로 부른 참가자가 한도에 걸리면 오류 말풍선 뒤�
 
   const [notice] = noticesOf(room);
   assert.equal(notice.authorType, "system");
-  assert.equal(notice.text, "Claude가 한도에 걸렸습니다. @gpt에게 넘길까요?");
+  // 채팅 머리의 참가자 칩(renderer/chat/agents.js)과 같은 이름이다: 별칭 첫 번째(@gpt)가 아니라 @id(@codex).
+  assert.equal(notice.text, "Claude가 한도에 걸렸습니다. @codex에게 넘길까요?");
   assert.deepEqual(notice.limitHandoff, { fromAgentId: "claude", toAgentId: "codex", requestId: request.id });
   const failure = room.messages.findIndex((message) => message.error && message.author === "claude");
   assert.ok(failure >= 0 && failure < room.messages.indexOf(notice), "한도 오류 말풍선이 먼저, 제안이 그 뒤에 온다");

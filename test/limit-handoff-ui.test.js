@@ -11,7 +11,7 @@ const { registerConversationChannels } = require("../src/chat/ipc/channels-conve
 
 const NOTICE = {
   id: "m7", authorType: "system", author: "system", ts: 1,
-  text: "Claude가 한도에 걸렸습니다. @gpt에게 넘길까요?",
+  text: "Claude가 한도에 걸렸습니다. @codex에게 넘길까요?",
   limitHandoff: { fromAgentId: "claude", toAgentId: "codex", requestId: "m6" },
 };
 
