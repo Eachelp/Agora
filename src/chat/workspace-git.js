@@ -140,4 +140,4 @@ function createWorkspaceGit(execFileImpl = execFile) {
   return { status, diff };
 }
 
-module.exports = { createWorkspaceGit, COMMANDS, parseStatus, parseNumstat };
+module.exports = { createWorkspaceGit, parseStatus, parseNumstat };

@@ -3798,6 +3798,11 @@ h6.md-heading { font-size: var(--fs-13); }
   display: none;
 }
 
+/* 열 때 초점을 받는 자리일 뿐이라 테두리는 그리지 않는다. 안쪽 단추가 각자 초점 표시를 가진다. */
+.git-panel:focus {
+  outline: none;
+}
+
 .git-panel.is-overlay {
   position: absolute;
   top: 0;

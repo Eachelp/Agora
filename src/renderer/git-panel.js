@@ -126,12 +126,12 @@
     if (result.truncated) view.body.append(make("p", "git-panel-note", "너무 커서 앞부분만 보입니다."));
   }
 
-  // 요청마다 번호를 매겨, 그사이 방을 옮기거나 패널을 닫아 낡은 답이 된 것은 버린다.
-  async function refresh() {
+  // 요청마다 번호를 매겨, 그사이 방을 옮기거나 패널을 닫아 낡은 답이 된 것은 버린다. quiet이면 보던 화면을 "불러오는 중"으로 바꾸지 않고 새 답이 오면 바꾼다.
+  async function refresh(quiet = false) {
     const sessionId = activeSessionId;
     const token = ++state.token;
     const keep = state.selected;
-    showNote("불러오는 중…");
+    if (!quiet) showNote("불러오는 중…");
     const result = await window.chatApi.gitStatus(sessionId);
     if (token !== state.token || !view) return;
     if (!result?.ok || result.kind !== "ok") {
@@ -139,15 +139,17 @@
       return showNote(result?.ok ? NOTES[result.kind] : result?.error || "변경 파일을 읽지 못했습니다.", !result?.ok);
     }
     // 보던 파일이 아직 목록에 있으면 그 diff를 새로 읽는다(실행이 끝나 내용이 바뀌었을 수 있다).
-    if (keep && result.files.some((file) => file.path === keep)) await openDiff(keep, token);
+    if (keep && result.files.some((file) => file.path === keep)) await openDiff(keep, token, quiet);
     else renderList(result);
   }
 
-  async function openDiff(path, token = ++state.token) {
+  async function openDiff(path, token = ++state.token, quiet = false) {
     const sessionId = activeSessionId;
     state.selected = path;
-    setHead(path, true);
-    showNote("불러오는 중…");
+    if (!quiet) {
+      setHead(path, true);
+      showNote("불러오는 중…");
+    }
     const result = await window.chatApi.gitDiff(sessionId, path);
     if (token !== state.token || !view) return;
     if (result?.ok) renderDiff(path, result);
@@ -187,6 +189,8 @@
     const panel = make("aside", "git-panel");
     panel.id = "git-panel";
     panel.hidden = true;
+    // 열면 초점을 패널로 옮겨, 키보드로는 채팅 전체를 지나지 않고 바로 패널 안으로 Tab이 간다.
+    panel.tabIndex = -1;
     panel.setAttribute("aria-label", "변경 파일");
     const resizer = make("div", "git-panel-resizer");
     resizer.tabIndex = 0;
@@ -209,7 +213,10 @@
     panel.append(resizer, head, body);
     document.getElementById("workspace-shell").append(panel);
 
-    button.addEventListener("click", () => setOpen(!state.open));
+    button.addEventListener("click", () => {
+      setOpen(!state.open);
+      if (state.open) panel.focus();
+    });
     close.addEventListener("click", () => { setOpen(false); button.focus(); });
     reload.addEventListener("click", () => void refresh());
     back.addEventListener("click", backToList);
@@ -248,7 +255,7 @@
       const busy = Boolean(current) || (running?.length || 0) > 0;
       const ended = state.busy && !busy;
       state.busy = busy;
-      if (ended && state.open) void refresh();
+      if (ended && state.open) void refresh(true);
     });
     view = { button, panel, resizer, back, title, body, observer, unsubscribe };
   }

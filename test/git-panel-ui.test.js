@@ -168,6 +168,7 @@ test("열기: 이 방의 목록을 읽어 파일마다 상태·경로·줄 수�
   await app.button().fire("click");
   await tick();
   assert.equal(app.panel().hidden, false);
+  assert.equal(app.panel().focused, 1, "열면 초점이 패널로 간다");
   assert.equal(app.button().attrs["aria-expanded"], "true");
   assert.deepEqual(app.requests, [["status", "r1"]]);
   assert.equal(app.panel().querySelector(".git-panel-note").textContent, "불러오는 중…");
@@ -267,6 +268,7 @@ test("새로 고침: 방을 옮길 때와 이 방의 실행이 끝날 때(열려
   assert.equal(app.requests.length, 1, "다른 방의 상태와 아직 도는 중인 실행은 무시한다");
   turn("r2", { current: null, running: [] });
   assert.equal(app.requests.length, 2, "실행이 끝나면 읽는다");
+  assert.equal(app.panel().all("git-file").length, 1, "자동 새로 고침은 답이 올 때까지 보던 목록을 그대로 둔다(깜박이지 않는다)");
 
   app.setSession("r1");
   app.api.sync();
