@@ -20,7 +20,9 @@ function renumber(events, roomId) {
   return events.map((event) => {
     const { discussionStart, discussionMeta, simplifyMeta, turnRootId, ...rest } = event.message;
     const message = { ...rest, id: ids.get(event.message.id) };
-    // 결론이 잘려 나간 토론의 시작 표시는 가져오지 않는다. 남기면 새 방이 다시 열릴 때 "토론이 끊겼습니다"로 닫힌다(chat-store.js closeDanglingDiscussions).
+    // 결론이 잘려 나간 토론의 시작 표시는 가져오지 않는다. closeDanglingDiscussions는 앱을 켤 때 실행 중이던 방(status running)에서
+    // 결론 없는 시작 표시를 모두 "토론이 끊겼습니다"로 닫는데, 새 방은 idle로 시작하니 복사만으로는 닫히지 않는다. 다만 새 방에서 토론을 돌리다
+    // 앱이 꺼지면 이 복사된 표시까지 끊긴 토론으로 함께 닫혀, 새 방에는 없던 토론이 끊겼다는 글이 붙는다.
     if (discussionStart && finished.has(discussionStart.discussionId)) {
       message.discussionStart = { ...discussionStart, startMessageId: mapId(discussionStart.startMessageId) };
     }

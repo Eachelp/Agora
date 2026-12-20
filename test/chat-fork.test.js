@@ -197,6 +197,28 @@ test("chat:sessions:fork는 새 방을 만들어 지금 방으로 열고, 새 �
   assert.equal((await invoke("chat:sessions:fork", { sessionId: "없는-방", messageId: "a1" })).ok, false);
 });
 
+test("chat:sessions:fork는 새로 만드는 방과 같이 읽기 전용 프로젝트에서는 새 방을 만들지 않는다", async (t) => {
+  const root = tempRoot(t);
+  const first = makeFeature(root);
+  const created = await first("chat:projects:create", { name: "새 버전" });
+  const { activeProjectId: projectId, session } = created;
+  const sessionId = session.meta.id;
+  const store = new ChatStore({ root });
+  store.init();
+  store.appendEvent(sessionId, say("u1", "user", "첫 질문"));
+  // 더 새 버전이 만든 프로젝트 파일처럼 바꾼다(새 방 만들기는 이 프로젝트에서 막힌다).
+  const file = path.join(root, "projects", `${projectId}.json`);
+  fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, "utf8")), schemaVersion: 999 }));
+  const invoke = makeFeature(root);
+  const refused = await invoke("chat:sessions:create", { projectId });
+  assert.equal(refused.ok, false);
+  const before = fs.readdirSync(path.join(root, "sessions")).length;
+  const result = await invoke("chat:sessions:fork", { sessionId, messageId: "u1" });
+  assert.equal(result.ok, false, "읽기 전용 프로젝트의 방은 분기로도 새 방이 생기지 않는다");
+  assert.match(result.error, /읽기 전용/);
+  assert.equal(fs.readdirSync(path.join(root, "sessions")).length, before);
+});
+
 test("preload가 채널을 열고, 채널은 channels-projects.js에 등록된다", () => {
   const preload = readSource("src/chat-preload.js");
   assert.match(preload, /SESSIONS_FORK: "chat:sessions:fork"/);

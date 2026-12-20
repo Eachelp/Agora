@@ -182,6 +182,8 @@ function registerProjectChannels(ctx) {
     "chat:sessions:fork",
     ctx.wrap(async ({ sessionId, messageId }) => {
       ctx.requireWritableSession(sessionId);
+      // 새 방은 원본과 같은 프로젝트에 생기므로, chat:sessions:create처럼 읽기 전용 프로젝트에서는 만들지 않는다.
+      ctx.requireProject(ctx.projectIdForMeta(ctx.store.readMeta(sessionId)));
       const meta = forkSession(ctx.store, sessionId, messageId);
       ctx.setActiveSessionId(meta.id);
       await ctx.ensureCapabilityService().discover();
