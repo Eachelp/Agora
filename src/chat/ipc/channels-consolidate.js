@@ -2,7 +2,7 @@
 
 // AI 기억 정리(6-1b, 선택 기능)의 채널: [지금 정리] 실행·중지와 제안 적용. 여기에는 채널 등록과 중지 손잡이만 있고, 정리 코어
 // (agora/memory/consolidate.js)와 정리 담당 CLI 실행기(consolidate-run.js)는 켜져 있을 때 처음 정리를 누른 순간에만 불러온다.
-// 기억 탭 채널의 범위·읽기 전용 검사(memoryTarget)는 channels-workflow.js의 것을 넘겨받아 쓴다.
+// 기억 탭 채널의 범위·읽기 전용 검사(memoryTarget)는 channels-memory.js의 것을 넘겨받아 쓴다.
 // ctx는 createChatFeature(chat-ipc.js)가 넘기는 공용 상태와 함수다.
 
 const crypto = require("node:crypto");

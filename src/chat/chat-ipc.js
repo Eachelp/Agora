@@ -46,6 +46,7 @@ const { createRooms, publicMeta } = require("./ipc/rooms");
 const { registerAppChannels } = require("./ipc/channels-app");
 const { registerProjectChannels } = require("./ipc/channels-projects");
 const { registerWorkflowChannels } = require("./ipc/channels-workflow");
+const { registerMemoryChannels } = require("./ipc/channels-memory");
 const { stopConsolidation } = require("./ipc/channels-consolidate");
 const { registerAnchorMindChannels } = require("./ipc/channels-anchormind");
 const { registerAttachmentChannels } = require("./ipc/channels-attachments");
@@ -348,6 +349,7 @@ function createChatFeature(options) {
     registerAppChannels(ctx);
     registerProjectChannels(ctx);
     registerWorkflowChannels(ctx);
+    registerMemoryChannels(ctx);
     registerAnchorMindChannels(ctx);
     registerConversationChannels(ctx);
     registerRoomSettingsChannels(ctx);

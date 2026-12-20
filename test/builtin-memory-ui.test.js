@@ -11,7 +11,7 @@ const path = require("node:path");
 const vm = require("node:vm");
 const { UiNode, makeUiDocument } = require("./regress-ui-dom.cjs");
 const { rendererSection: section, rendererDeclarations, parseScript } = require("./source-helpers.cjs");
-const { registerWorkflowChannels } = require("../src/chat/ipc/channels-workflow");
+const { registerMemoryChannels } = require("../src/chat/ipc/channels-memory");
 const { createMemoryStore, scopeOf } = require("../src/agora/memory/store");
 
 const ROOT = path.join(__dirname, "..");
@@ -373,7 +373,7 @@ function makeChannels(t, { projectReadOnly = false, start = Date.parse("2026-12-
   let clock = start;
   const store = createMemoryStore({ dir: path.join(dir, "builtin"), now: () => clock });
   const handlers = new Map();
-  registerWorkflowChannels({
+  registerMemoryChannels({
     options: {},
     ipcMain: { handle: (channel, handler) => handlers.set(channel, handler) },
     wrap: (handler) => async (_event, input) => {
