@@ -2,23 +2,33 @@
 // chat.html이 chat.js보다 먼저 싣는다. 함수 선언만 있어 싣는 순간 실행되는 코드는 없고, chat.js의 상태를 함께 쓴다.
 
 function closePopover() {
+  // 초점이 팝오버 안에 있거나 갈 곳을 잃었을 때(메뉴 항목이 다른 팝오버로 바뀌며 사라진 뒤 Esc) 연 단추로 돌려준다.
+  // 다른 곳(입력창 등)이 이미 초점을 가졌으면 건드리지 않는다.
+  const active = document.activeElement;
+  const returnTo = popover.contains(active) || active === document.body ? popoverOpener : null;
+  popoverOpener = null;
   popover.hidden = true;
   popover.textContent = "";
   popover.classList.remove(...POPOVER_VARIANTS);
   popoverBackdrop.hidden = true;
   popoverBackdrop.classList.remove("is-pass-through");
   usagePopoverOpen = false;
+  if (returnTo?.isConnected) returnTo.focus();
 }
 
 // 버튼 대신 커서 좌표에도 띄울 수 있도록 위치 계산을 rect 기준으로 분리했습니다.
 // (세션 우클릭 메뉴가 이 형태를 씁니다.)
 function openPopoverAt(rect, build) {
+  // 같은 자리에서 다시 그릴 때(프로젝트 기록 갱신 등)는 이미 팝오버 안에 있는 초점을 연 단추로 잘못 적지 않는다.
+  if (popover.hidden) popoverOpener = document.activeElement;
   popover.textContent = "";
   popover.classList.remove(...POPOVER_VARIANTS);
   popoverBackdrop.classList.remove("is-pass-through");
   build(popover);
   popover.hidden = false;
   popoverBackdrop.hidden = false;
+  // 메뉴는 첫 항목에 초점을 준다. #popover가 body 끝에 있어, 초점이 여는 단추에 남으면 Tab이 메시지·입력창을 다 지나야 메뉴에 닿는다.
+  if (popover.classList.contains("is-menu")) popover.querySelector(".popover-menu-item")?.focus({ preventScroll: true });
   // 위치 계산 전에 이전 위치를 지워 크기를 정확히 측정합니다.
   popover.style.top = "0px";
   popover.style.left = "0px";

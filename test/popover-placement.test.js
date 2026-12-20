@@ -10,7 +10,7 @@ const { rendererDeclarations } = require("./source-helpers.cjs");
 const WINDOW = { innerWidth: 1000, innerHeight: 760 };
 
 function open(rect, height) {
-  const classList = { remove() {}, add() {} };
+  const classList = { remove() {}, add() {}, contains: () => false };
   const popover = {
     style: {},
     classList,
@@ -22,6 +22,8 @@ function open(rect, height) {
     popover,
     popoverBackdrop: { classList, hidden: true },
     POPOVER_VARIANTS: [],
+    popoverOpener: null,
+    document: { activeElement: null },
     window: WINDOW,
   };
   vm.createContext(context);

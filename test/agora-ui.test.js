@@ -388,12 +388,20 @@ test("작업공간은 창 전체를 쓰고 헤더는 한 줄이다", () => {
   declares(css, ".composer", "background", "var(--surface)");
 });
 
-// 560 폭이면 사이드바를 빼고 대화 쪽이 340px 안팎이라 한 줄에 다 안 들어간다. 방 이름이 한 줄을 쓰고 나머지는 이어 서다 줄을 바꾼다.
-test("좁은 창에서는 헤더가 줄을 바꾸고 방 이름이 한 줄을 쓴다", () => {
+// 한 줄에 드는지는 창 폭이 아니라 대화 쪽 폭이 정한다(사이드바는 끌어서 폭을 바꾼다). 560 폭이면 사이드바를 빼고 대화 쪽이 340px 안팎이다.
+// 한 줄일 때 두 동작 단추와 권한 칸은 줄어들지 않는다(줄면 ⋯가 창 밖으로 나가거나 글자가 잘린다). 줄어드는 것은 방 이름, 그다음 폴더 이름이다.
+test("헤더는 대화 쪽 폭이 모자라면 줄을 바꾸고 방 이름이 한 줄을 쓴다", () => {
   const css = read("src/chat.css");
-  const narrow = css.slice(css.indexOf("@media (max-width: 760px)"));
-  assert.match(narrow, /\.room-bar \{[^}]*flex-wrap: wrap/);
-  assert.match(narrow, /\.room-info \{[^}]*flex: 1 0 100%/);
+  declares(css, ".chat-main", "container", "chat-main / inline-size");
+  const wrapped = css.slice(css.indexOf("@container chat-main (max-width:"));
+  assert.match(wrapped, /\.room-bar \{[^}]*flex-wrap: wrap/);
+  assert.match(wrapped, /\.room-info \{[^}]*flex: 1 0 100%/);
+  declares(css, ".room-controls-actions", "flex", "none");
+  declares(css, "#permission-select", "flex", "none");
+  assert.ok(valuesOf(css, ".workspace-button", "min-width").length > 0, "폴더 칸은 줄어도 바닥 폭이 있어 아이콘만 남지 않는다");
+  assert.ok(valuesOf(css, ".room-controls-actions .orchestrator-chip", "max-width").length > 0, "켜진 오케스트레이터 칩의 긴 글자는 폭을 묶어 말줄임으로 줄인다");
+  const media = css.indexOf("@media (max-width: 760px)");
+  assert.doesNotMatch(css.slice(media, media + 400), /flex-wrap/, "줄 바꿈은 창 폭 미디어 쿼리가 아니라 컨테이너 쿼리가 맡는다");
 });
 
 test("참가자 칩·응답 방식·잠깐/중지/전송은 입력창 카드 안의 도구 줄에 화면 순서대로 있다", () => {
@@ -409,6 +417,10 @@ test("참가자 칩·응답 방식·잠깐/중지/전송은 입력창 카드 안
   declares(css, ".composer-tools", "flex-wrap", "wrap");
   declares(css, ".composer-actions", "margin-left", "auto");
   declares(css, ".agent-chips", "display", "contents");
+  // 칩은 도구 줄에만 있어 기본 규칙이 곧 도구 줄 크기다(덮어쓰는 규칙을 따로 두지 않는다). 앞 칩과의 구분은 줄이 바뀌어도 남지 않게 선 없이 간격으로만 둔다.
+  assert.doesNotMatch(css, /\.composer-tools \.agent-chip/);
+  declares(css, ".agent-chip", "min-height", "28px");
+  assert.doesNotMatch(css, /\.response-mode-bar \{[^}]*border-left/);
   // 입력 칸은 카드 폭 전체이고 높이는 composer.js가 정한다(flex로 늘이지 않는다).
   declares(css, "#composer-input", "width", "100%");
   declares(css, "#composer-input", "flex", "none");

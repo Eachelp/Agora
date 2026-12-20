@@ -101,6 +101,7 @@ let usageItems = [];
 let usageLoadedAt = 0;
 let usageLoading = false;
 let usagePopoverOpen = false;
+let popoverOpener = null; // 팝오버를 연 단추. 닫을 때 초점이 팝오버 안에 있었으면 여기로 돌려준다(popover.js)
 let agents = [];
 let workflow = { decisions: [], tasks: [], roles: [], statuses: [] };
 let chatMessages = [];
