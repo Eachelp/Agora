@@ -24,7 +24,7 @@ function loadSidebar({ closed = [], byProject = {} } = {}) {
     selectProject() {}, createChatIn() {}, openProjectSettings() {}, pointRect: () => ({}), sessionMoreAnchor: () => null,
   };
   vm.createContext(context);
-  vm.runInContext(rendererDeclarations("attentionLabel", "rowDotClass", "attentionOf", "projectActivity", "buildSessionItem", "baseName", "renderProjects"), context);
+  vm.runInContext(rendererDeclarations("attentionLabel", "rowDotClass", "attentionOf", "projectActivity", "buildSessionItem", "baseName", "renderProjects", "appendRoomRows", "attachSessionDrag"), context);
   return context;
 }
 

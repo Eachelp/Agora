@@ -41,11 +41,14 @@ function setProjectOpen(projectId, open) {
 function revealActiveSession() {
   if (!activeSessionId || activeSessionId === revealedSessionId) return;
   for (const [projectId, entries] of Object.entries(sessionsByProject)) {
-    if (entries.some((entry) => entry.id === activeSessionId)) {
+    const active = entries.find((entry) => entry.id === activeSessionId);
+    if (active) {
       // 소속 프로젝트를 실제로 찾았을 때만 처리 완료로 표시합니다. 세션 목록이
       // 아직 도착하지 않은 첫 렌더에서 표시해 버리면 이후 렌더가 모두 건너뜁니다.
       revealedSessionId = activeSessionId;
       setProjectOpen(projectId, true);
+      // 보관한 방을 열었으면(검색 결과 등) 보관함도 펼쳐 방 행이 보이게 한다.
+      if (active.archived) setArchiveOpen(projectId, true);
       return;
     }
   }
@@ -157,7 +160,7 @@ function renderProjects() {
       // 동작의 '＋ 새 채팅' 줄을 뒀는데, 채팅 행과 자리·들여쓰기가 같아 목록의
       // 한 줄로 읽혔다. 입구를 하나로 줄이고 그 +를 눈에 띄게 만든다.
       const entries = sessionsByProject[project.id] || [];
-      for (const entry of entries) list.append(buildSessionItem(entry));
+      appendRoomRows(list, project.id, entries);
       item.append(list);
     }
 
@@ -242,6 +245,7 @@ function buildSessionItem(entry) {
     item.className = "session-item";
     item.dataset.sessionId = entry.id;
     if (entry.id === activeSessionId) item.classList.add("is-active");
+    if (entry.archived) item.classList.add("is-archived");
 
     const main = document.createElement("button");
     main.type = "button";
@@ -279,6 +283,13 @@ function buildSessionItem(entry) {
     titleText.dataset.sessionName = entry.id;
     titleText.textContent = entry.title;
     titleLine.append(titleText);
+    if (entry.pinned) {
+      const pin = document.createElement("span");
+      pin.className = "session-pin";
+      pin.title = "이 목록의 맨 위에 고정됨";
+      pin.textContent = "고정";
+      titleLine.append(pin);
+    }
     if (attention) {
       const badge = document.createElement("span");
       badge.className = `session-wait is-${attention}`;
@@ -306,7 +317,7 @@ function buildSessionItem(entry) {
     moreBtn.type = "button";
     moreBtn.className = "session-action";
     moreBtn.dataset.sessionMore = entry.id;
-    moreBtn.title = "이름 바꾸기 · 이동 · 삭제";
+    moreBtn.title = "이름 바꾸기 · 고정 · 이동 · 보관 · 삭제";
     moreBtn.setAttribute("aria-label", `${entry.title} 메뉴 열기`);
     moreBtn.setAttribute("aria-haspopup", "true");
     moreBtn.textContent = "⋯";
@@ -357,7 +368,9 @@ function attentionOf(entry) {
 }
 
 // 접힌 프로젝트 행의 점: 안의 방 가운데 가장 급한 표시(승인·질문 대기 > 실패 > 끝남), 없으면 실행 중, 그것도 없으면 점이 없다.
-function projectActivity(entries) {
+function projectActivity(all) {
+  // 보관한 방은 목록에서 치운 방이라 점을 켜지 않는다.
+  const entries = all.filter((entry) => !entry.archived);
   const kinds = new Set(entries.map(attentionOf));
   const urgent = ["approval", "question", "failed", "done"].find((kind) => kinds.has(kind));
   return urgent || (entries.some((entry) => entry.status === "running") ? "running" : null);
@@ -407,6 +420,13 @@ function openSessionMenu(rect, entry) {
           startSessionRename(entry.id);
         },
       },
+      ...(entry.archived ? [] : [{
+        label: entry.pinned ? "고정 해제" : "맨 위에 고정",
+        run: () => {
+          closePopover();
+          toggleSessionPinned(entry);
+        },
+      }]),
       {
         label: "다른 프로젝트로 이동",
         run: () => {
@@ -416,6 +436,13 @@ function openSessionMenu(rect, entry) {
             const anchor = sessionMoreAnchor(entry.id);
             if (anchor) openSessionMovePopover(anchor, entry);
           });
+        },
+      },
+      {
+        label: entry.archived ? "보관 해제" : "보관",
+        run: () => {
+          closePopover();
+          toggleSessionArchived(entry);
         },
       },
       {

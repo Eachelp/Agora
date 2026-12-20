@@ -1972,6 +1972,60 @@ textarea:focus-visible {
   outline: none;
 }
 
+/* 방 고정·보관·끌어서 순서 바꾸기(4단계 H4). 고정은 이름 옆의 작은 글, 보관함은 목록 끝의 접이식 줄이다. */
+.session-pin {
+  flex: none;
+  color: var(--muted);
+  font-size: var(--fs-10-5);
+  white-space: nowrap;
+}
+
+.session-item.is-archived .session-name {
+  color: var(--muted);
+}
+
+.session-archive-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--fs-11);
+  text-align: left;
+}
+
+.session-archive-head::before {
+  content: "›";
+  display: inline-block;
+  transition: transform var(--dur-120) var(--ease-out);
+}
+
+.session-archive-head[aria-expanded="true"]::before {
+  transform: rotate(90deg);
+}
+
+.session-archive-head:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+/* 끌고 있는 행은 흐려지고, 놓을 자리는 그 행의 위나 아래 줄로 보인다. */
+.session-item.is-dragging {
+  opacity: 0.5;
+}
+
+.session-item.is-drop-before {
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+
+.session-item.is-drop-after {
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
 /* --- 사이드바 하단 ---
    사용량 · 환경 진단 · 설정이 한 줄씩 쌓인다. 모든 줄이 같은 아이콘 칸(16px),
    이름 칸, 끝 칸(꺾쇠 · 재탐지 · 개수)을 써서 왼쪽 글자선과 오른쪽 끝선이 맞는다.
