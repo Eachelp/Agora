@@ -53,7 +53,7 @@ function createSyncGit(execFileImpl = execFile) {
   const run = (folder, command) => new Promise((resolve, reject) => {
     execFileImpl("git", ["-C", folder, "--literal-pathspecs", ...command],
       { timeout: TIMEOUT_MS, maxBuffer: MAX_BYTES, windowsHide: true, encoding: "utf8", env: { ...process.env, ...ENV } },
-      (error, stdout, stderr) => (error ? reject(Object.assign(new Error(explain(error, String(stderr || ""))), { code: error.code, stderr: String(stderr || "") })) : resolve(String(stdout))));
+      (error, stdout, stderr) => (error ? reject(Object.assign(new Error(explain(error, String(stderr || ""))), { code: error.code, killed: error.killed === true, stderr: String(stderr || "") })) : resolve(String(stdout))));
   });
 
   // 폴더가 저장소의 맨 위 폴더가 아니면(다른 저장소 안의 하위 폴더이면) 그 저장소에 커밋·올리기가 가지 않게 여기서 막는다.
@@ -78,9 +78,10 @@ function createSyncGit(execFileImpl = execFile) {
       await run(folder, COMMANDS.pull);
     } catch (error) {
       if (EMPTY_REMOTE.test(error.stderr)) return;
-      // 리베이스가 충돌로 멈췄으면 되돌린다. 충돌이 아닌 실패에는 부르지 않는다(사용자가 직접 하던 리베이스를 건드리지 않는다).
-      if (!CONFLICT.test(error.stderr)) throw error;
+      // 리베이스가 충돌로 멈췄거나 시간 초과로 도중에 죽었으면 되돌린다. 그 밖의 실패에는 부르지 않는다(사용자가 직접 하던 리베이스를 건드리지 않는다).
+      if (!CONFLICT.test(error.stderr) && !error.killed) throw error;
       await run(folder, COMMANDS.abort).catch(() => {});
+      if (error.killed) throw error;
       throw new Error("받은 파일을 합치다 충돌이 나서 되돌렸습니다. 같은 기기 id를 두 곳에서 쓰고 있지 않은지 확인해 주세요.");
     }
   }

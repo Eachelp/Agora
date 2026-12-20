@@ -103,6 +103,11 @@ test("충돌로 리베이스가 멈추면 rebase --abort로 되돌리고 알리�
   const stuck = fake(folder, (args) => (args[0] === "pull" ? exit(1, "could not apply") : args[0] === "rebase" ? exit(128, "fatal: no rebase in progress") : staged(args)));
   await assert.rejects(stuck.git.pull(folder, DEVICE, FILES), /충돌이 나서 되돌렸습니다/);
 
+  // 시간 초과로 git이 리베이스 도중에 죽었을 수 있다: 되돌리고(안 돼도 무시), 알리는 글은 시간 초과 그대로다.
+  const killed = fake(folder, (args) => (args[0] === "pull" ? { error: Object.assign(new Error("timed out"), { killed: true, signal: "SIGTERM", code: null }) } : staged(args)));
+  await assert.rejects(killed.git.push(folder, DEVICE, FILES), /30초 안에 끝나지 않았습니다/);
+  assert.deepEqual(killed.subs().slice(-2), ["pull --rebase", "rebase --abort"]);
+
   // 사용자가 직접 하던 리베이스가 있어 pull이 거절당한 경우: 그 리베이스를 건드리지 않는다.
   const theirs = fake(folder, (args) => (args[0] === "pull" ? exit(128, "fatal: It seems that there is already a rebase-merge directory, and I wonder if you are in the middle of another rebase.") : staged(args)));
   await assert.rejects(theirs.git.push(folder, DEVICE, FILES), /종료 코드 128/);
