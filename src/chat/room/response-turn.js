@@ -387,7 +387,7 @@ class ResponseTurnMethods {
       if (generation !== this.generation || !event) return;
       this.noteProgressStall(runId, agent, context, event);
       const repeated = observeRepeatFailure(event);
-      if (repeated && this.isFreeChatContext(context)) this.appendSystem(repeatFailureNotice(agent.id, repeated.count));
+      if (repeated) this.appendSystem(repeatFailureNotice(agent.id, repeated.count));
       if (leadStream && event.kind === "delta") {
         const shown = leadStream.push(event.text);
         if (shown) publish({ ...event, text: shown });

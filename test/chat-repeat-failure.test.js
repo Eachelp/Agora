@@ -112,3 +112,42 @@ test("방: 오류가 서로 다르면 알리지 않는다", async () => {
   assert.equal(notes().length, 0);
   finish();
 });
+
+test("실제 러너와 Claude 해석기: 8KB를 넘는 긴 실패 출력도 호출마다 한 번씩만 와서 세 번째에 알린다", async () => {
+  const fs = require("node:fs");
+  const os = require("node:os");
+  const path = require("node:path");
+  const { runAgentProcess } = require("../src/chat/chat-agent-runner");
+  const { createLineParser } = require("../src/chat/chat-events");
+  const lines = [];
+  for (let i = 0; i < 3; i += 1) {
+    lines.push({ type: "assistant", message: { content: [{ type: "tool_use", id: `b${i}`, name: "Bash", input: { command: "npm test" } }] } });
+    // 중괄호가 섞인 긴 출력: 러너가 8192자를 넘는 줄을 한 번 더 읽는 복구 경로를 지난다.
+    lines.push({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: `b${i}`, is_error: true, content: `Exit code 1\n${"fail {x} ".repeat(1500)}` }] } });
+  }
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "agora-repeat-failure-"));
+  const script = path.join(dir, "emit.js");
+  fs.writeFileSync(script, lines.map((line) => `console.log(${JSON.stringify(JSON.stringify(line))});`).join("\n"));
+  const observe = createRepeatFailureDetector();
+  const finished = [];
+  let reported = null;
+  try {
+    await runAgentProcess({
+      commandPath: process.execPath,
+      argv: [script],
+      prompt: "x",
+      cwd: dir,
+      timeoutMs: 10000,
+      parseLine: createLineParser("claude"),
+      onEvent: (event) => {
+        if (event.kind === "command-finished") finished.push(event);
+        reported = observe(event) || reported;
+      },
+    }).promise;
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+  assert.equal(finished.length, 3, "복구 경로가 같은 결과를 두 번 내지 않는다");
+  assert.ok(finished[0].stderrTail.length > 1000);
+  assert.deepEqual(reported, { count: 3 });
+});
