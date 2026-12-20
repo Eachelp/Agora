@@ -470,25 +470,13 @@ class ChatStore {
     return this.updateMeta(id, { status });
   }
 
-  // 사이드바의 주의 표시. updateMeta를 거치지 않는다: 그쪽은 updatedAt을 올려, 표시를 걷으려고 방을 여는 것만으로 목록 순서가 바뀐다.
-  // 바뀐 것이 있으면 true. 모르는 값은 표시 없음으로 본다.
+  // 사이드바의 주의 표시. 바뀐 것이 있으면 true. 모르는 값은 표시 없음으로 본다.
   setSessionAttention(id, attention) {
-    const value = ATTENTION_KINDS.has(attention) ? attention : null;
-    const meta = this.readMeta(id);
-    if (!meta || this.readOnly || meta.readOnly) return false;
-    if ((meta.attention || null) === value) return false;
-    const next = { ...meta };
-    if (value) next.attention = value;
-    else delete next.attention;
-    writeJsonAtomic(this.metaPath(id), next);
-    const entryIndex = this.index.sessions.findIndex((entry) => entry.id === id);
-    if (entryIndex >= 0) this.index.sessions[entryIndex] = this.indexEntryFrom(next);
-    this.persistIndex();
-    return true;
+    return this.setSessionLayout(id, { attention: ATTENTION_KINDS.has(attention) ? attention : null });
   }
 
-  // 방 고정·보관·순서(pinned·archived·order). setSessionAttention처럼 updateMeta를 거치지 않는다: updatedAt이 올라
-  // 고정만 해도 최근 갱신 순서가 바뀐다. 거짓·null은 칸을 지운다. 바뀐 것이 있으면 true.
+  // 방 고정·보관·순서(pinned·archived·order)와 주의 표시의 쓰기. updateMeta를 거치지 않는다: 그쪽은 updatedAt을 올려,
+  // 표시를 걷으려고 방을 여는 것만으로, 고정만 해도 목록 순서가 바뀐다. 거짓·null은 칸을 지운다. 바뀐 것이 있으면 true.
   setSessionLayout(id, patch) {
     const meta = this.readMeta(id);
     if (!meta || this.readOnly || meta.readOnly) return false;
