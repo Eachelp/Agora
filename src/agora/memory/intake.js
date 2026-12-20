@@ -85,7 +85,7 @@ function acceptLine(store, projectScope, { type, content }, userMessages, source
 }
 
 // 에이전트가 답 끝에 남긴 줄(parseRememberLines의 items)을 받아들인다. projectId는 배선이 미분류를 null로 바꿔 넘긴다.
-// work는 작업 증거 { head, files }(선택 기능이 켜졌을 때만 배선이 넘긴다)로, 프로젝트 범위 레코드의 source.work가 된다.
+// work는 작업 증거 { files: { 경로: 내용 지문 } }(선택 기능이 켜졌을 때만 배선이 넘긴다)로, 프로젝트 범위 레코드의 source.work가 된다.
 // 항목마다 { ok: true, action, record, conflict? } 또는 { ok: false, code }를 돌려준다. 디스크 쓰기 실패는 store가 던진다.
 function acceptRemembered(store, { projectId, items, userMessages = [], source, work = null }) {
   // 범위 이름은 store.js의 scopeOf(3.1)와 같은 꼴이다. 미분류·없는 프로젝트는 배선이 이미 null로 바꿨다(3.6).

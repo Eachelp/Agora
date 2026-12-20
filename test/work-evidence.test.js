@@ -75,7 +75,7 @@ test("저장: 변경 파일을 저장소 맨 위 기준 상대 경로와 내용 
     path.join(dir, "src", "a.js"), "src/b.js", path.join(os.tmpdir(), "elsewhere", "x.js"), "../outside.js", path.join(dir, "src", "a.js"), "docs/ok.md", "gone.js", "src/dir.js",
   ]);
   assert.deepEqual(result, work({ "src/a.js": sha1("a\n"), "src/b.js": sha1("b\n"), "docs/ok.md": sha1("ok\n") }), "밖의 파일·없는 파일·폴더는 빠지고 중복은 하나다");
-  // git은 저장소 맨 위 폴더를 묻는 한 번뿐이다(파일 상태·HEAD는 읽지 않는다).
+  // git은 저장소 맨 위 폴더를 묻는 한 번뿐이다(파일 상태·커밋은 읽지 않는다).
   assert.deepEqual(fake.calls.map((call) => call.command), [INSIDE]);
   assert.ok(fake.calls.every((call) => call.folder === dir && call.args.includes("--literal-pathspecs") && call.options.timeout === 5000));
 });
@@ -266,6 +266,12 @@ test("실제 git 저장소: 커밋 전 변경도 저장 → 안 바뀜 → 수�
   assert.equal(await changed(), true, "커밋된 수정");
   write("a.js", "one\n");
   assert.equal(await changed(), false, "내용이 처음으로 돌아오면 안 바뀜");
+  // 줄바꿈 변환(autocrlf)을 켠 채 체크아웃하면 같은 내용이 CRLF로 다시 쓰인다. 줄바꿈만 다른 것은 바뀐 것이 아니다.
+  git("add", "a.js");
+  fs.rmSync(path.join(repo, "a.js"));
+  git("-c", "core.autocrlf=true", "checkout", "--", "a.js");
+  assert.equal(fs.readFileSync(path.join(repo, "a.js"), "utf8"), "one\r\n", "시험 전제: 체크아웃이 CRLF로 썼다");
+  assert.equal(await changed(), false, "줄바꿈만 다른 파일은 안 바뀜");
   git("commit", "-q", "-a", "--amend", "--allow-empty", "-m", "rewritten");
   assert.equal(await changed(), false, "커밋 기록이 바뀌어도(리베이스 등) 내용만 본다");
   fs.rmSync(path.join(repo, "sub", "b.js"));

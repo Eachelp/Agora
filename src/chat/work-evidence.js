@@ -31,12 +31,13 @@ function cleanFiles(work) {
   return pairs.length ? pairs : null;
 }
 
-// 일반 파일의 내용 지문. 일반 파일이 아니거나(링크·폴더), 없거나, 너무 크거나, 읽을 수 없으면 null이다(고를 때 null은 지문이 달라진 것이다).
+// 일반 파일의 내용 지문(줄바꿈 CRLF·LF 차이는 무시). 일반 파일이 아니거나(링크·폴더), 없거나, 너무 크거나, 읽을 수 없으면 null이다(고를 때 null은 지문이 달라진 것이다).
 async function fingerprint(file) {
   try {
     const info = await fs.promises.lstat(file);
     if (!info.isFile() || info.size > MAX_BYTES) return null;
-    return crypto.createHash("sha1").update(await fs.promises.readFile(file)).digest("hex");
+    // 줄바꿈 변환(autocrlf)을 켠 체크아웃·리베이스가 같은 내용을 CRLF로 다시 쓰면 바뀐 것으로 보지 않도록 CRLF를 LF로 맞춘 뒤 지문을 만든다.
+    return crypto.createHash("sha1").update((await fs.promises.readFile(file)).toString("latin1").replace(/\r\n/g, "\n"), "latin1").digest("hex");
   } catch {
     return null;
   }
