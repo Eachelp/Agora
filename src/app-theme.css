@@ -132,7 +132,7 @@
   --ease: ease;
   --ease-out: ease-out;
 
-  /* 설정 창 글꼴 미리보기 카드(settings.js가 테마·글자 크기로 덮어 쓴다) */
+  /* 설정 창 글꼴 미리보기 카드: 색은 카드·글자색(7색)을 따르고, 글자 크기만 settings.js가 덮어 쓴다 */
   --preview-bg: var(--surface);
   --preview-ink: var(--ink);
   --preview-font-size: 12px;
