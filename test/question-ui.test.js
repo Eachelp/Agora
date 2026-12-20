@@ -83,7 +83,7 @@ function loadUi() {
     section("const questionCards = questionCard.createQuestionCards({", "const typingAgents"),
     section("const LIVE_DISPLAY_LIMIT_CHARS", "// --- 타이핑 표시 ---"),
     section("function handleRunEvent(", "// 방이 바쁜지."),
-    rendererDeclarations("roomIsBusy", "renderBusyControls", "makeStepsPanel", "addRunStep", "renderLiveSteps", "makeStepRow", "stepVerb"),
+    rendererDeclarations("roomIsBusy", "renderBusyControls", "makeStepsPanel", "addRunStep", "renderLiveSteps", "makeStepRow", "stepVerb", "makeDoneSteps", "formatWorkTime"),
     section("function buildSessionItem(", "function sessionMoreAnchor("),
     section("function applyFullState(", "// --- 이벤트 구독 ---"),
     section("window.chatApi.onUserQuestion?.(", "window.chatApi.onReset("),
@@ -338,4 +338,16 @@ test("카드가 떠 있는 동안 보낸 메시지가 대기열에 들어가도 
   ui.renderBusyControls();
   assert.equal(ui.queueRow.children.length, 2);
   assert.equal(ui.chatScroll.scrollTop, 300);
+});
+
+test("실행이 실패로 끝나면 끝나지 않은 단계는 실패로 접히고, 성공으로 끝나면 완료로 접힌다(run-end의 ok가 접기까지 이어진다)", () => {
+  const foldedStatuses = (ok) => {
+    const { ui } = loadUi();
+    ui.handleRunEvent(runStart());
+    ui.handleRunEvent({ sessionId: "room-a", runId: "r1", agentId: "claude", kind: "step", step: { id: "s1", type: "command", tool: null, target: "npm test", detail: null, status: "running" } });
+    ui.handleRunEvent({ sessionId: "room-a", runId: "r1", agentId: "claude", kind: "run-end", ok });
+    return ui.makeDoneSteps(ui.liveRuns.get("r1")).byClass("run-step-item").map((row) => row.dataset.stepStatus);
+  };
+  assert.deepEqual(foldedStatuses(false), ["failed"]);
+  assert.deepEqual(foldedStatuses(true), ["done"]);
 });

@@ -9,6 +9,7 @@ const { createStepTracker } = require("../src/chat/chat-run-steps");
 const { createLineParser } = require("../src/chat/chat-events");
 const { ChatRoom } = require("../src/chat/chat-room");
 const { makeAgent } = require("./reply-now-helpers.cjs");
+const { COMMAND_TAIL_CHARS } = require("../src/providers/output-events");
 
 const WORKSPACE = path.resolve("work", "proj");
 const stepOf = (event) => event && event.step;
@@ -137,6 +138,48 @@ test("실제 Codex 해석기: id 없는 명령의 시작과 끝이 한 단계로
   ]);
   assert.deepEqual(steps.map((step) => [step.target, step.status, step.detail]), [["npm test", "running", null], ["npm test", "failed", "종료 코드 1"]]);
   assert.equal(steps[0].id, steps[1].id);
+});
+
+// Claude에는 종료 코드가 없고 오류 꼬리가 2KB로 두 번 잘려 온다: 잘린 줄의 앞머리(Authorization:·Set-Cookie:)가 없으면 비밀값을 못 가린다.
+function claudeFailDetail(output) {
+  const steps = stepsFrom("claude", [
+    { type: "assistant", message: { content: [{ type: "tool_use", id: "toolu_big", name: "Bash", input: { command: "curl x" } }] } },
+    { type: "user", message: { content: [{ type: "tool_result", tool_use_id: "toolu_big", is_error: true, content: output }] } },
+  ]);
+  return steps[1].detail;
+}
+
+test("Claude 실패 꼬리가 2KB로 잘려 한 줄의 앞머리를 잃어도 그 조각은 까닭으로 쓰지 않는다", () => {
+  const cap = COMMAND_TAIL_CHARS;
+  const basic = "dXNlcjpwYXNzd29yZHNlY3JldHZhbHVlMDEyMzQ1Njc4OQ";
+  const cookie = "abcdefSECRETCOOKIEVALUE1234567890abcdefghij";
+  // 자르는 자리가 비밀값 한가운데에 놓이게 맞춘다: 비밀값 뒤 줄바꿈 하나와 y만 남기면 꼬리가 정확히 상한 길이다.
+  const cutInside = (head, secret) => `Exit code 22\n${"x".repeat(300)}\n${head}${secret}\n${"y".repeat(cap - 1 - 30)}`;
+  for (const [head, secret] of [["Authorization: Basic ", basic], ["Set-Cookie: session=", cookie]]) {
+    const detail = claudeFailDetail(cutInside(head, secret));
+    assert.ok(!detail.includes(secret.slice(-30)), `잘린 비밀값이 보인다: ${detail}`);
+    assert.match(detail, /^y+…?$/u, "잘린 줄을 건너뛰고 다음 온전한 줄을 쓴다");
+  }
+  assert.equal(claudeFailDetail("z".repeat(cap + 500)), "실패", "줄바꿈이 없으면 쓸 온전한 줄이 없다");
+  assert.equal(claudeFailDetail("Exit code 1\nboom"), "Exit code 1", "꼬리가 잘리지 않았으면 첫 줄이 까닭이다");
+});
+
+test("id 없는 끝은 같은 종류(명령·도구)의 열린 단계에만 붙는다", () => {
+  const observe = createStepTracker();
+  const ls = stepOf(observe({ kind: "command-started", command: "ls -la" }));
+  const read = stepOf(observe({ kind: "tool-started", tool: "read_file", target: "a.md" }));
+  const readEnd = stepOf(observe({ kind: "tool-finished", tool: "read_file", executionStatus: "OBSERVED" }));
+  assert.deepEqual([readEnd.id, readEnd.status, readEnd.target], [read.id, "done", "a.md"]);
+  const lsEnd = stepOf(observe({ kind: "command-finished", command: "ls -la", exitCode: 0 }));
+  assert.deepEqual([lsEnd.id, lsEnd.status], [ls.id, "done"]);
+});
+
+test("숫자 id도 시작과 끝이 이어지고, 이미 닫힌 id의 두 번째 끝은 단계를 다시 만들지 않는다", () => {
+  const observe = createStepTracker();
+  observe({ kind: "tool-started", tool: "Read", target: "a.md", toolUseId: 7 });
+  const end = stepOf(observe({ kind: "tool-finished", tool: "Read", toolUseId: 7, executionStatus: "OBSERVED" }));
+  assert.deepEqual([end.id, end.target, end.status], ["7", "a.md", "done"]);
+  assert.equal(observe({ kind: "tool-finished", tool: "Read", toolUseId: 7, executionStatus: "OBSERVED" }), null, "대상이 비어 화면의 줄을 덮어쓰지 않게 버린다");
 });
 
 // 러너 대신 emitEvent를 붙잡아 이벤트를 직접 흘리는 방(chat-repeat-failure.test.js와 같은 방식).

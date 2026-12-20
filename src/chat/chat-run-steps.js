@@ -11,6 +11,7 @@
 const path = require("node:path");
 const { redactSensitiveText } = require("./redact");
 const { finishFailed } = require("./chat-repeat-failure");
+const { COMMAND_TAIL_CHARS } = require("../providers/output-events");
 
 const MAX_TARGET = 160;
 const MAX_DETAIL = 80;
@@ -49,10 +50,19 @@ function firstLine(value) {
   return String(value || "").split(/\r?\n/).find((line) => line.trim()) || "";
 }
 
+// 실패 꼬리의 까닭 한 줄. 꼬리가 상한 길이면 앞이 잘렸을 수 있다: 첫 줄은 앞머리(Authorization:·Set-Cookie:)를 잃어 비밀값을 못 가리니 버리고 다음 온전한 줄을 쓴다.
+function failureLine(tail) {
+  const text = String(tail || "");
+  if (text.length < COMMAND_TAIL_CHARS) return firstLine(text);
+  const cut = text.indexOf("\n");
+  return cut < 0 ? "" : firstLine(text.slice(cut + 1));
+}
+
 // 실행 하나마다 하나를 만든다. 이벤트를 넘기면 단계 이벤트({ kind: "step", step })를, 단계와 무관한 이벤트면 null을 돌려준다.
 function createStepTracker({ workspace = null } = {}) {
   const open = new Map(); // id → 끝나지 않은 단계
-  const idless = []; // id 없이 시작한 명령(Codex)의 id, 먼저 시작한 순서
+  const idless = []; // id 없이 시작한 단계(Codex 명령, AGY 도구)의 { id, command }, 먼저 시작한 순서
+  const closed = new Set(); // 끝난 단계의 id: 같은 id의 두 번째 끝이 화면의 줄을 덮어쓰지 않게 한다
   let seq = 0;
 
   const make = (event, id, status, detail = null) => {
@@ -69,11 +79,12 @@ function createStepTracker({ workspace = null } = {}) {
     };
   };
 
-  // 같은 id의 끝: 시작 때의 대상은 그대로 두고 상태와 까닭만 바꾼다. id가 없으면 같은 명령의 먼저 시작한 단계에 붙인다.
+  // 같은 id의 끝: 시작 때의 대상은 그대로 두고 상태와 까닭만 바꾼다. id가 없으면 같은 종류(명령·도구)에서 같은 명령의 먼저 시작한 단계에 붙인다.
   const idOfStarted = (event) => {
-    if (event.toolUseId) return open.has(event.toolUseId) ? event.toolUseId : null;
-    const at = idless.findIndex((id) => !event.command || open.get(id).target === clean(event.command, MAX_TARGET));
-    return at < 0 ? null : idless.splice(at, 1)[0];
+    if (event.toolUseId) return open.has(String(event.toolUseId)) ? String(event.toolUseId) : null;
+    const command = event.kind.startsWith("command");
+    const at = idless.findIndex((entry) => entry.command === command && (!event.command || open.get(entry.id).target === clean(event.command, MAX_TARGET)));
+    return at < 0 ? null : idless.splice(at, 1)[0].id;
   };
 
   return function observe(event) {
@@ -82,17 +93,19 @@ function createStepTracker({ workspace = null } = {}) {
       const id = event.toolUseId ? String(event.toolUseId) : `s${++seq}`;
       const step = make(event, id, "running");
       open.set(id, step);
-      if (!event.toolUseId) idless.push(id);
+      if (!event.toolUseId) idless.push({ id, command: event.kind.startsWith("command") });
       return { kind: "step", step };
     }
     if (event.kind !== "tool-finished" && event.kind !== "command-finished") return null;
     const failed = finishFailed(event);
     const reason = failed
-      ? (Number.isInteger(event.exitCode) && event.exitCode !== 0 ? `종료 코드 ${event.exitCode}` : "") || clean(firstLine(event.stderrTail || event.errorTail), MAX_DETAIL) || "실패"
+      ? (Number.isInteger(event.exitCode) && event.exitCode !== 0 ? `종료 코드 ${event.exitCode}` : "") || clean(failureLine(event.stderrTail || event.errorTail), MAX_DETAIL) || "실패"
       : null;
     const id = idOfStarted(event);
     const started = id === null ? null : open.get(id);
     open.delete(id);
+    if (started) closed.add(id);
+    else if (event.toolUseId && closed.has(String(event.toolUseId))) return null;
     // 시작을 못 본 끝(첫 이벤트를 놓친 경우)도 보일 것이 있으면 단계로 남긴다. 보일 것이 없는 끝(Claude의 짝 없는 결과)은 버린다.
     if (!started && !(event.command || event.target || event.tool)) return null;
     const step = started

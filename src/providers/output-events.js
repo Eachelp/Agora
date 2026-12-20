@@ -127,4 +127,5 @@ module.exports = {
   toolStarted,
   toolFinished,
   isCommandTool,
+  COMMAND_TAIL_CHARS,
 };
