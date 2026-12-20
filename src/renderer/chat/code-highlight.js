@@ -4,7 +4,8 @@
 
 // 언어 이름(별칭·대소문자 무시)에 맞는 규칙. 모르는 언어는 null이라 칠하지 않는다.
 // line: 줄 주석 시작, block: 블록 주석 [시작, 끝], quotes: 따옴표(긴 것부터), keywords: 공백으로 나눈 목록,
-// word: 낱말 정규식 원문, ci: 키워드의 대소문자 무시, spaced: 줄 주석 앞이 공백·구분자여야 함(sh의 $#), markup: 태그 안만 본다.
+// word: 낱말 정규식 원문, ci: 키워드의 대소문자 무시, spaced: 줄 주석 앞이 공백·구분자여야 함(sh의 $#), markup: 태그 안만 본다,
+// escape: 문자열 안 이스케이프 글자(기본 역슬래시), raw: 이스케이프가 없는 따옴표(sh·PowerShell의 작은따옴표).
 function codeLanguageRules(lang) {
   switch (String(lang || "").toLowerCase()) {
     case "js": case "javascript": case "jsx": case "mjs": case "cjs": case "ts": case "typescript": case "tsx":
@@ -19,10 +20,17 @@ function codeLanguageRules(lang) {
       };
     case "json":
       return { line: [], block: null, quotes: ["\""], keywords: "true false null" };
-    case "sh": case "bash": case "shell": case "zsh": case "powershell": case "ps1": case "pwsh":
+    case "sh": case "bash": case "shell": case "zsh":
       return {
-        line: ["#"], block: null, quotes: ["\"", "'"], spaced: true,
-        keywords: "if then else elif elseif fi for foreach while until do done case esac in select function return exit export local readonly unset shift break continue param switch try catch finally throw trap $true $false $null",
+        line: ["#"], block: null, quotes: ["\"", "'"], spaced: true, raw: "'",
+        keywords: "if then else elif fi for while until do done case esac in select function return exit export local readonly unset shift break continue trap",
+      };
+    case "powershell": case "ps1": case "pwsh":
+      // 낱말은 Get-Thing·ForEach-Object처럼 하이픈으로 이은 이름을 하나로 봐서, 대소문자를 가려도 이름 속 ForEach가 키워드로 칠해지지 않는다.
+      return {
+        line: ["#"], block: ["<#", "#>"], quotes: ["\"", "'"], spaced: true, ci: true, escape: "`", raw: "'",
+        keywords: "if else elseif for foreach while until do switch function return exit break continue param try catch finally throw trap in $true $false $null",
+        word: "[A-Za-z_$][\\w$]*(?:-[A-Za-z_][\\w$]*)*",
       };
     case "css":
       return {
@@ -49,12 +57,14 @@ function codeMatchAt(pattern, code, i) {
   return match ? match[0] : "";
 }
 
-// 여는 따옴표(i)에서 문자열이 끝나는 자리. 역슬래시 다음 글자는 건너뛰고, 여러 줄 문자열(삼중 따옴표·백틱)이 아니면 줄 끝에서 멈춘다.
-function codeStringEnd(code, i, quote) {
+// 여는 따옴표(i)에서 문자열이 끝나는 자리. 이스케이프 글자(규칙의 escape, 기본 역슬래시) 다음 글자는 건너뛰고(raw 따옴표는 이스케이프가 없다),
+// 여러 줄 문자열(삼중 따옴표·백틱)이 아니면 줄 끝에서 멈춘다.
+function codeStringEnd(code, i, quote, rules) {
   const multiline = quote.length === 3 || quote === "`";
+  const escape = quote === rules.raw ? "" : rules.escape || "\\";
   let j = i + quote.length;
   while (j < code.length) {
-    if (code[j] === "\\") j += 2;
+    if (escape && code[j] === escape) j += 2;
     else if (code.startsWith(quote, j)) return j + quote.length;
     else if (code[j] === "\n" && !multiline) return j;
     else j++;
@@ -80,7 +90,7 @@ function codeTokenAt(scan, i) {
     return { type: "comment", end: close < 0 ? code.length : close + rules.block[1].length };
   }
   const quote = rules.quotes.find((open) => code.startsWith(open, i));
-  if (quote) return { type: "string", end: codeStringEnd(code, i, quote) };
+  if (quote) return { type: "string", end: codeStringEnd(code, i, quote, rules) };
   const number = codeMatchAt(scan.number, code, i);
   if (number) return { type: "number", end: i + number.length };
   const word = codeMatchAt(scan.word, code, i);

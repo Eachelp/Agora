@@ -107,11 +107,13 @@ test("창을 띄울 때의 어두운 바탕색은 어두운 --page와 같다", (
   assert.equal(windowBackground({ shouldUseDarkColors: true }), dark.page);
 });
 
-test("코드 강조 색(--syn-*)이 코드 바탕 위에서 4.5:1 이상이다(밝게는 바탕이 글자색에서 만들어져 테마마다 잰다)", () => {
+test("코드 강조 색(--syn-*)이 코드 바탕 위에서 4.5:1 이상이다(두 모드가 한 벌을 쓰고, 밝게는 바탕이 글자색에서 만들어져 테마마다·옅은 쪽 끝 글자색으로 잰다)", () => {
   assert.match(lightRoot, /--code-bg:\s*color-mix\(in srgb, var\(--ink\) 88%, #000000\);/);
-  const pairs = (block, bg, prefix) => ["comment", "string", "number", "keyword"].map((kind) => [`${prefix}syn-${kind}`, token(block, `syn-${kind}`), bg]);
-  const found = shortfalls(pairs(darkRoot, token(darkRoot, "code-bg"), "어둡게 "));
-  for (const [theme, colors] of Object.entries(LIGHT_THEMES)) Object.assign(found, shortfalls(pairs(lightRoot, mix(colors.ink, 0.88, "#000000"), `${theme} `)));
+  assert.doesNotMatch(darkRoot, /--syn-/);
+  const pairs = (bg, prefix) => ["comment", "string", "number", "keyword"].map((kind) => [`${prefix}syn-${kind}`, token(lightRoot, `syn-${kind}`), bg]);
+  const found = shortfalls(pairs(token(darkRoot, "code-bg"), "어둡게 "));
+  // 사용자 글자색은 제한이 없다. 흰 바탕에서 7.56:1인 옅은 쪽 끝(#4b5563)에서 만든 바탕에서도 칠한 글이 읽혀야 한다.
+  const grounds = { ...Object.fromEntries(Object.entries(LIGHT_THEMES).map(([theme, colors]) => [theme, colors.ink])), "밝게 옅은 쪽 끝 글자색": "#4b5563" };
+  for (const [theme, ink] of Object.entries(grounds)) Object.assign(found, shortfalls(pairs(mix(ink, 0.88, "#000000"), `${theme} `)));
   assert.deepEqual(found, {});
-  for (const kind of ["comment", "string", "number", "keyword"]) assert.ok(token(darkRoot, `syn-${kind}`) && token(lightRoot, `syn-${kind}`), `--syn-${kind}`);
 });

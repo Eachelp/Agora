@@ -8,8 +8,10 @@ const vm = require("node:vm");
 const { chatRendererScripts } = require("./source-helpers.cjs");
 const { makeUiDocument } = require("./regress-ui-dom.cjs");
 
+const copied = [];
+
 function load() {
-  const context = { document: makeUiDocument(), navigator: { clipboard: { writeText: async () => {} } }, setTimeout() {} };
+  const context = { document: makeUiDocument(), navigator: { clipboard: { writeText: async (text) => { copied.push(text); } } }, setTimeout() {} };
   vm.createContext(context);
   const scripts = chatRendererScripts();
   for (const file of ["src/renderer/chat/code-highlight.js", "src/renderer/chat/messages.js"]) {
@@ -46,11 +48,30 @@ test("json: 문자열·숫자(지수)·true/false/null", () => {
   ]);
 });
 
-test("sh·powershell: $#는 주석이 아니고, 따옴표 안의 #도 아니며, 줄 속 #부터 끝까지가 주석이다", () => {
+test("sh: $#는 주석이 아니고, 따옴표 안의 #도 아니며, 줄 속 #부터 끝까지가 주석이다", () => {
   assert.deepEqual(marks('echo $# "a # b" # 진짜\nif [ -f x ]; then ls; fi', "bash"), [
     'string:"a # b"', "comment:# 진짜", "keyword:if", "keyword:then", "keyword:fi",
   ]);
+});
+
+test("sh: 작은따옴표 안에는 이스케이프가 없어 역슬래시 뒤의 따옴표가 문자열을 닫고, 큰따옴표 안의 \\\"는 이스케이프다", () => {
+  assert.deepEqual(marks("echo 'a\\' b 'c' \"d\\\"e\" f", "bash"), ["string:'a\\'", "string:'c'", 'string:"d\\"e"']);
+});
+
+test("powershell: 이스케이프는 백틱이고 역슬래시(Windows 경로)는 아니다", () => {
+  assert.deepEqual(marks('Set-Location "C:\\Users\\a\\"; $x = 1', "powershell"), ['string:"C:\\Users\\a\\"', "number:1"]);
+  assert.deepEqual(marks('"a`"b" 2', "pwsh"), ['string:"a`"b"', "number:2"]);
+  assert.deepEqual(marks("'a\\' 'it''s' 3", "ps1"), ["string:'a\\'", "string:'it''s'", "number:3"]);
+});
+
+test("powershell: 키워드는 대소문자를 가리지 않고, 이름 속 낱말(ForEach-Object·Select-Object)은 키워드가 아니다", () => {
+  assert.deepEqual(marks("If ($True) { ForEach ($a In $b) { Param($c) } }", "powershell"), ["keyword:If", "keyword:$True", "keyword:ForEach", "keyword:In", "keyword:Param"]);
   assert.deepEqual(marks("$x = $true; function Get-Thing { param($a) }", "powershell"), ["keyword:$true", "keyword:function", "keyword:param"]);
+  assert.deepEqual(marks("Get-ChildItem -Filter a | ForEach-Object { $_ } | Select-Object Name", "powershell"), []);
+});
+
+test("powershell: <# ... #> 블록 주석은 안의 따옴표와 # 줄을 모두 삼킨다", () => {
+  assert.deepEqual(marks("<# it's\n.SYNOPSIS # a #>\nif ($a) { } # 끝", "powershell"), ["comment:<# it's\n.SYNOPSIS # a #>", "keyword:if", "comment:# 끝"]);
 });
 
 test("css: at 규칙·단위 붙은 숫자·색 코드·!important·주석·문자열, 식별자의 숫자는 그대로", () => {
@@ -84,7 +105,8 @@ test("어떤 입력이든 조각을 이으면 원문이고, 빈 조각이나 같
     py: ['"""닫히지 않은', "'a\\", "# 끝"],
     html: ["<", "<a", '<a href="x', "<!-- 열림", "a > b < c", "</"],
     css: ["#", "#12", "@", "!", "--x-1: 2px"],
-    bash: ["$", "#", "echo '열림", "${#a[@]}"],
+    bash: ["$", "#", "echo '열림", "${#a[@]}", "echo 'a\\"],
+    powershell: ["<#", "<# 열림", '"a`', "'열림", "$", "Get-", "Get-1"],
     sql: ["'열림", "-", "--", "/*"],
     json: ['{"a":', "-", "tru"],
   };
@@ -121,4 +143,11 @@ test("renderBlocks: 언어를 아는 코드 블록은 칠하고, 모르는 블�
   assert.equal(colored.textContent, "return 1;");
   assert.deepEqual(plain.children.filter((node) => node.className), []);
   assert.equal(plain.textContent, "- return 1;");
+});
+
+test("renderBlocks: 복사 단추는 칠하기 전의 원문을 복사한다", () => {
+  const container = ctx.document.createElement("div");
+  ctx.renderBlocks(container, [{ type: "fence", lang: "js", code: "return 1;" }]);
+  container.findAll((node) => node.className === "code-copy")[0].click();
+  assert.deepEqual(copied, ["return 1;"]);
 });
