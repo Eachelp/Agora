@@ -83,7 +83,7 @@ function loadUi() {
     section("const questionCards = questionCard.createQuestionCards({", "const typingAgents"),
     section("const LIVE_DISPLAY_LIMIT_CHARS", "// --- 타이핑 표시 ---"),
     section("function handleRunEvent(", "// 방이 바쁜지."),
-    rendererDeclarations("roomIsBusy", "renderBusyControls"),
+    rendererDeclarations("roomIsBusy", "renderBusyControls", "makeStepsPanel", "addRunStep", "renderLiveSteps", "makeStepRow", "stepVerb"),
     section("function buildSessionItem(", "function sessionMoreAnchor("),
     section("function applyFullState(", "// --- 이벤트 구독 ---"),
     section("window.chatApi.onUserQuestion?.(", "window.chatApi.onReset("),

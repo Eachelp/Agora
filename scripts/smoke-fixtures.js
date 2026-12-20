@@ -246,6 +246,25 @@ async function createFixtures(theme = "default") {
     run("status", { label: "생각 중" }),
     run("delta", { text: "요약하면 다음과 같습니다.\n1. 표와 코드 블록은 통과했습니다." }),
   ];
+  // 작업 단계 표시: 단계가 쌓이는 실행 중 초안과, 그 뒤에 답이 온 실행(단계가 닫힌 목록으로 접힌다).
+  const stepRun = (runId, kind, extra = {}) => ["chat:run-event", { sessionId: ROOM, runId, agentId: runId === "run-steps" ? "codex" : "claude", kind, ...extra }];
+  const step = (runId, id, type, target, status, detail = null) => stepRun(runId, "step", { step: { id, type, tool: null, target, detail, status } });
+  const stepEvents = [
+    // 질문에 답해 카드가 사라진 뒤 이어서 일하는 모습(카드가 남아 있으면 대화 영역이 좁아 두 말풍선이 한 화면에 안 든다).
+    ["chat:user-question", { sessionId: ROOM, question: { ...liveEvents.find(([channel]) => channel === "chat:user-question")[1].question, status: "answered" } }],
+    stepRun("run-steps", "run-start", { model: "opus", effort: "high" }),
+    step("run-steps", "s1", "read", "src/renderer/chat/live-runs.js", "done"),
+    step("run-steps", "s2", "search", "createStepTracker", "done"),
+    step("run-steps", "s3", "edit", "src/chat.css", "done"),
+    step("run-steps", "s4", "command", "node tools/isolated.js --cwd D:/Projects/Agora-codepet-2026-12/wt/p4-d -- node --test test/run-steps-ui.test.js test/chat-run-steps.test.js", "running"),
+    stepRun("run-steps-done", "run-start", { model: "opus", effort: "high" }),
+    step("run-steps-done", "d1", "read", "src/chat/room/response-turn.js", "done"),
+    step("run-steps-done", "d2", "command", "npm test", "failed", "종료 코드 1"),
+    step("run-steps-done", "d3", "edit", "src/chat/chat-run-steps.js", "done"),
+    stepRun("run-steps-done", "run-end", { ok: true }),
+    ["chat:message", { sessionId: ROOM, message: { id: "m9", authorType: "agent", author: "claude", runId: "run-steps-done", ts: at(10),
+      text: "시험이 한 번 실패해서 단계 형식을 고친 뒤 다시 통과했습니다.", agentMeta: { model: "opus", effort: "high" } } }],
+  ];
   const handlers = {
     "chat:state": () => ({ ok: true, ...state }),
     "chat:providers:refresh": () => ({ ok: true, ...providerPayload }),
@@ -260,7 +279,7 @@ async function createFixtures(theme = "default") {
   };
   // API 모드를 끈 뒤 main이 밀어 주는 참가자 목록.
   const cliModeEvents = [["chat:agents", { sessionId: ROOM, agents: cliAgents }]];
-  return { handlers, liveEvents, cliModeEvents };
+  return { handlers, liveEvents, stepEvents, cliModeEvents };
 }
 
 module.exports = { CUSTOM_UI_THEME, createFixtures };

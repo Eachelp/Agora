@@ -103,11 +103,12 @@ function handleRunEvent(payload) {
     const noticeEl = document.createElement("div");
     noticeEl.className = "live-notice";
     noticeEl.hidden = true;
-    bubble.append(statusEl, textEl, noticeEl);
+    const live = { item, statusEl, textEl, noticeEl, nameEl, agentId, metaText: liveMetaText, text: "", displayTrimmed: false, waiting: false, savedStatus: "",
+      steps: [], stepsOpen: false, startedAt: Date.now(), endedAt: null, ok: true };
+    bubble.append(makeStepsPanel(live), statusEl, textEl, noticeEl);
     body.append(meta, bubble);
     item.append(avatar, body);
     messageList.append(item);
-    const live = { item, statusEl, textEl, noticeEl, nameEl, agentId, metaText: liveMetaText, text: "", displayTrimmed: false, waiting: false, savedStatus: "" };
     liveRuns.set(runId, live);
     syncLiveWaiting(live);
     scrollToBottom();
@@ -132,12 +133,18 @@ function handleRunEvent(payload) {
     }
     setLiveStatus(live, "");
     scrollToBottom();
+  } else if (kind === "step") {
+    const stick = isNearBottom();
+    addRunStep(live, payload.step);
+    scrollToBottom(stick);
   } else if (kind === "run-discard") {
     // 결과 메시지 없이 끝난 실행(중지·취소·승인 뒤 재실행)의 초안은 그냥 거둔다.
     live.item.remove();
     liveRuns.delete(runId);
   } else if (kind === "run-end") {
-    // 정식 메시지(성공 답변 또는 실패 기록)가 곧 도착해 이 초안을 대체합니다.
+    // 정식 메시지(성공 답변 또는 실패 기록)가 곧 도착해 이 초안을 대체합니다. 작업 시간은 여기까지 잰다.
+    live.endedAt = Date.now();
+    live.ok = Boolean(payload.ok);
     // 실패했다고 해서 여기서 지우면 중간 출력이 화면에서 사라지므로 그대로 둡니다.
     setLiveStatus(live, payload.ok ? "" : "실행이 끝났습니다. 결과를 정리합니다…");
   }

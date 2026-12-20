@@ -2381,6 +2381,110 @@ textarea:focus-visible {
   display: none;
 }
 
+/* --- 작업 단계 표시: 실행 중 최근 3단계, 답이 온 뒤에는 닫힌 "N단계 작업함" --- */
+.run-steps-live {
+  margin-bottom: 6px;
+}
+
+.run-steps-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.run-step-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 2px 0;
+  font-size: var(--fs-11);
+  color: var(--muted);
+}
+
+.run-step-status {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--muted);
+}
+
+.run-step-item.is-running .run-step-status {
+  background: var(--accent);
+  animation: await-pulse 1.6s ease-in-out infinite;
+}
+
+.run-step-item.is-done .run-step-status {
+  background: var(--ok);
+}
+
+.run-step-item.is-failed .run-step-status {
+  background: var(--danger);
+}
+
+.run-step-verb {
+  flex: none;
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+
+.run-step-target {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: Consolas, "D2Coding", monospace;
+}
+
+.run-step-detail {
+  flex: none;
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.run-step-item.is-failed .run-step-detail {
+  color: var(--danger-ink);
+}
+
+.run-steps-toggle {
+  margin-top: 2px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: var(--fs-11);
+  color: var(--accent);
+}
+
+.run-steps-toggle:hover {
+  text-decoration: underline;
+}
+
+.run-steps-done {
+  margin-bottom: 6px;
+  font-size: var(--fs-11);
+  color: var(--muted);
+}
+
+.run-steps-done-summary {
+  cursor: pointer;
+}
+
+.run-steps-done[open] > .run-steps-done-summary {
+  margin-bottom: 4px;
+}
+
+.run-steps-fail-pill {
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: var(--radius-pill);
+  background: var(--danger-soft);
+  color: var(--danger-ink);
+}
+
 /* --- 실패한 실행: 원인 구분과 중간 출력 보존 --- */
 .failure-headline {
   font-weight: 600;

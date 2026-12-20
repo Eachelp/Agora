@@ -693,14 +693,18 @@ function appendMessageItem(item) {
 
 function appendMessage(message) {
   const stick = isNearBottom();
-  // 같은 runId의 라이브 초안이 있으면 정식 메시지로 대체합니다.
+  // 같은 runId의 라이브 초안이 있으면 정식 메시지로 대체합니다. 그 실행의 작업 단계는 접어서 답 위에 남긴다.
+  let doneSteps = null;
   if (message.runId && liveRuns.has(message.runId)) {
     const live = liveRuns.get(message.runId);
+    doneSteps = makeDoneSteps(live);
     live.item.remove();
     liveRuns.delete(message.runId);
   }
   chatMessages.push(message);
-  appendMessageItem(renderMessage(message));
+  const item = renderMessage(message);
+  if (doneSteps) item.querySelector(".body").insertBefore(doneSteps, item.querySelector(".bubble"));
+  appendMessageItem(item);
   scrollToBottom(stick || message.authorType === "user");
 }
 
