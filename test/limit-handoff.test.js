@@ -75,6 +75,20 @@ test("누르면 같은 요청이 그 참가자 한 명에게만, 첨부·스킬�
   assert.ok(room.messages.some((message) => message.author === "codex" && message.text === "codex 답"));
 });
 
+test("같은 제안은 한 번만 보낸다(방을 옮겼다 돌아와 다시 눌러도 같은 요청이 두 번 가지 않는다)", async () => {
+  const { room, calls } = makeRoom({ claude: [LIMITED] });
+  room.sendUserMessage("@claude 해 줘");
+  await settle(room);
+  const [notice] = noticesOf(room);
+  assert.deepEqual(room.sendLimitHandoff(notice.id), { ok: true });
+  const again = room.sendLimitHandoff(notice.id);
+  assert.equal(again.ok, false);
+  assert.match(again.error, /이미 넘긴/);
+  await settle(room);
+  assert.equal(room.messages.filter((message) => message.authorType === "user").length, 2);
+  assert.deepEqual(calls, ["claude", "codex"]);
+});
+
 test("제안하지 않는 경우: 모두를 부른 메시지, 둘 이상을 부른 메시지, 넘길 참가자가 없을 때", async () => {
   const cases = [
     ["멘션 없는 메시지(전원이 이미 받았다)", "이거 봐줘", makeAgents()],

@@ -41,11 +41,13 @@ class LimitHandoffMethods {
     const notice = this.messages.find((message) => message.id === noticeId && message.limitHandoff);
     const request = notice && this.messages.find((message) => message.id === notice.limitHandoff.requestId && message.authorType === "user");
     if (!request) return { ok: false, error: "넘길 요청을 찾을 수 없습니다." };
+    if (this.limitHandoffSent.has(noticeId)) return { ok: false, error: "이미 넘긴 요청입니다." };
     const { fromAgentId, toAgentId } = notice.limitHandoff;
     const target = this.findAgent(toAgentId);
     if (!target || !target.available || target.enabled === false) {
       return { ok: false, error: "넘길 참가자를 사용할 수 없습니다." };
     }
+    this.limitHandoffSent.add(noticeId);
     this.sendUserMessage({
       text: retargetMention(request.text, this.agents, fromAgentId, toAgentId),
       attachments: request.attachments || [],

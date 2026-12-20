@@ -62,6 +62,7 @@ const INVOKE = Object.freeze({
   DISCUSSION_SUMMARIZE: "chat:discussion:summarize",
   RUN_LOG_OPEN_FOLDER: "chat:run-log:open-folder",
   MESSAGE_HANDOFF: "chat:message:handoff",
+  LIMIT_HANDOFF: "chat:limit-handoff",
   APPROVAL_RESPOND: "chat:approval:respond",
   QUESTION_ANSWER: "chat:question:answer",
   QUESTION_CANCEL: "chat:question:cancel",
@@ -178,6 +179,7 @@ contextBridge.exposeInMainWorld("chatApi", {
     ipcRenderer.invoke(INVOKE.RUN_LOG_OPEN_FOLDER, { sessionId }),
   handoffMessage: (sessionId, targetAgentId, messageId, intent) =>
     ipcRenderer.invoke(INVOKE.MESSAGE_HANDOFF, { sessionId, targetAgentId, messageId, intent }),
+  limitHandoff: (sessionId, messageId) => ipcRenderer.invoke(INVOKE.LIMIT_HANDOFF, { sessionId, messageId }),
   approvalRespond: (sessionId, approvalId, decision) =>
     ipcRenderer.invoke(INVOKE.APPROVAL_RESPOND, { sessionId, approvalId, decision }),
 

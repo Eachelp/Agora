@@ -386,6 +386,7 @@ function renderMessage(message) {
       actions.append(btn);
       bubble.append(actions);
     }
+    if (message.limitHandoff) bubble.append(makeLimitHandoffActions(message));
     item.append(bubble);
     return item;
   }

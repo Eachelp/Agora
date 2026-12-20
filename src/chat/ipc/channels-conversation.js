@@ -185,6 +185,17 @@ function registerConversationChannels(ctx) {
     })
   );
 
+  // 한도 넘기기 제안의 [넘기기](room/limit-handoff.js). 화면은 제안 메시지 id만 보내고 원 요청·대상은 방의 기록으로 다시 찾는다.
+  ctx.ipcMain.handle(
+    "chat:limit-handoff",
+    ctx.wrap(async ({ sessionId, messageId }) => {
+      ctx.requireWritableSession(sessionId);
+      const result = ctx.getRoom(sessionId).sendLimitHandoff(String(messageId || ""));
+      if (result.ok === false) throw new Error(result.error);
+      return {};
+    })
+  );
+
   ctx.ipcMain.handle(
     "chat:approval:respond",
     ctx.wrap(async ({ sessionId, approvalId, decision }) => {
