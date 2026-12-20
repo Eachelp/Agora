@@ -113,11 +113,33 @@ function hasLegacyRoleMention(text) {
   return false;
 }
 
+// text에서 fromId를 부른 자리마다 별칭만 toId의 첫 별칭으로 바꾼다(한도에 걸린 참가자 대신 다른 참가자에게 같은 요청을 보낼 때).
+// 호출을 읽는 규칙은 parseMentions와 같고(코드·이메일 속 @는 건드리지 않는다), 조사는 남긴다. 글은 NFC로 돌려준다.
+function retargetMention(text, agents, fromId, toId) {
+  const source = maskNonCallingText(text);
+  const original = String(text || "").normalize("NFC");
+  const from = agents.find((agent) => agent.id === fromId);
+  const to = agents.find((agent) => agent.id === toId);
+  const replacement = to?.aliases?.[0] || toId;
+  let result = "";
+  let cursor = 0;
+  for (const match of source.matchAll(MENTION_PATTERN)) {
+    const previous = match.index > 0 ? source[match.index - 1] : "";
+    if (previous && /[\p{L}\p{N}_@-]/u.test(previous)) continue;
+    const alias = (from?.aliases || []).find((candidate) => tokenMatchesAlias(match[1], candidate));
+    if (!alias) continue;
+    result += original.slice(cursor, match.index) + `@${replacement}${match[1].slice(alias.length)}`;
+    cursor = match.index + match[0].length;
+  }
+  return result + original.slice(cursor);
+}
+
 module.exports = {
   hasGroupMention,
   hasLegacyRoleMention,
   parseMentions,
   resolveStageTargets,
+  retargetMention,
   tokenMatchesAlias,
   maskNonCallingText,
 };

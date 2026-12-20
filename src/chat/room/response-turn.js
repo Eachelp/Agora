@@ -487,6 +487,8 @@ class ResponseTurnMethods {
       runId,
       agentMeta: responseAgentMeta,
     });
+    // 한도 제안은 한도 오류 말풍선 뒤에 와야 한다(noteRateLimitedRun은 말풍선보다 앞이라 여기서 따로 부른다).
+    if (result?.rateLimited) this.proposeLimitHandoff(agent, context);
     return {
       ok: false,
       stopReason: result?.stopReason || (result?.outputLimited ? "OUTPUT_LIMITED" : result?.timedOut ? "TIMED_OUT" : "TRANSPORT_FAILED"),
