@@ -192,8 +192,6 @@ const settings = {
   ],
   usage,
   geminiKey: { source: "agora" },
-  anchorMind: { enabled: false, folder: "", startCommand: "", stopCommand: "",
-    status: { enabled: false, state: "off", reason: null, serverVersion: null, versionWarning: null, deprecationWarning: null } },
   // 선택 기능은 모두 꺼진 기본값(main의 getSettingsData가 보내는 것과 같은 길)이다.
   ...optionalState({}),
 };

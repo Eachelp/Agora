@@ -83,7 +83,7 @@ test("main.js는 키 저장·지우기·상태와 전체 지우기를 Gemini 공
   assert.match(main, /else if \(input\?\.action === "clear"\) await geminiApi\.clearKey\(\);/);
   assert.match(main, /geminiKey: await geminiApi\.keyStatus\(\{ refresh: refreshGeminiKey \}\),/);
   assert.match(main, /data: await getSettingsData\(\{ refreshGeminiKey: true \}\),/, "설정 창을 열 때는 출처를 다시 읽는다");
-  const wipe = main.slice(main.indexOf('ipcMain.handle("settings:wipe-all"'), main.indexOf('ipcMain.handle("settings:anchormind"'));
+  const wipe = main.slice(main.indexOf('ipcMain.handle("settings:wipe-all"'), main.indexOf('ipcMain.on("settings:minimize"'));
   assert.match(wipe, /await geminiApi\.clearKey\(\);/);
   assert.match(wipe, /await chatFeature\.refreshApiProvider\(\);/);
   assert.match(main, /credentials: \{ read: readCredential, write: writeCredential, delete: deleteCredential \}/);

@@ -13,7 +13,7 @@ const OPTIONAL_FEATURES = [
       { key: "memoryEmbedUrl", label: "임베딩 서버 주소", placeholder: "http://127.0.0.1:11434/v1/embeddings" },
       { key: "memoryEmbedModel", label: "모델 이름", placeholder: "서버에 받아 둔 다국어 임베딩 모델 이름 (예: Ollama의 bge-m3)" },
     ],
-    note: "이 PC에서 도는 임베딩 서버(예: Ollama)가 필요하고, 주소는 localhost·127.0.0.1·[::1]만 쓸 수 있습니다. 기억 본문과 질문은 그 서버로만 보내며, 모델은 Agora가 내려받지 않습니다. 0.2초 안에 답이 없거나 서버가 꺼져 있으면 그 턴은 낱말 검색만 합니다. AnchorMind를 켠 프로젝트에는 쓰이지 않습니다. [연결 확인]은 화면에 적은 주소와 모델로 한 번 묻습니다.",
+    note: "이 PC에서 도는 임베딩 서버(예: Ollama)가 필요하고, 주소는 localhost·127.0.0.1·[::1]만 쓸 수 있습니다. 기억 본문과 질문은 그 서버로만 보내며, 모델은 Agora가 내려받지 않습니다. 0.2초 안에 답이 없거나 서버가 꺼져 있으면 그 턴은 낱말 검색만 합니다. [연결 확인]은 화면에 적은 주소와 모델로 한 번 묻습니다.",
     check: {
       run: (values) => api.embedCheck({ url: values.memoryEmbedUrl, model: values.memoryEmbedModel }),
       text: (response) => `연결됨 · ${response.dims}차원`,

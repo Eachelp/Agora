@@ -1380,15 +1380,9 @@ input[type="password"]:focus {
   width: 100%;
 }
 
-/* 기억 애드온·선택 기능 입력 칸은 폭이 넉넉해야 해서 한 줄에 하나씩 둔다(.color-grid는 두 칸이다). */
-.anchormind-fields,
+/* 선택 기능 입력 칸은 폭이 넉넉해야 해서 한 줄에 하나씩 둔다(.color-grid는 두 칸이다). */
 .optional-fields {
   grid-template-columns: 1fr;
-}
-
-/* 연결한 AnchorMind에 문제가 있거나 시험한 버전과 다를 때만 보인다(채팅 창 경고와 같은 색). */
-.inline-note.is-warning {
-  color: var(--warn-ink);
 }
 
 /* 선택 기능 구역: 기능마다 스위치 줄 하나와, 켰을 때만 생기는 입력 칸이 한 덩어리다. */
