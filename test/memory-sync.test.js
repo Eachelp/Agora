@@ -265,11 +265,17 @@ test("대체 레코드가 옛 판보다 먼저 들어와도 옛 판은 대체됨
 
   // 더 새로운 앱이 쓴 범위(v가 2인 줄)는 읽기 전용이다: 건드리지 않고 받지 않은 것으로 센다.
   const c = makeDevice(root, "cccccccc");
+  c.sync = (target = path.join(root, "shared")) => syncMemory({ store: c.store, projects: c.projects, folder: target, device: c.id, mode: "all", now: () => DAY });
   fs.mkdirSync(c.dir, { recursive: true });
-  fs.writeFileSync(path.join(c.dir, `${P}.jsonl`), `${JSON.stringify({ v: 2, ts: 1, op: "future" })}\n`);
+  fs.writeFileSync(path.join(c.dir, `${P}.jsonl`), `${JSON.stringify({ v: 1, ts: 1, op: "put", record: snapshot.records[0] })}\n${JSON.stringify({ v: 2, ts: 1, op: "future" })}\n`);
   const log = fs.readFileSync(path.join(c.dir, `${P}.jsonl`), "utf8");
   const done = c.store.importRecords(P, snapshot.records);
   assert.deepEqual(done, { applied: 0, rejected: 2 });
+  assert.equal(fs.readFileSync(path.join(c.dir, `${P}.jsonl`), "utf8"), log);
+  // 동기화도 그 범위는 읽지도 쓰지도 않는다: 자기 파일을 쓰지 않고, 받지 않은 기억으로 세지도 않는다.
+  const synced = await c.sync();
+  assert.deepEqual([synced.merged, synced.rejected, synced.written], [0, 0, 0]);
+  assert.equal(fs.existsSync(file(keyOf("배포"), c.id)), false);
   assert.equal(fs.readFileSync(path.join(c.dir, `${P}.jsonl`), "utf8"), log);
 });
 

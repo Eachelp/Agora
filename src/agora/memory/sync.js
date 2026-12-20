@@ -62,6 +62,7 @@ async function readSnapshot(file) {
 }
 
 async function mergeScope(store, { key, scope }, root, device, result) {
+  if (store.isReadOnly(scope)) return; // 더 새로운 앱이 쓴 범위는 읽지도 쓰지도 않는다(writeScopes도 같다).
   const dir = path.join(root, key);
   let entries;
   try {
@@ -90,6 +91,7 @@ const byAge = (a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1);
 // 이 기기가 아는 범위별 레코드 전부를 자기 파일 하나로 쓴다. 순서가 정해져 있고 쓴 때를 적지 않아, 바뀐 것이 없으면 파일을 다시 쓰지 않는다.
 async function writeScopes(store, scopes, root, device, result) {
   for (const { key, scope } of scopes) {
+    if (store.isReadOnly(scope)) continue;
     const records = store.list(scope).sort(byAge).map(stored);
     const dir = path.join(root, key);
     const file = path.join(dir, `${device}.json`);
