@@ -41,8 +41,8 @@ test("thread.started에서 세션 id를 꺼내고, 다른 줄이나 UUID가 아�
 
 const lines = (...entries) => `for (const line of ${JSON.stringify(entries)}) console.log(line);`;
 const ok = (id, text = "done") => lines(threadStarted(id), JSON.stringify({ type: "turn.started" }), finalMessage(text), JSON.stringify({ type: "turn.completed", usage: { input_tokens: 1, output_tokens: 1 } }));
-// 세션이 없어 곧바로 죽는 두 모양: 표준 오류에 글만 남기고 끝나기, JSON 오류 이벤트를 내고 끝나기.
-const missingStderr = "process.stderr.write('Error: thread/resume: no rollout found for thread id 6b33e44c\\n'); process.exit(1);";
+// 세션이 없어 곧바로 죽는 두 모양: 표준 오류에 글만 남기고 끝나기(codex-cli 0.177.3 실제 출력, 2026-12-20), JSON 오류 이벤트를 내고 끝나기.
+const missingStderr = "process.stderr.write('Error: thread/resume: thread/resume failed: no rollout found for thread id 830f4930-e377-4e43-9447-1e9519382e2a (code -32600)\\n'); process.exit(1);";
 const missingJson = `${lines(JSON.stringify({ type: "error", message: "no rollout found for thread id 6b33e44c" }), JSON.stringify({ type: "turn.failed", error: { message: "no rollout found for thread id 6b33e44c" } }))} process.exit(1);`;
 
 function codexFlow(t, scripts, { permissionMode = "chat" } = {}) {
@@ -116,37 +116,6 @@ test("실행기: UUID 모양이 아닌 thread_id는 세션 id로 싣지 않는�
   assert.equal(result.ok, true);
   assert.equal(result.cliSessionId, undefined);
   assert.equal(result.cliSession, undefined);
-});
-
-// 없는 스레드를 이어받으라 해도 codex exec resume이 오류 없이 새 스레드를 열 수 있다(그러면 thread.started가 다른 id를 낸다).
-// 그 스레드는 차이 프롬프트만 받아 참가자·규칙·프로젝트 맥락이 없으므로 그 답을 쓰지 않고 이어받기 실패로 본다.
-test("실행기: 이어받은 실행이 다른 thread_id를 내면(새 스레드가 열렸다) 이어받기 실패로 보고 전체 프롬프트로 새 세션을 한 번 더 만든다", async (t) => {
-  const OTHER_SESSION = "22222222-3333-4444-5555-666666666666";
-  const { seen, request } = codexFlow(t, [ok(NEW_SESSION, "차이만 본 답"), ok(OTHER_SESSION, "전체로 다시 한 답")]);
-  const result = await request(plan({ sessionId: SESSION, prompt: "차이" })).promise;
-  assert.equal(seen.length, 2);
-  assert.ok(seen[0].argv.includes("resume"));
-  assert.ok(!seen[1].argv.includes("resume") && seen[1].prompt.startsWith("전체"));
-  assert.equal(result.ok, true);
-  assert.equal(result.text, "전체로 다시 한 답");
-  assert.deepEqual(result.cliSession, { sessionId: OTHER_SESSION, lastMessageId: "m3", fingerprint: "fp" });
-});
-
-test("실행기: 다른 thread_id로 새 스레드가 열린 실행이 이미 일을 했으면 다시 돌리지 않고 실패로 돌려준다(그 답도 저장하지 않는다)", async (t) => {
-  const command = JSON.stringify({ type: "item.completed", item: { type: "command_execution", command: "ls", exit_code: 0, aggregated_output: "" } });
-  const { seen, request } = codexFlow(t, [`${lines(threadStarted(NEW_SESSION), command, finalMessage("답"))}`]);
-  const result = await request(plan({ sessionId: SESSION, prompt: "차이" })).promise;
-  assert.equal(seen.length, 1);
-  assert.equal(result.ok, false);
-  assert.equal(result.cliSession, undefined);
-});
-
-test("실행기: 같은 thread_id를 낸 이어받기는 그대로 성공이다(다른 id만 실패로 본다)", async (t) => {
-  const { seen, request } = codexFlow(t, [ok(SESSION)]);
-  const result = await request(plan({ sessionId: SESSION, prompt: "차이" })).promise;
-  assert.equal(seen.length, 1);
-  assert.equal(result.ok, true);
-  assert.equal(result.cliSession.sessionId, SESSION);
 });
 
 test("실행기: 세션이 없어 이어받기가 실패하면(표준 오류 글, JSON 오류 이벤트 두 모양) 전체 프롬프트로 새 세션을 한 번 더 만든다", async (t) => {

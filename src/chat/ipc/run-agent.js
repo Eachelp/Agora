@@ -154,14 +154,11 @@ function createRunAgent(ctx) {
 
       const hardOutputLimitBytes = ctx.resolveHardOutputLimit();
 
-      // 출력에서 읽은 CLI 세션 id(UUID 모양만). 방이 답을 기록한 뒤 저장한다. Codex는 이어받은 실행도 같은 thread_id를 내는데,
-      // 없는 스레드를 이어받으라 해도 오류 없이 새 스레드가 열릴 수 있다(다른 id). 그 스레드는 차이 프롬프트만 받아 머리(참가자·규칙·맥락)가 없으므로
-      // 그 답을 쓰지 않고 이어받기 실패로 돌려준다: withResumeFallback이 전체 프롬프트로 새로 돈다.
+      // 출력에서 읽은 CLI 세션 id(UUID 모양만). 방이 답을 기록한 뒤 저장한다. Codex는 이어받은 실행도 같은 thread_id를 내고,
+      // 없는 스레드를 이어받으면 새 스레드를 열지 않고 오류로 끝난다(codex-cli 0.177.3 "no rollout found for thread id", 종료 코드 1).
       let cliSessionId = null;
-      let lostResume = false;
       const onSessionId = (id) => {
-        if (agent.id === "codex" && cliSession?.resumeId && id !== cliSession.resumeId) lostResume = true;
-        else if (SESSION_ID_PATTERN.test(id)) cliSessionId = id;
+        if (SESSION_ID_PATTERN.test(id)) cliSessionId = id;
       };
       const harnessInvocation = {
         commandPath: record.commandPath,
@@ -188,8 +185,7 @@ function createRunAgent(ctx) {
       // 프로세스는 턴마다 새로 띄운다. 이어받기 대상 차례만 CLI 세션을 이어 붙인다(cliSession).
       const run = ctx.harnessAdapter.runTurn({ invocation: harnessInvocation });
       return {
-        promise: run.promise.then((ran) => {
-          const result = lostResume && ran.ok ? { ...ran, ok: false, error: "이어받을 Codex 스레드가 없어 새 스레드가 열렸습니다. 같은 요청을 다시 보내 주세요." } : ran;
+        promise: run.promise.then((result) => {
           const logPath = rawLog.close();
           // renderer에는 파일 시스템 경로를 보내지 않습니다(기존 보안 경계 유지).
           // 진단에는 파일 이름만 노출하고, 실제 경로는 main 프로세스에만 둡니다.
