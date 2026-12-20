@@ -27,7 +27,7 @@ const { createAppUpdates } = require("./app-updates");
 const { registerSessionEndTeardown } = require("./session-end");
 const { sendWhenLoaded } = require("./window-navigation");
 const { defaultAgoraHome } = require("./app-paths");
-const { optionalState, optionalPatch, memoryEmbedConfig, memoryConsolidateConfig, memorySyncConfig, registerOptionalChannels } = require("./optional-features");
+const { optionalState, optionalPatch, optionalFeatureOptions, registerOptionalChannels } = require("./optional-features");
 const {
   isLinuxAutoLaunchEnabled,
   setLinuxAutoLaunchEnabled,
@@ -160,20 +160,8 @@ const chatFeature = createChatFeature({
   chatAttentionOn: () => readSettings().chatAttention !== false,
   // 일반 대화의 Claude가 CLI 세션을 이어받는 스위치(settings.json의 chatCliSessions, 없으면 켜짐). 끄면 지금처럼 매번 새 실행이다.
   cliSessionsOn: () => readSettings().chatCliSessions !== false,
-  // 뜻으로 기억 찾기를 쓸 설정(선택 기능, 꺼져 있으면 null). 부를 때마다 읽어 설정 저장이 바로 반영된다.
-  memoryEmbedConfig: () => memoryEmbedConfig(readSettings()),
-  // AI 기억 정리를 쓸 설정(선택 기능, 꺼져 있으면 null). 기억 탭이 [지금 정리]를 보일지와 정리 채널이 읽는다.
-  memoryConsolidateConfig: () => memoryConsolidateConfig(readSettings()),
-  // 기억 동기화 폴더를 쓸 설정(선택 기능, 꺼져 있으면 null). 부를 때마다 읽어 설정 저장이 바로 반영된다.
-  memorySyncConfig: () => memorySyncConfig(readSettings()),
-  // 변경 파일 패널 스위치(선택 기능). 꺼져 있으면 채팅 쪽이 git 코드를 불러오지 않는다.
-  gitPanelOn: () => optionalState(readSettings()).gitPanel,
-  // 명령 실행기 스위치(선택 기능). 꺼져 있으면 채팅 쪽이 실행기 코드를 불러오지 않고 실행을 거절한다.
-  commandRunnerOn: () => optionalState(readSettings()).commandRunner,
-  // 내장 브라우저 스위치(선택 기능). 꺼져 있으면 채팅 쪽이 웹 뷰 코드를 불러오지 않고 열기를 거절한다.
-  browserPanelOn: () => optionalState(readSettings()).browserPanel,
-  // 기억의 작업 증거 스위치(선택 기능). 꺼져 있으면 기억 쪽이 git 코드를 불러오지 않는다.
-  memoryWorkEvidenceOn: () => optionalState(readSettings()).memoryWorkEvidence,
+  // 선택 기능의 스위치·설정 읽기 함수(부를 때마다 설정을 읽는다). 꺼진 기능의 코드는 채팅 쪽이 불러오지 않는다.
+  ...optionalFeatureOptions(readSettings),
   // 채팅 창 크기·위치·최대화는 settings.json의 chatWindow 칸에 둔다. 설정 저장(settings:save)은 보낸 칸만 합쳐 쓰므로 이 칸을 지우지 않는다.
   windowState: {
     read: () => readSettings().chatWindow,

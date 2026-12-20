@@ -134,7 +134,6 @@ test("도는 중에 기능을 끄면 명령을 끝낸다", () => {
 
 test("배선: main은 스위치와 화면 신호만 이어 주고, preload 채널이 채널 모듈과 맞고, 설정 표·CSS에 이 기능이 있다", () => {
   const main = readSource("src/main.js");
-  assert.match(main, /commandRunnerOn: \(\) => optionalState\(readSettings\(\)\)\.commandRunner,/);
   assert.match(main, /gitPanel: optionalState\(settings\)\.gitPanel,\n\s+commandRunner: optionalState\(settings\)\.commandRunner,/);
   assert.doesNotMatch(main, /command-runner/, "main.js는 실행기를 직접 불러오지 않는다");
   assert.doesNotMatch(readSource("src/chat/chat-ipc.js"), /command-runner/, "채널 모듈만 켜졌을 때 지연 require한다");

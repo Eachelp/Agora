@@ -9,7 +9,7 @@ const http = require("node:http");
 const os = require("node:os");
 const path = require("node:path");
 const vm = require("node:vm");
-const { optionalState, optionalPatch, memoryEmbedConfig, memoryConsolidateConfig, memorySyncConfig, registerOptionalChannels } = require("../src/optional-features");
+const { optionalState, optionalPatch, memoryEmbedConfig, memoryConsolidateConfig, memorySyncConfig, optionalFeatureOptions, registerOptionalChannels } = require("../src/optional-features");
 const { readSource } = require("./source-helpers.cjs");
 
 const DEFAULT_URL = "http://127.0.0.1:11434/v1/embeddings";
@@ -32,6 +32,19 @@ test("꺼짐: 설정을 처리해도 embed.js·consolidate.js를 불러오지 �
   assert.match(html, /<h2 id="optional-title">선택 기능<\/h2>/);
   assert.doesNotMatch(html, /memoryEmbed|memoryConsolidate|optional-memory/);
   assert.ok(html.indexOf('src="./settings-optional.js"') > 0 && html.indexOf('src="./settings-optional.js"') < html.indexOf('src="./settings.js"'), "settings.js보다 먼저 싣는다");
+});
+
+test("선택 기능 옵션: main이 넘기는 스위치·설정 읽기 함수는 부를 때마다 설정을 읽는다", () => {
+  let settings = {};
+  const options = optionalFeatureOptions(() => settings);
+  assert.deepEqual(Object.keys(options).sort(), ["browserPanelOn", "commandRunnerOn", "gitPanelOn", "memoryConsolidateConfig", "memoryEmbedConfig", "memorySyncConfig", "memoryWorkEvidenceOn"]);
+  assert.deepEqual([options.gitPanelOn(), options.commandRunnerOn(), options.browserPanelOn(), options.memoryWorkEvidenceOn()], [false, false, false, false]);
+  assert.deepEqual([options.memoryEmbedConfig(), options.memoryConsolidateConfig(), options.memorySyncConfig()], [null, null, null]);
+  settings = { gitPanel: true, commandRunner: true, browserPanel: true, memoryWorkEvidence: true, memoryEmbed: true, memoryEmbedModel: "m", memoryConsolidate: true, memoryConsolidateAgent: "claude", memorySync: true, memorySyncFolder: path.resolve("sync"), memorySyncDevice: "0a1b2c3d" };
+  assert.deepEqual([options.gitPanelOn(), options.commandRunnerOn(), options.browserPanelOn(), options.memoryWorkEvidenceOn()], [true, true, true, true]);
+  assert.deepEqual(options.memoryEmbedConfig(), { url: DEFAULT_URL, model: "m" });
+  assert.deepEqual(options.memoryConsolidateConfig(), { agent: "claude" });
+  assert.deepEqual(options.memorySyncConfig(), { folder: path.resolve("sync"), device: "0a1b2c3d", git: false });
 });
 
 test("기본값: 끔, 로컬 Ollama 주소, 빈 모델. 모양이 다른 칸은 기본값이다", () => {
@@ -250,9 +263,8 @@ test("구역(AI 기억 정리): 켜면 정리 담당 목록과 안내가 생기�
 
 test("배선: main.js는 얇은 호출만 하고, 설정 창·preload는 구역과 채널을 이어 준다", () => {
   const main = readSource("src/main.js");
-  assert.match(main, /const \{ optionalState, optionalPatch, memoryEmbedConfig, memoryConsolidateConfig, memorySyncConfig, registerOptionalChannels \} = require\("\.\/optional-features"\)/);
-  assert.match(main, /memoryEmbedConfig: \(\) => memoryEmbedConfig\(readSettings\(\)\)/);
-  assert.match(main, /memoryConsolidateConfig: \(\) => memoryConsolidateConfig\(readSettings\(\)\)/);
+  assert.match(main, /const \{ optionalState, optionalPatch, optionalFeatureOptions, registerOptionalChannels \} = require\("\.\/optional-features"\)/);
+  assert.match(main, /\.\.\.optionalFeatureOptions\(readSettings\),/);
   assert.doesNotMatch(main, /agora\/memory\/consolidate/, "main.js는 consolidate.js를 직접 불러오지 않는다");
   assert.match(main, /const optional = optionalPatch\(next, readSettings\(\)\);\n\s+if \(optional\.error\) return \{ ok: false, error: optional\.error \};\n\s+Object\.assign\(patch, optional\.patch\);/);
   assert.match(main, /\.\.\.optionalState\(settings\),/);

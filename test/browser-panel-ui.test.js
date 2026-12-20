@@ -209,7 +209,6 @@ test("배선: 겹치는 화면 네 곳이 chat.html에 있고, main은 스위치
   const html = readSource("src/chat.html");
   for (const id of ["popover", "doctor-backdrop", "approval-backdrop", "confirm-backdrop"]) assert.match(html, new RegExp(`id="${id}"`), id);
   const main = readSource("src/main.js");
-  assert.match(main, /browserPanelOn: \(\) => optionalState\(readSettings\(\)\)\.browserPanel,/);
   assert.match(main, /commandRunner: optionalState\(settings\)\.commandRunner,\n\s+browserPanel: optionalState\(settings\)\.browserPanel,/);
   assert.match(main, /electron: \{ ipcMain, dialog, BrowserWindow, shell, Notification, WebContentsView \}/);
   assert.doesNotMatch(main, /browser-view/, "main.js는 웹 뷰를 직접 불러오지 않는다");

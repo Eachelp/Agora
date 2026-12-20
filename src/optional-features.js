@@ -5,7 +5,14 @@ const path = require("node:path");
 
 // 설정 창 일반 탭 "선택 기능" 구역의 설정 키: 기본값, 저장할 때의 검사, 화면에 보내는 값, 기능이 읽는 설정, 구역의 IPC.
 // 기능마다 스위치 하나(기본 꺼짐)이고, 꺼진 기능의 코드는 불러오지 않는다: 켜진 기능을 쓰는 곳이 그때 require한다.
-// 기능을 더할 때는 DEFAULTS에 키를, optionalPatch에 검사를, 그 기능의 설정 읽기 함수를 이 파일에 더한다.
+// 기능을 더할 때 손대는 곳(memorySync·browserPanel을 본보기로):
+//   이 파일: DEFAULTS에 키, optionalPatch에 검사, 설정 읽기 함수(또는 스위치)를 더하고 optionalFeatureOptions에 잇는다.
+//   설정 창: settings-optional.js의 표에 구역을 더한다.
+//   IPC: chat-preload.js에 채널 이름·API를, src/chat/ipc/channels-*.js에 채널을 쓰고 chat-ipc.js의 registerIpcHandlers에 등록한다.
+//     창과 함께 끝낼 일은 창을 닫을 때와 화면을 새로 실을 때, 앱과 함께 끝낼 일은 shutdown에 건다.
+//   화면: src/renderer/ 패널 스크립트를 renderer/chat/shell.js(패널) 또는 memory.js(기억 탭)가 켜졌을 때만 싣는다.
+//     패널 스위치는 main.js의 getAppearancePayload로 화면에 보낸다.
+//   확인: scripts/smoke.js의 장면, test/optional-features.test.js와 그 기능의 ipc·ui 시험.
 
 const DEFAULTS = Object.freeze({
   memoryEmbed: false,
@@ -102,6 +109,27 @@ function memorySyncConfig(settings) {
   return memorySync && path.isAbsolute(folder) && DEVICE_ID.test(device) ? { folder, device, git } : null;
 }
 
+// main.js가 채팅 기능(createChatFeature)의 options에 펼쳐 넘기는 선택 기능의 스위치·설정 읽기 함수. 모두 부를 때마다 설정을 읽어 설정 저장이 바로 반영된다.
+// 꺼져 있으면 채팅 쪽이 그 기능의 코드를 불러오지 않는다(켜졌을 때 처음 쓰는 곳이 require한다).
+function optionalFeatureOptions(readSettings) {
+  return {
+    // 뜻으로 기억 찾기를 쓸 설정(꺼져 있으면 null).
+    memoryEmbedConfig: () => memoryEmbedConfig(readSettings()),
+    // AI 기억 정리를 쓸 설정(꺼져 있으면 null). 기억 탭이 [지금 정리]를 보일지와 정리 채널이 읽는다.
+    memoryConsolidateConfig: () => memoryConsolidateConfig(readSettings()),
+    // 기억 동기화 폴더를 쓸 설정(꺼져 있으면 null).
+    memorySyncConfig: () => memorySyncConfig(readSettings()),
+    // 변경 파일 패널 스위치. 꺼져 있으면 채팅 쪽이 git 코드를 불러오지 않는다.
+    gitPanelOn: () => optionalState(readSettings()).gitPanel,
+    // 명령 실행기 스위치. 꺼져 있으면 채팅 쪽이 실행기 코드를 불러오지 않고 실행을 거절한다.
+    commandRunnerOn: () => optionalState(readSettings()).commandRunner,
+    // 내장 브라우저 스위치. 꺼져 있으면 채팅 쪽이 웹 뷰 코드를 불러오지 않고 열기를 거절한다.
+    browserPanelOn: () => optionalState(readSettings()).browserPanel,
+    // 기억의 작업 증거 스위치. 꺼져 있으면 기억 쪽이 git 코드를 불러오지 않는다.
+    memoryWorkEvidenceOn: () => optionalState(readSettings()).memoryWorkEvidence,
+  };
+}
+
 // chooseFolder(제목)는 폴더 선택 대화 상자를 열어 고른 전체 경로(취소하면 null)를 돌려준다.
 function registerOptionalChannels(ipcMain, { chooseFolder } = {}) {
   // 뜻으로 기억 찾기 [연결 확인]: 화면에 적힌 주소와 모델로 한 번 묻고 차원 수를 돌려준다(저장 전에도 확인한다). embed.js는 이 단추를 눌렀을 때만 불러온다.
@@ -126,4 +154,4 @@ function registerOptionalChannels(ipcMain, { chooseFolder } = {}) {
   });
 }
 
-module.exports = { LOCAL_HOSTS, optionalState, optionalPatch, memoryEmbedConfig, memoryConsolidateConfig, memorySyncConfig, registerOptionalChannels };
+module.exports = { LOCAL_HOSTS, optionalState, optionalPatch, memoryEmbedConfig, memoryConsolidateConfig, memorySyncConfig, optionalFeatureOptions, registerOptionalChannels };

@@ -225,7 +225,6 @@ test("배선: 채널·preload·저장소 손잡이·종료 정리가 이어져 �
   assert.match(host, /ctx\.stopMemorySync\(\);/);
   assert.doesNotMatch(host.split("\n").slice(0, 70).join("\n"), /agora\/memory\/sync"/, "chat-ipc.js는 동기화 코어를 직접 불러오지 않는다");
   const main = readSource("src/main.js");
-  assert.match(main, /memorySyncConfig: \(\) => memorySyncConfig\(readSettings\(\)\)/);
   assert.match(main, /chatFeature\.memorySyncChanged\(\);/);
   assert.doesNotMatch(main, /agora\/memory\/sync/, "main.js는 동기화 코어를 직접 불러오지 않는다");
   assert.match(readSource("src/chat/ipc/channels-memory-sync.js"), /require\("\.\.\/\.\.\/agora\/memory\/sync"\)/);
