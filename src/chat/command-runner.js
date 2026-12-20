@@ -126,9 +126,11 @@ function startCommand({ sessionId, cwd, command, onUpdate, spawn = nodeSpawn, ki
   return {
     snapshot: () => ({ ...snap }),
     stop() {
-      if (!snap.running || stopped) return;
+      if (!snap.running) return;
       stopped = true;
+      // 거듭 불러도 kill은 부른다: 중복은 killTree가 거르고, 앱 종료 중에는 비동기 taskkill이 걸린 자식을 동기로 다시 끝내야 한다.
       kill(child, platform);
+      if (graceTimer) return;
       // 트리를 끝내도 close가 오지 않는 경우(끝내지 못한 손자가 파이프를 쥔 때)에도 "실행 중"에 갇히지 않게 한다.
       graceTimer = setTimeout(() => finish({ code: null, signal: null }), killGraceMs);
       graceTimer.unref();

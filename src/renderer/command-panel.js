@@ -56,7 +56,8 @@
   function sync() {
     if (state.sessionId === activeSessionId) return;
     state.sessionId = activeSessionId;
-    if (state.snapshot?.running) void window.chatApi.commandStop();
+    // 첫 갱신이 오기 전에 옮겨도 놓치지 않게 snapshot과 상관없이 보낸다(도는 명령이 없으면 main은 아무 일도 하지 않는다).
+    void window.chatApi.commandStop();
     Object.assign(state, { snapshot: null, error: "" });
     render();
   }

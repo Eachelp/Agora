@@ -119,6 +119,9 @@ test("패널을 닫았다 열어도 마지막 출력은 그대로이고, 방을 
   assert.equal(app.part("command-output").hidden, true, "이전 방의 끝나는 알림은 그리지 않는다");
   app.side.sync();
   assert.equal(app.calls.filter(([kind]) => kind === "stop").length, 1, "같은 방이면 다시 끝내지 않는다");
+  app.setSession("r3");
+  app.side.sync();
+  assert.equal(app.calls.filter(([kind]) => kind === "stop").length, 2, "첫 갱신이 오기 전에 옮겨 snapshot이 없어도 끝내라고 보낸다");
 });
 
 test("도는 중에 기능을 끄면 명령을 끝낸다", () => {

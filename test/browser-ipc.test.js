@@ -20,13 +20,14 @@ function makeApp(t, options = {}) {
   const handlers = new Map();
   const sent = [];
   const windowEvents = {};
+  const webEvents = {};
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "agora-browser-ipc-")));
   const electron = fakeElectron();
   const windows = [];
   class FakeBrowserWindow {
     constructor() {
       const window = fakeWindow();
-      Object.assign(this, window, { webContents: { ...window.webContents, send: (channel, payload) => sent.push([channel, payload]) } });
+      Object.assign(this, window, { webContents: { ...window.webContents, send: (channel, payload) => sent.push([channel, payload]), on: (name, handler) => { (webEvents[name] ||= []).push(handler); } } });
       this.on = (name, handler) => { (windowEvents[name] ||= []).push(handler); };
       for (const name of ["show", "focus", "restore", "once", "setMenuBarVisibility", "loadFile", "close"]) this[name] = () => {};
       this.isMinimized = () => false;
@@ -48,7 +49,7 @@ function makeApp(t, options = {}) {
     fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   });
   return {
-    feature, electron, windows, windowEvents,
+    feature, electron, windows, windowEvents, webEvents,
     invoke: (channel, input = {}) => handlers.get(channel)({}, input),
     updates: () => sent.filter(([channel]) => channel === "chat:browser:update").map(([, payload]) => payload),
   };
@@ -134,6 +135,17 @@ test("닫기와 창 닫기: 웹 뷰를 창에서 떼고 웹 내용을 닫으며,
   await app.invoke("chat:browser:go", { address: "example.com" });
   assert.equal(app.electron.views.length, 3);
   assert.deepEqual(next.children, [app.electron.views[2]], "새 창에 새 뷰가 붙는다");
+});
+
+test("채팅 화면이 새로 실리면(새로 고침·렌더러 재시작) 화면은 모르는 웹 뷰를 닫는다", async (t) => {
+  const app = makeApp(t, { browserPanelOn: () => true });
+  const [win] = app.windows;
+  await app.invoke("chat:browser:go", { address: "localhost:3000" });
+  const [view] = app.electron.views;
+  assert.equal(app.webEvents["did-start-loading"].length, 1);
+  for (const handler of app.webEvents["did-start-loading"]) handler();
+  assert.deepEqual([win.children, view.webContents.closed], [[], true], "예전 자리에 남아 대화를 덮지 않는다");
+  for (const handler of app.webEvents["did-start-loading"]) handler();
 });
 
 test("구조: 웹 뷰는 채널 모듈 하나만 불러오고, WebContentsView는 main이 넘기기만 하며, 채팅 창(chat-window.js)의 보안 설정은 그대로이고, 웹 뷰에는 preload·저장·개발자 도구가 없다", () => {

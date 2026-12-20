@@ -379,6 +379,11 @@ function createChatFeature(options) {
     });
     // 창이 뒤에 있는 동안 끝난 방을 보고 있었다면, 다시 앞으로 올 때 그 표시를 걷는다(방을 새로 고르지 않으니 select를 지나지 않는다).
     chatWindow.on("focus", clearActiveAttention);
+    // 채팅 화면이 새로 실리면(처음 싣기, 새로 고침, 렌더러 재시작) 패널의 상태(탭·주소·출력)는 사라진다. main에 남은 명령과 웹 뷰도 함께 끝내, 화면이 모르는 채로 돌거나 대화를 덮지 않게 한다.
+    chatWindow.webContents.on?.("did-start-loading", () => {
+      stopCommand();
+      destroyBrowser();
+    });
     return chatWindow;
   }
 

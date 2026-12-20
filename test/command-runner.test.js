@@ -100,19 +100,20 @@ test("출력 상한: 최근 1MB(글자 수)만 두고 앞부분을 버렸다고 
   assert.equal(text.indexOf("b"), limit - 11);
 });
 
-test("중지: 프로세스 트리를 끝내고 stopped로 남기며, 거듭 눌러도 한 번만 끝내고, close가 오지 않아도 정해진 시간 뒤에 끝맺는다", async () => {
+test("중지: 프로세스 트리를 끝내고 stopped로 남기며, 거듭 눌러도 kill은 부르되(중복은 killTree가 거른다) 끝맺음은 한 번이고, close가 오지 않아도 정해진 시간 뒤에 끝맺는다", async () => {
   const { spawn, child } = fakeSpawn();
   const killed = [];
   const { handle, updates } = begin({ spawn, platform: "win32", kill: (target, platform) => killed.push([target, platform]), killGraceMs: 20 });
   handle.stop();
   handle.stop();
-  assert.deepEqual(killed, [[child, "win32"]]);
+  assert.deepEqual(killed, [[child, "win32"], [child, "win32"]], "앱 종료 중에는 이미 걸린 taskkill을 동기로 다시 끝내야 해서 거듭 불러도 kill까지 간다");
   assert.equal(handle.snapshot().running, true, "close가 오기 전까지는 실행 중이다");
   child.emit("close", 1, null);
   assert.deepEqual([handle.snapshot().running, handle.snapshot().exit.stopped], [false, true]);
 
   const stuck = fakeSpawn();
   const second = begin({ spawn: stuck.spawn, kill: () => {}, killGraceMs: 20 });
+  second.handle.stop();
   second.handle.stop();
   await new Promise((resolve) => setTimeout(resolve, 80));
   assert.deepEqual([second.handle.snapshot().running, second.handle.snapshot().exit.stopped], [false, true]);

@@ -28,10 +28,11 @@ function makeApp(t, options = {}) {
   const handlers = new Map();
   const sent = [];
   const windowEvents = {};
+  const webEvents = {};
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "agora-cmd-ipc-")));
   class FakeBrowserWindow {
     constructor() {
-      this.webContents = { send: (channel, payload) => sent.push([channel, payload]) };
+      this.webContents = { send: (channel, payload) => sent.push([channel, payload]), on: (name, handler) => { (webEvents[name] ||= []).push(handler); } };
       this.isDestroyed = () => false;
       this.isMinimized = () => false;
       this.on = (name, handler) => { (windowEvents[name] ||= []).push(handler); };
@@ -53,7 +54,7 @@ function makeApp(t, options = {}) {
   });
   const invoke = (channel, input = {}) => handlers.get(channel)({}, input);
   return {
-    feature, sent, windowEvents, invoke,
+    feature, sent, windowEvents, webEvents, invoke,
     updates: () => sent.filter(([channel]) => channel === "chat:command:update").map(([, payload]) => payload),
     async room(workspace) {
       const created = await invoke("chat:projects:create", { name: "명령", workspace });
@@ -147,6 +148,24 @@ test("중지·창 닫기·앱 종료는 도는 명령을 끝내고, 도는 중�
   await done();
   assert.equal(fake.calls.at(-1).child.kills, 1, "앱을 끌 때 끝낸다");
   assert.equal(fake.calls.length, 3);
+});
+
+test("채팅 화면이 새로 실리면(새로 고침·렌더러 재시작) 화면은 모르는 도는 명령을 끝낸다", async (t) => {
+  const workspace = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "agora-cmd-ipc-ws-")));
+  t.after(() => fs.rmSync(workspace, { recursive: true, force: true }));
+  const fake = fakeSpawn();
+  const app = makeApp(t, { commandRunnerOn: () => true, commandSpawn: fake.spawn });
+  const sessionId = await app.room(workspace);
+  await app.invoke("chat:command:run", { sessionId, command: "sleep 100" });
+  assert.equal(app.webEvents["did-start-loading"].length, 1);
+  for (const handler of app.webEvents["did-start-loading"]) handler();
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.equal(fake.calls.at(-1).child.kills, 1);
+  assert.equal(app.updates().at(-1).running, false);
+  assert.equal(app.updates().at(-1).exit.stopped, true);
+  // 도는 명령이 없을 때의 새로 실림은 아무 일도 하지 않는다.
+  for (const handler of app.webEvents["did-start-loading"]) handler();
+  assert.equal(fake.calls.length, 1);
 });
 
 test("에이전트가 명령을 실행하는 길은 없다: 실행기는 채널 모듈 하나만 불러오고, 실행 채널은 패널 입력 칸만 부르며, 명령과 출력은 파일·로그에 쓰지 않는다", () => {
