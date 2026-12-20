@@ -61,6 +61,11 @@ test("시작을 못 본 끝(첫 이벤트를 놓친 경우)도 단계로 남는�
   assert.deepEqual([step.type, step.target, step.status], ["command", "npm run build", "done"]);
 });
 
+test("시작을 못 본 끝이 대상도 도구 이름도 없으면 보일 것이 없으니 단계로 만들지 않는다", () => {
+  const observe = createStepTracker();
+  assert.equal(observe({ kind: "tool-finished", toolUseId: "모르는 id", executionStatus: "OBSERVED" }), null);
+});
+
 test("도구 이름은 단계 종류로 바뀌고, 모르는 도구와 mcp 도구는 tool이다", () => {
   const observe = createStepTracker();
   const typeOf = (tool, i) => stepOf(observe({ kind: "tool-started", tool, target: "x", toolUseId: `k${i}` })).type;

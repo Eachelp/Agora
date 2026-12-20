@@ -92,9 +92,10 @@ function createStepTracker({ workspace = null } = {}) {
       ? (Number.isInteger(event.exitCode) && event.exitCode !== 0 ? `종료 코드 ${event.exitCode}` : "") || clean(firstLine(event.stderrTail || event.errorTail), MAX_DETAIL) || "실패"
       : null;
     const id = idOfStarted(event);
-    // 시작을 못 본 끝(첫 이벤트를 놓친 경우)도 단계로 남긴다.
     const started = id === null ? null : open.get(id);
     open.delete(id);
+    // 시작을 못 본 끝(첫 이벤트를 놓친 경우)도 보일 것이 있으면 단계로 남긴다. 보일 것이 없는 끝(Claude의 짝 없는 결과)은 버린다.
+    if (!started && !(event.command || event.target || event.tool)) return null;
     const step = started
       ? { ...started, status: failed ? "failed" : "done", detail: reason }
       : make(event, event.toolUseId ? clean(event.toolUseId, 120) : `s${++seq}`, failed ? "failed" : "done", reason);
