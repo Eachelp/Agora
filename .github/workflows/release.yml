@@ -137,7 +137,8 @@ jobs:
 
   # 3) required 패키지(Windows/Linux)가 모두 붙으면 초안을 공개합니다.
   #    macOS는 gate에 포함하지 않습니다 — 성공 시 dmg가 추가로 첨부될 뿐입니다.
-  #    공개 직전에 이때 붙어 있는 패키지의 SHA256SUMS를 만들어 붙입니다. 이 뒤에 붙는 dmg는 목록에 없을 수 있습니다.
+  #    공개 직전에 required 패키지(exe·AppImage)의 SHA256SUMS를 만들어 붙입니다. 아직 올라가는 중일 수 있는
+  #    dmg는 받지 않고, dmg까지 넣은 목록은 4) checksums가 macOS 작업이 끝난 뒤 다시 만듭니다.
   publish:
     needs: build
     runs-on: ubuntu-latest
@@ -148,10 +149,27 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir sums && cd sums
-          gh release download "$TAG" --pattern "Agora-*"
+          gh release download "$TAG" --pattern "Agora-*.exe" --pattern "Agora-*.AppImage"
           sha256sum Agora-* > SHA256SUMS
           gh release upload "$TAG" SHA256SUMS --clobber
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release edit "$TAG" --draft=false
+
+  # 4) macOS 작업이 끝난 뒤(성공이든 실패든) dmg까지 넣어 SHA256SUMS를 다시 만듭니다.
+  #    publish가 성공하지 않았거나 워크플로가 취소됐으면 돌지 않습니다. publish의 gate와는 따로라 macOS를 기다리게 하지 않습니다.
+  checksums:
+    needs: [publish, build-macos]
+    if: ${{ !cancelled() && needs.publish.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Refresh SHA256SUMS
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir sums && cd sums
+          gh release download "$TAG" --pattern "Agora-*"
+          sha256sum Agora-* > SHA256SUMS
+          gh release upload "$TAG" SHA256SUMS --clobber

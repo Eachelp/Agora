@@ -96,6 +96,13 @@ test("같은 새 버전은 한 번만 알리고, 더 새 버전이 나오면 다
   assert.equal(app.state.updateLatest, "1.10.0");
 });
 
+test("시험판을 쓰는 중이면 같은 번호의 안정판이 나왔을 때 알린다", async () => {
+  const app = setup({ current: "1.9.0-beta.1", release: { tag_name: "v1.9.0" } });
+  await app.updates.check();
+  assert.equal(app.shown.length, 1);
+  assert.equal(app.updates.trayItems().length, 2);
+});
+
 test("새 버전이 아니면 알리지 않는다 — 같은 번호·더 낮은 번호·시험판", async () => {
   for (const tag of ["v1.9.0", "1.9.0", "v1.8.9", "v1.9.0-beta.1", "v2.0.0-rc.1"]) {
     const app = setup({ current: "1.9.0", release: { tag_name: tag } });

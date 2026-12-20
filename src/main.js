@@ -31,6 +31,7 @@ const {
   isLinuxAutoLaunchEnabled,
   setLinuxAutoLaunchEnabled,
 } = require("./linux-auto-launch");
+const { windowsAutoLaunchEnabled } = require("./windows-auto-launch");
 
 const { withCommonCliPaths } = require("./providers/provider-capabilities");
 
@@ -262,7 +263,9 @@ function getLoginItemOptions() {
 
 function isAutoLaunchEnabled() {
   if (process.platform === "linux") return isLinuxAutoLaunchEnabled();
-  return app.getLoginItemSettings(getLoginItemOptions()).openAtLogin;
+  const options = getLoginItemOptions();
+  const settings = app.getLoginItemSettings(options);
+  return process.platform === "win32" ? windowsAutoLaunchEnabled(settings, options.args) : settings.openAtLogin;
 }
 
 function toggleAutoLaunch() {
@@ -274,8 +277,11 @@ function toggleAutoLaunch() {
     });
     return;
   }
+  const enable = !isAutoLaunchEnabled();
   app.setLoginItemSettings({
-    openAtLogin: !isAutoLaunchEnabled(),
+    openAtLogin: enable,
+    // 시작 앱 설정에서 꺼 둔 항목은 Run 명령만 다시 써서는 켜지지 않는다.
+    ...(process.platform === "win32" && enable ? { enabled: true } : {}),
     ...getLoginItemOptions(),
   });
 }
@@ -299,7 +305,8 @@ function buildTrayMenu() {
       label: "로그인 시 자동 실행",
       type: "checkbox",
       checked: isAutoLaunchEnabled(),
-      click: toggleAutoLaunch,
+      // 실제로 바뀐 상태를 다시 읽어 체크 표시를 맞춘다.
+      click: () => { toggleAutoLaunch(); refreshTrayMenu(); },
     },
     { type: "separator" },
     {

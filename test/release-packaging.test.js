@@ -60,7 +60,7 @@ test("release workflow gates publish on Windows/Linux and keeps macOS optional",
   assert.match(macJob, /artifacts\/\*\.dmg/);
 
   // publish gate는 required build만 기다린다(macOS 실패가 publish를 막지 않는다).
-  const publishJob = releaseWorkflow.slice(releaseWorkflow.indexOf("publish:"));
+  const publishJob = releaseWorkflow.slice(releaseWorkflow.indexOf("publish:"), releaseWorkflow.indexOf("\n  checksums:\n"));
   assert.match(publishJob, /needs: build\s*\n/);
   assert.doesNotMatch(publishJob, /needs:[^\n]*build-macos/);
 });
@@ -103,13 +103,25 @@ test("CI는 main push와 수동 dispatch에서만 자동 실행되고 3-OS matri
 });
 
 // 앱의 새 버전 알림(src/app-updates.js)은 내려받는 쪽이 대조할 수 있게 릴리스에 체크섬을 붙인다.
-// 공개(draft=false) 직전, required 패키지가 다 붙은 뒤에 만든다. 늦게 붙을 수 있는 macOS dmg는 목록에 없을 수 있다.
+// 공개(draft=false) 직전에 required 패키지(exe·AppImage)로 한 번 만들고, 늦게 붙는 macOS dmg까지 넣은
+// 목록은 macOS 작업이 끝난 뒤 별도 작업이 다시 만든다(publish의 gate는 macOS를 기다리지 않는다).
 test("release workflow attaches SHA256SUMS before publishing", () => {
-  const publishJob = releaseWorkflow.slice(releaseWorkflow.indexOf("publish:"));
+  const publishJob = releaseWorkflow.slice(releaseWorkflow.indexOf("publish:"), releaseWorkflow.indexOf("\n  checksums:\n"));
   const sums = publishJob.indexOf("SHA256SUMS");
   assert.ok(sums > 0, "publish 작업에 SHA256SUMS가 있다");
   assert.ok(sums < publishJob.indexOf("--draft=false"), "공개 전에 붙인다");
-  assert.match(publishJob, /gh release download "\$TAG" --pattern "Agora-\*"/);
+  // 아직 올라가는 중일 수 있는 dmg는 받지 않는다.
+  assert.match(publishJob, /gh release download "\$TAG" --pattern "Agora-\*\.exe" --pattern "Agora-\*\.AppImage"/);
   assert.match(publishJob, /sha256sum Agora-\* > SHA256SUMS/);
   assert.match(publishJob, /gh release upload "\$TAG" SHA256SUMS --clobber/);
+});
+
+test("release workflow re-attaches SHA256SUMS after macOS finishes, pass or fail", () => {
+  const checksumsJob = releaseWorkflow.slice(releaseWorkflow.indexOf("\n  checksums:\n"));
+  assert.match(checksumsJob, /needs: \[publish, build-macos\]/);
+  // build-macos가 실패해도 돌고, 공개가 안 됐거나 취소됐으면 돌지 않는다.
+  assert.match(checksumsJob, /if: \$\{\{ !cancelled\(\) && needs\.publish\.result == 'success' \}\}/);
+  assert.match(checksumsJob, /gh release download "\$TAG" --pattern "Agora-\*"/);
+  assert.match(checksumsJob, /sha256sum Agora-\* > SHA256SUMS/);
+  assert.match(checksumsJob, /gh release upload "\$TAG" SHA256SUMS --clobber/);
 });
