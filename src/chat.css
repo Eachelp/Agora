@@ -4066,12 +4066,15 @@ h6.md-heading { font-size: var(--fs-13); }
   border-bottom: 1px solid var(--line);
 }
 
-.command-form .button-small:disabled {
+/* 입력 칸(.command-input)과 주소 칸(.browser-address, 브라우저 탭), 눌려 있지 못할 때의 단추는 같은 모양이다. */
+.command-form .button-small:disabled,
+.browser-nav:disabled {
   opacity: 0.4;
   cursor: not-allowed;
 }
 
-.command-input {
+.command-input,
+.browser-address {
   flex: 1;
   min-width: 0;
   box-sizing: border-box;
@@ -4081,15 +4084,20 @@ h6.md-heading { font-size: var(--fs-13); }
   border-radius: var(--radius-sm);
   background: var(--surface);
   color: var(--ink);
-  font-family: Consolas, "D2Coding", monospace;
   font-size: var(--fs-12-5);
 }
 
-.command-input::placeholder {
+.command-input {
+  font-family: Consolas, "D2Coding", monospace;
+}
+
+.command-input::placeholder,
+.browser-address::placeholder {
   color: var(--muted);
 }
 
-.command-input:focus-visible {
+.command-input:focus-visible,
+.browser-address:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
@@ -4137,32 +4145,8 @@ h6.md-heading { font-size: var(--fs-13); }
   border-bottom: 1px solid var(--line);
 }
 
-.browser-nav:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-
 .browser-address {
-  flex: 1;
-  min-width: 0;
-  box-sizing: border-box;
-  height: var(--control-h-sm);
   margin-left: 4px;
-  padding: 0 9px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
-  color: var(--ink);
-  font-size: var(--fs-12-5);
-}
-
-.browser-address::placeholder {
-  color: var(--muted);
-}
-
-.browser-address:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
 }
 
 .browser-area {

@@ -29,7 +29,7 @@ class FakeElement {
 }
 
 // 패널 틀(side-panel.js)을 올린 가짜 화면. chatApi는 기능 파일이 부르는 것만 담아 넘기고, load(파일)로 기능 파일을 더 싣는다.
-function loadSidePanel({ shellWidth = 1000, sidebarWidth = 220, savedWidth, chatApi = {} } = {}) {
+function loadSidePanel({ shellWidth = 1000, sidebarWidth = 220, savedWidth, legacyWidth, chatApi = {} } = {}) {
   const roomMenu = new FakeElement("button", "btn-room-menu");
   const actions = new FakeElement("div");
   actions.append(roomMenu);
@@ -44,7 +44,7 @@ function loadSidePanel({ shellWidth = 1000, sidebarWidth = 220, savedWidth, chat
   Object.assign(byId, overlays);
   const observers = [];
   const windowListeners = [];
-  const store = savedWidth ? { "agora.chat.sidePanelWidth": String(savedWidth) } : {};
+  const store = { ...(savedWidth && { "agora.chat.sidePanelWidth": String(savedWidth) }), ...(legacyWidth && { "agora.chat.gitPanelWidth": String(legacyWidth) }) };
   const context = {
     document: { getElementById: (id) => byId[id] || null, createElement: (tag) => new FakeElement(tag) },
     localStorage: { getItem: (key) => store[key] ?? null, setItem: (key, value) => { store[key] = String(value); } },

@@ -7,6 +7,7 @@
 
 (() => {
   const WIDTH_KEY = "agora.chat.sidePanelWidth";
+  const LEGACY_WIDTH_KEY = "agora.chat.gitPanelWidth"; // v1.12.0의 변경 파일 패널이 쓰던 키: 새 키가 없으면 그 너비를 이어받는다.
   const MIN_WIDTH = 280;
   const MAX_WIDTH = 640;
   const DEFAULT_WIDTH = 360;
@@ -28,8 +29,9 @@
     return node;
   }
 
-  const state = { open: false, active: null, wanted: Number(localStorage.getItem(WIDTH_KEY)) || DEFAULT_WIDTH };
+  const state = { open: false, active: null, wanted: Number(localStorage.getItem(WIDTH_KEY) || localStorage.getItem(LEGACY_WIDTH_KEY)) || DEFAULT_WIDTH };
   const tabs = [];
+  const buttons = new Map(); // 탭 id → 탭 단추. 탭을 바꿀 때 단추를 새로 만들지 않아, 키보드로 누른 단추의 초점이 남는다.
   let view = null; // 탭이 있는 동안만 있다: { button, panel, resizer, tabbar, body, observer }
   const activeTab = () => tabs.find((tab) => tab.id === state.active);
 
@@ -62,14 +64,15 @@
   // 탭 단추가 둘 이상일 때만 보인다. 마지막에 본 탭(state.active)이 패널을 다시 열 때의 탭이다.
   function renderTabs() {
     view.tabbar.hidden = tabs.length < 2;
-    view.tabbar.replaceChildren(...tabs.map((tab) => {
-      const button = make("button", "side-panel-tab", tab.label);
-      button.type = "button";
-      button.setAttribute("aria-pressed", String(tab.id === state.active));
-      button.addEventListener("click", () => activate(tab.id));
-      return button;
-    }));
-    for (const tab of tabs) tab.pane.hidden = tab.id !== state.active;
+    for (const tab of tabs) {
+      buttons.get(tab.id).setAttribute("aria-pressed", String(tab.id === state.active));
+      tab.pane.hidden = tab.id !== state.active;
+    }
+  }
+
+  // 탭이 더해지거나 걷힐 때만 단추를 새로 줄 세운다.
+  function layoutTabs() {
+    view.tabbar.replaceChildren(...tabs.map((tab) => buttons.get(tab.id)));
   }
 
   function activate(id) {
@@ -160,8 +163,13 @@
     if (!view) build();
     tabs.push(tab);
     tabs.sort((a, b) => TAB_ORDER.indexOf(a.id) - TAB_ORDER.indexOf(b.id));
+    const button = make("button", "side-panel-tab", tab.label);
+    button.type = "button";
+    button.addEventListener("click", () => activate(tab.id));
+    buttons.set(tab.id, button);
     view.body.append(tab.pane);
     state.active ||= tab.id;
+    layoutTabs();
     renderTabs();
   }
 
@@ -169,6 +177,7 @@
     const index = tabs.findIndex((tab) => tab.id === id);
     if (index < 0) return;
     const [tab] = tabs.splice(index, 1);
+    buttons.delete(id);
     if (state.open && state.active === id) tab.hide?.();
     tab.pane.remove();
     if (!tabs.length) {
@@ -183,6 +192,7 @@
       state.active = tabs[0].id;
       if (state.open) tabs[0].show?.();
     }
+    layoutTabs();
     renderTabs();
   }
 

@@ -40,7 +40,9 @@ test("탭을 바꾸면 보이던 탭은 그치고 새 탭이 보이며, 닫았�
   await app.button().fire("click");
   assert.deepEqual(log, ["git:show"], "열면 보이는 탭만 보이기 시작한다");
 
+  const buttonsBefore = [...app.panel().querySelector(".side-panel-tabs").children];
   await app.panel().querySelector(".side-panel-tabs").children[1].fire("click");
+  assert.deepEqual(app.panel().querySelector(".side-panel-tabs").children, buttonsBefore, "탭을 바꿔도 단추는 그대로라 키보드 초점이 사라지지 않는다");
   assert.deepEqual(log.slice(1), ["git:hide", "command:show"]);
   assert.deepEqual([git.hidden, command.hidden], [true, false]);
   assert.deepEqual(tabButtons(app), [["변경", "false"], ["명령", "true"]]);

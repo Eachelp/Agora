@@ -236,6 +236,16 @@ test("너비: 손잡이를 끌거나 화살표 키로 바꾸고, 범위 안에�
   restarted.api.setEnabled(true);
   await restarted.button().fire("click");
   assert.equal(restarted.panel().styles["--side-panel-width"], "500px");
+
+  // 새 키가 없으면 v1.12.0의 변경 파일 패널이 저장한 너비를 이어받고, 새 키가 있으면 새 키가 이긴다.
+  const upgraded = loadPanel({ legacyWidth: 420, shellWidth: 1600, status: async () => FILES });
+  upgraded.api.setEnabled(true);
+  await upgraded.button().fire("click");
+  assert.equal(upgraded.panel().styles["--side-panel-width"], "420px");
+  const both = loadPanel({ savedWidth: 500, legacyWidth: 420, shellWidth: 1600, status: async () => FILES });
+  both.api.setEnabled(true);
+  await both.button().fire("click");
+  assert.equal(both.panel().styles["--side-panel-width"], "500px");
 });
 
 test("닫기: Esc와 닫기 단추는 패널을 닫고 초점을 머리줄 단추로 돌려준다", async () => {
