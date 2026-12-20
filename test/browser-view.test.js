@@ -107,6 +107,25 @@ test("자리의 배율: 채팅 창을 확대·축소했으면 CSS 픽셀로 온 
   assert.deepEqual(view.bounds, { x: 91, y: 30, width: 323, height: 361 });
 });
 
+test("자리의 자르기: 창 안쪽 영역 밖으로 나간 부분은 잘라 내고, 겹치는 곳이 없거나 값이 터무니없으면 숨긴다", () => {
+  const { browser, view, window } = setup();
+  window.content = { x: 0, y: 0, width: 1000, height: 700 };
+  browser.go("localhost:3000");
+  browser.place({ x: 900, y: 600, width: 1e9, height: 1e9 });
+  assert.deepEqual([view.bounds, view.visible], [{ x: 900, y: 600, width: 100, height: 100 }, true], "오른쪽·아래로 넘친 부분은 창 크기까지만 남는다");
+  browser.place({ x: -40, y: -10, width: 300, height: 200 });
+  assert.deepEqual(view.bounds, { x: 0, y: 0, width: 260, height: 190 }, "음수 자리는 0으로 자르고 넓이도 그만큼 줄인다");
+  window.zoom = 1.25;
+  browser.place({ x: 700, y: 0, width: 400, height: 100 });
+  assert.deepEqual(view.bounds, { x: 875, y: 0, width: 125, height: 125 }, "배율을 곱한 뒤에 자른다");
+  window.zoom = 1;
+  for (const outside of [{ x: 1000, y: 0, width: 10, height: 10 }, { x: -50, y: 0, width: 50, height: 10 }, { x: 0, y: 700, width: 10, height: 10 }, { x: -1e9, y: -1e9, width: 5, height: 5 }]) {
+    browser.place({ x: 0, y: 0, width: 10, height: 10 });
+    browser.place(outside);
+    assert.equal(view.visible, false, JSON.stringify(outside));
+  }
+});
+
 test("열기: 정규화한 주소로 열고, 열 수 없는 주소는 던지며 뷰를 보이게 하지 않고, 연결 실패(거부된 loadURL)는 처리되지 않은 거부가 되지 않는다", async () => {
   const { browser, contents, view } = setup();
   browser.place(bounds);

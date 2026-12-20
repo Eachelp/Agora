@@ -6,8 +6,9 @@
 // 꺼져 있으면 아무도 이 파일을 불러오지 않는다(channels-browser.js가 켜졌을 때 처음 쓰는 순간에만 require한다).
 // 채팅 창 자체의 보안 설정(chat-window.js)은 건드리지 않는다.
 
+const { LOCAL_HOSTS } = require("../optional-features");
+
 const PARTITION = "agora-browser-panel"; // "persist:"로 시작하지 않아 디스크에 남지 않는다.
-const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 // 세션의 거부 처리기는 세션마다 한 번만 건다(뷰를 다시 만들어도 같은 partition은 같은 세션이다).
 const secured = new WeakSet();
 
@@ -98,8 +99,15 @@ function createBrowserView({ electron: { WebContentsView }, window, onUpdate }) 
     },
     place(rect) {
       // 화면이 보낸 자리는 CSS 픽셀이고 뷰의 자리는 창의 DIP다. 채팅 창을 확대·축소했으면(기본 메뉴의 Ctrl+±) 그 배율만큼 다르다.
-      const zoom = window.webContents.getZoomFactor();
-      wanted = isBounds(rect) ? Object.fromEntries(["x", "y", "width", "height"].map((key) => [key, Math.round(rect[key] * zoom)])) : null;
+      // 렌더러 값은 믿지 않는다: 창 안쪽 영역과 겹치는 부분만 남기고, 겹치는 곳이 없으면 숨긴다.
+      wanted = null;
+      if (isBounds(rect)) {
+        const zoom = window.webContents.getZoomFactor();
+        const [x, y, width, height] = ["x", "y", "width", "height"].map((key) => Math.round(rect[key] * zoom));
+        const content = window.getContentBounds();
+        const [left, top, right, bottom] = [Math.max(0, x), Math.max(0, y), Math.min(content.width, x + width), Math.min(content.height, y + height)];
+        if (right > left && bottom > top) wanted = { x: left, y: top, width: right - left, height: bottom - top };
+      }
       apply();
     },
     destroy() {

@@ -415,14 +415,16 @@ function runFake() {
       + "if (toggle.getAttribute('aria-expanded') !== 'true') toggle.click(); await new Promise((resolve) => setTimeout(resolve, 300));"
       + tabClick("브라우저") + `const input = document.querySelector('.browser-address'); if (!input.value) { input.value = '127.0.0.1:${page.port}/'; document.querySelector('.browser-bar').requestSubmit(); }`
       + "await new Promise((resolve) => setTimeout(resolve, 800));";
-    // 웹 뷰가 창에 하나 붙어 있고, 보임이 기대와 같고, 보이면 웹 영역(.browser-area)의 자리와 같으며, 시험 서버의 페이지를 열었고, 세션이 디스크에 남지 않는지(persist: 아님) 본다.
+    // 웹 뷰가 창에 하나 붙어 있고, 보임이 기대와 같고, 보이면 웹 영역(.browser-area)의 자리(창 안쪽 영역 밖으로 나간 부분은 main이 잘라 낸다)와 같으며, 시험 서버의 페이지를 열었고, 세션이 디스크에 남지 않는지(persist: 아님) 본다.
     const checkBrowser = async (label, visible) => {
       const [view, ...more] = browserChat.contentView.children;
       if (!view || more.length) return errors.push(`내장 브라우저(${label}): 웹 뷰가 창에 하나 붙어 있어야 한다(${browserChat.contentView.children.length}개)`);
       const area = await js(browserChat, "(() => { const box = document.querySelector('.browser-area').getBoundingClientRect(); return { x: Math.round(box.left), y: Math.round(box.top), width: Math.round(box.width), height: Math.round(box.height) }; })()");
+      const content = browserChat.getContentBounds();
+      const expected = { ...area, width: Math.min(area.x + area.width, content.width) - area.x, height: Math.min(area.y + area.height, content.height) - area.y };
       const bounds = view.getBounds();
       if (view.getVisible() !== visible) errors.push(`내장 브라우저(${label}): 웹 뷰 보임이 ${view.getVisible()}이다(기대 ${visible})`);
-      if (visible && ["x", "y", "width", "height"].some((key) => bounds[key] !== area[key])) errors.push(`내장 브라우저(${label}): 웹 뷰 자리 ${JSON.stringify(bounds)}가 웹 영역 ${JSON.stringify(area)}와 다르다`);
+      if (visible && ["x", "y", "width", "height"].some((key) => bounds[key] !== expected[key])) errors.push(`내장 브라우저(${label}): 웹 뷰 자리 ${JSON.stringify(bounds)}가 웹 영역 ${JSON.stringify(expected)}와 다르다`);
       if (view.webContents.getURL() !== pageUrl) errors.push(`내장 브라우저(${label}): 연 주소가 ${view.webContents.getURL()}이다(기대 ${pageUrl})`);
       if (view.webContents.session.isPersistent()) errors.push(`내장 브라우저(${label}): 웹 뷰 세션이 디스크에 남는 세션이다`);
     };

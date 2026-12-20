@@ -58,6 +58,8 @@ function fakeWindow() {
     children,
     destroyed: false,
     zoom: 1,
+    content: { x: 0, y: 0, width: 1600, height: 900 },
+    getContentBounds() { return this.content; },
     webContents: { getZoomFactor: () => window.zoom },
     isDestroyed() { return this.destroyed; },
     contentView: {

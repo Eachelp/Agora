@@ -88,4 +88,4 @@ function registerOptionalChannels(ipcMain) {
   });
 }
 
-module.exports = { optionalState, optionalPatch, memoryEmbedConfig, memoryConsolidateConfig, registerOptionalChannels };
+module.exports = { LOCAL_HOSTS, optionalState, optionalPatch, memoryEmbedConfig, memoryConsolidateConfig, registerOptionalChannels };
