@@ -273,6 +273,10 @@ test("배선: main.js는 얇은 호출만 하고, 설정 창·preload는 구역�
   const settings = readSource("src/settings.js");
   assert.match(settings, /\n\s+renderOptionalFeatures\(\);\n/);
   assert.match(settings, /\n\s+\.\.\.optionalSettings\(\),\n/);
+  // 구역 시험은 loginAction을 가짜로 바꾸므로, 진짜 loginAction이 셋째 인자(선택 기능이 넘긴 API)를 부르는지는 여기서 지킨다.
+  // v1.15.0 작업 중 이 인자가 빠져 [연결 확인]·[폴더 고르기]가 계정 API를 불렀다.
+  assert.match(settings, /async function loginAction\(input, sourceButton, request = api\.account\) \{/);
+  assert.match(settings, /const response = await request\(input\);/);
   const preload = readSource("src/settings-preload.js");
   assert.match(preload, /EMBED_CHECK: "settings:embed-check"/);
   assert.match(preload, /embedCheck: \(value\) => ipcRenderer\.invoke\(CHANNELS\.EMBED_CHECK, value\)/);

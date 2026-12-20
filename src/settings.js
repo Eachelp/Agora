@@ -257,11 +257,11 @@ function adoptRunningLogins(data) {
   }
 }
 
-// 로그인 진행 조작이 같이 쓴다. 실패는 토스트로만 알린다.
-async function loginAction(input, sourceButton) {
+// 로그인 진행 조작과 선택 기능 단추(settings-optional.js의 [연결 확인]·[폴더 고르기])가 같이 쓴다. request는 부를 설정 API이고, 실패는 토스트로만 알린다.
+async function loginAction(input, sourceButton, request = api.account) {
   setButtonBusy(sourceButton, true);
   try {
-    const response = await api.account(input);
+    const response = await request(input);
     if (!response?.ok) throw new Error(responseError(response, "작업에 실패했습니다."));
     return response;
   } catch (error) {
