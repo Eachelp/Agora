@@ -14,6 +14,7 @@ const {
 } = require("../control-output");
 const { approvalGrant } = require("./questions");
 const { redactSensitiveText } = require("../redact");
+const { createRepeatFailureDetector, repeatFailureNotice } = require("../chat-repeat-failure");
 const { MAX_ORCHESTRATION_STAGES } = require("./orchestration");
 
 // 작업용 채팅에서는 캐릭터 이모티콘 이미지를 더 이상 렌더링하지 않습니다.
@@ -380,9 +381,13 @@ class ResponseTurnMethods {
       effort: responseAgentMeta.effort,
       ...event,
     });
+    // 같은 호출이 같은 오류로 연달아 실패하면 실행당 한 번 방에 알린다(실행은 멈추지 않는다).
+    const observeRepeatFailure = createRepeatFailureDetector();
     const emitEvent = (event) => {
       if (generation !== this.generation || !event) return;
       this.noteProgressStall(runId, agent, context, event);
+      const repeated = observeRepeatFailure(event);
+      if (repeated && this.isFreeChatContext(context)) this.appendSystem(repeatFailureNotice(agent.id, repeated.count));
       if (leadStream && event.kind === "delta") {
         const shown = leadStream.push(event.text);
         if (shown) publish({ ...event, text: shown });
