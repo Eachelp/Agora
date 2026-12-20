@@ -56,7 +56,9 @@ test("올리기: 맨 위 폴더 확인 → 자기 파일 add → 바뀐 것이 �
     assert.equal(call.options.env.GIT_TERMINAL_PROMPT, "0", "인증 창이 필요하면 기다리지 않고 실패한다");
     assert.equal(call.options.env.GCM_INTERACTIVE, "never");
     assert.equal(call.options.env.LC_ALL, "C");
-    assert.equal(call.options.env.PATH, process.env.PATH, "나머지 환경은 그대로 넘긴다");
+    // Windows의 process.env는 이름의 대소문자를 가리지 않지만 펼친 객체는 가린다(CI 러너는 Path).
+    const pathKey = Object.keys(call.options.env).find((key) => key.toUpperCase() === "PATH");
+    assert.equal(call.options.env[pathKey], process.env.PATH, "나머지 환경은 그대로 넘긴다");
   }
   assert.equal(calls[3].args[2], `agora memory ${DEVICE}`);
 });
