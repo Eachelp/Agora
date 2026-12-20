@@ -357,12 +357,25 @@ function runFake() {
     await until(() => js(gitChat, "document.querySelectorAll('#message-list .message').length > 0"), "패널용 채팅");
     await js(gitChat, "localStorage.setItem(DOCTOR_SEEN_KEY, 'true')");
     const enablePanel = "const { appearance } = await window.chatApi.appearanceGet(); applyAppearance({ ...appearance, gitPanel: true });"
-      + "await new Promise((resolve) => setTimeout(resolve, 300)); const toggle = document.getElementById('btn-git-panel');"
+      + "await new Promise((resolve) => setTimeout(resolve, 300)); const toggle = document.getElementById('btn-side-panel');"
       + "if (toggle.getAttribute('aria-expanded') !== 'true') toggle.click(); await new Promise((resolve) => setTimeout(resolve, 300));";
     await shoot(gitChat, "chat-git-panel", "(async () => {" + enablePanel + "chatScroll.scrollTop = 0; })()");
     await shoot(gitChat, "chat-git-panel-diff", "(async () => { if (!document.querySelector('.git-diff')) { document.querySelector('.git-file').click(); await new Promise((resolve) => setTimeout(resolve, 300)); } })()");
     await shoot(gitChat, "chat-git-panel-notrepo", "(async () => { if (activeSessionId !== 'smoke-room-3') { switchActiveSession('smoke-room-3'); await new Promise((resolve) => setTimeout(resolve, 300)); } })()", [CHAT_WIDTHS[0]]);
     gitChat.destroy();
+    // 명령 실행기 켠 상태(선택 기능): 변경 파일 패널도 함께 켜서 탭 줄이 보이는 패널에서 명령 탭으로 짧은 명령을 실행한 모습(가짜 main이 출력과 종료 코드를 보낸다)과 같은 패널의 변경 탭. 1000은 자리를 차지하고 560은 대화 위에 겹친다.
+    const commandChat = await open("chat.html", "chat-preload.js");
+    await until(() => js(commandChat, "document.querySelectorAll('#message-list .message').length > 0"), "명령 패널용 채팅");
+    await js(commandChat, "localStorage.setItem(DOCTOR_SEEN_KEY, 'true')");
+    const tabClick = (label) => `[...document.querySelectorAll('.side-panel-tab')].find((node) => node.textContent === '${label}').click();`;
+    const enableCommand = "const { appearance } = await window.chatApi.appearanceGet(); applyAppearance({ ...appearance, gitPanel: true, commandRunner: true });"
+      + "await new Promise((resolve) => setTimeout(resolve, 400)); const toggle = document.getElementById('btn-side-panel');"
+      + "if (toggle.getAttribute('aria-expanded') !== 'true') toggle.click(); await new Promise((resolve) => setTimeout(resolve, 300));"
+      + tabClick("명령") + "document.querySelector('.command-input').value = 'npm test'; document.querySelector('.command-form').requestSubmit();"
+      + "await new Promise((resolve) => setTimeout(resolve, 600));";
+    await shoot(commandChat, "chat-command-panel", "(async () => {" + enableCommand + "chatScroll.scrollTop = 0; })()");
+    await shoot(commandChat, "chat-command-panel-git", "(async () => {" + tabClick("변경") + "await new Promise((resolve) => setTimeout(resolve, 300)); })()", [CHAT_WIDTHS[0]]);
+    commandChat.destroy();
     // 기억의 작업 증거 켠 상태(선택 기능): 기억 탭 카드에 "(관련 파일이 그 뒤 바뀜)" 한 줄이 붙은 모습. 기억 탭 자료의 둘째 카드가 바뀐 것으로 치고, 앞의 기억 탭 장면이 바뀌지 않게 이 자리에서만 단다.
     memories.records[1].workChanged = true;
     const workChat = await open("chat.html", "chat-preload.js");
@@ -438,6 +451,13 @@ function hookReal() {
     writeSettingsFile(path.join(userData, "settings.json"), { gitPanel: true });
     const answered = await gitStatus();
     if (answered.ok !== true || answered.kind !== "no-workspace") errors.push(`변경 파일 패널을 켠 뒤의 답이 다르다: ${JSON.stringify(answered)}`);
+    // 명령 실행기도 같다: 꺼져 있으면 거절하고, 켜도 이 프로젝트에는 작업 폴더가 없어 실행하지 않는다(명령은 띄우지 않는다).
+    const commandRun = () => win.webContents.executeJavaScript("window.chatApi.commandRun(activeSessionId, 'echo smoke')");
+    const refusedRun = await commandRun();
+    if (refusedRun.ok !== false || !/꺼져 있습니다/.test(refusedRun.error || "")) errors.push(`명령 실행기가 꺼져 있는데 거절하지 않았다: ${JSON.stringify(refusedRun)}`);
+    writeSettingsFile(path.join(userData, "settings.json"), { gitPanel: true, commandRunner: true });
+    const noFolder = await commandRun();
+    if (noFolder.ok !== false || !/작업 폴더가 없어/.test(noFolder.error || "")) errors.push(`명령 실행기를 켠 뒤의 답이 다르다: ${JSON.stringify(noFolder)}`);
     check(true);
     removeTrays();
     app.quit();

@@ -339,7 +339,27 @@ async function createFixtures(theme = "default") {
     "   const discussable = agents.length > 1;",
     "",
   ].join("\n");
+  // 명령 실행기(선택 기능): 가짜 main이 실행 중 상태를 보내고 곧이어 출력과 종료 코드를 chat:command:update로 보낸다.
+  const commandOutput = [
+    "> agora@1.11.0 test",
+    "> node --test",
+    "",
+    "✔ 기억 선택: 낱말이 겹치지 않아도 뜻이 가까운 기억을 고른다 (1.2ms)",
+    "✔ 명령 실행기: 한글 출력이 깨지지 않는다 (48ms)",
+    "✔ 패널: 탭이 둘이면 탭 줄이 보인다 (0.8ms)",
+    "D:\\Projects\\Agora\\src\\renderer\\chat\\some\\very\\long\\directory\\name\\that\\should\\wrap\\inside\\the\\panel\\output.js",
+    "ℹ tests 3",
+    "ℹ pass 3",
+    "ℹ fail 0",
+  ].join("\n");
   const handlers = {
+    "chat:command:run": (event, input) => {
+      const send = (snapshot) => event.sender.isDestroyed() || event.sender.send("chat:command:update", snapshot);
+      const snapshot = { sessionId: input.sessionId, command: input.command, running: true, text: "", omitted: false, exit: null };
+      send(snapshot);
+      setTimeout(() => send({ ...snapshot, running: false, text: commandOutput, exit: { code: 0, signal: null, stopped: false, ms: 1840 } }), 100);
+      return { ok: true };
+    },
     "chat:git:status": (_event, input) => (input?.sessionId === "smoke-room-3" ? { ok: true, kind: "not-repo" } : { ok: true, kind: "ok", truncated: false, files: gitFiles }),
     "chat:git:diff": (_event, input) => (input?.path === "build/icon.ico" ? { ok: true, kind: "binary" } : { ok: true, kind: "text", diff: gitDiff, truncated: false }),
     "chat:skills:list": () => ({ ok: true, skills }),
