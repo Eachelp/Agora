@@ -167,10 +167,15 @@ test("F31: IPC 진입점에서 대화 기록 저장이 실패해도 토론이 �
 // F173: 한도에 걸린 참가자는 남은 토론에서 빠지고, 실패가 합의 카운터를 되돌리지 않는다.
 test("F173: 사용 한도에 걸린 참가자는 한 번 알린 뒤 차례에서 빠지고 토론은 낭비 없이 끝난다", async () => {
   const calls = [];
+  let proposed = true; // 사전 답 턴 뒤에 풀어, 토론 첫 발언만 결론 제안으로 만든다(제안 없는 동의는 합의가 아니다)
   const room = new ChatRoom({
     agents: [...agents(), { id: "agy", name: "AGY", aliases: ["agy"], available: true, enabled: true }],
     runAgent: scripted({
-      claude: { ok: true, text: `동의 ${AGREE}` },
+      claude: () => {
+        const text = proposed ? `동의 ${AGREE}` : `결론 ${CONCLUDE}`;
+        proposed = true;
+        return { ok: true, text };
+      },
       agy: { ok: true, text: `동의 ${AGREE}` },
       codex: { ok: false, rateLimited: true, stopReason: "PROVIDER_RATE_LIMITED", error: "사용 한도에 도달했습니다." },
     }, calls),
@@ -178,6 +183,7 @@ test("F173: 사용 한도에 걸린 참가자는 한 번 알린 뒤 차례에서
   room.sendUserMessage("@claude 주제");
   await settle(room);
   calls.length = 0;
+  proposed = false;
 
   const result = await room.startDiscussion({ turnBudget: 12 });
   await settle(room);
@@ -220,16 +226,23 @@ test("F173: 한도가 아닌 일시 실패는 합의 기록을 되돌리지 않�
     { ok: true, text: `동의 ${AGREE}` },
   ];
   const calls = [];
+  let proposed = true; // 사전 답 턴 뒤에 풀어, 토론 첫 발언만 결론 제안으로 만든다
+  const claude = () => {
+    const text = proposed ? `동의 ${AGREE}` : `결론 ${CONCLUDE}`;
+    proposed = true;
+    return { ok: true, text };
+  };
   const room = new ChatRoom({
     agents: agents(),
-    runAgent: scripted({ claude: { ok: true, text: `동의 ${AGREE}` }, codex: () => codexReplies.shift() }, calls),
+    runAgent: scripted({ claude, codex: () => codexReplies.shift() }, calls),
   });
   room.sendUserMessage("@claude 주제");
   await settle(room);
   calls.length = 0;
+  proposed = false;
   const result = await room.startDiscussion({ turnBudget: 9 });
   await settle(room);
-  // claude 동의 → codex 실패(기록 유지) → claude 또 동의(같은 사람이라 합의 아님) → codex 동의 → 전원 합의
+  // claude 제안 → codex 실패(기록 유지) → claude 동의(같은 사람이라 합의 아님) → codex 동의 → 전원 합의
   assert.equal(result.concluded, true);
   assert.equal(calls.map((c) => c.agentId).join(","), "claude,codex,claude,codex");
 });

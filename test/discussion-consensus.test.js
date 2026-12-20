@@ -59,7 +59,7 @@ test("PASS는 동의로 세지 않는다: 참가자 한 명이 PASS하면 제안
 
 test("CONTINUE가 나오면 제안과 동의가 모두 지워지고, 다시 제안해 전원이 동의해야 끝난다", async () => {
   const { result, calls } = await discuss({
-    claude: [`결론 ${CONCLUDE}`, `동의 ${AGREE}`],
+    claude: [`결론 ${CONCLUDE}`, `다시 결론 ${CONCLUDE}`],
     codex: [`아니요 ${CONTINUE}`, `동의 ${AGREE}`],
   });
   assert.equal(result.completed, 4);
@@ -101,8 +101,10 @@ test("한도가 아닌 이유로 연달아 실패하는 참가자가 있으면 �
   assert.equal(result.completed, 6, "agy가 두 번 연달아 실패한 차례에서 한 바퀴가 돈 것으로 보고 끝난다(예산 12 전)");
 });
 
-test("제안 없이 모두 AGREE해도 전원 동의로 끝난다(CodePet과 같다)", async () => {
-  const { result, meta } = await discuss({ claude: [`동의 ${AGREE}`], codex: [`동의 ${AGREE}`] });
+test("제안 없이 모두 AGREE만 해도 합의가 아니다: 한 바퀴가 돌면 결론 없이 끝난다", async () => {
+  const { result, meta, notice } = await discuss({ claude: [`동의 ${AGREE}`], codex: [`동의 ${AGREE}`] });
   assert.equal(result.completed, 2);
-  assert.equal(meta.reason, "concluded");
+  assert.equal(result.concluded, false);
+  assert.equal(meta.reason, "no-consensus");
+  assert.match(notice, /결론 없이/);
 });

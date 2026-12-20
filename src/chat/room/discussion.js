@@ -257,11 +257,12 @@ class DiscussionMethods {
           failStreak.set(agent.id, (failStreak.get(agent.id) || 0) + 1);
           if (failStreak.get(agent.id) >= 2) quiet.add(agent.id);
         }
-        // 한도로 빠진 참가자를 뺀 나머지가 둘 이상일 때만 센다. 그 전원이 동의했으면 끝내고, 새 기여 없이
-        // 한 바퀴가 지났는데 동의하지 않았다면 더 이어 가도 결론이 달라지지 않으니 결론 없이 끝낸다.
+        // 한도로 빠진 참가자를 뺀 나머지가 둘 이상일 때만 센다. 결론 제안이 걸려 있고 그 전원이 동의했으면 끝낸다.
+        // 제안 없는 AGREE는 새 의견이 아니라 합의로 세지 않는다. 새 기여 없이 한 바퀴가 지났는데 동의가 모자라면
+        // 더 이어 가도 결론이 달라지지 않으니 결론 없이 끝낸다.
         const remainingPool = pool.filter((candidate) => !limitedIds.has(candidate.id));
         if (remainingPool.length >= 2) {
-          if (remainingPool.every((candidate) => agreed.has(candidate.id))) { concluded = true; break; }
+          if (proposal && remainingPool.every((candidate) => agreed.has(candidate.id))) { concluded = true; break; }
           if (remainingPool.every((candidate) => quiet.has(candidate.id))) { noConsensus = true; break; }
         }
       }
