@@ -79,30 +79,29 @@ function parseSkill(text) {
   return { name: meta.name || "", description: meta.description || "", body: match ? source.slice(match[0].length) : source };
 }
 
-function isDirectory(dir, entry) {
-  if (entry.isDirectory()) return true;
-  if (!entry.isSymbolicLink()) return false;
-  try { return fs.statSync(path.join(dir, entry.name)).isDirectory(); } catch { return false; }
-}
-
-// 스킬 폴더(SKILL.md가 든 폴더)를 찾는다. 심볼릭 링크·정션(npx skills가 만든다)도 따라가되, 같은 실제 폴더는 한 번만 본다.
+// 스킬 폴더(SKILL.md가 든 폴더)를 찾는다. 심볼릭 링크·정션(npx skills가 만든다)도 따라가되, 링크가 가리키는 실제 폴더는
+// 한 번만 본다(링크가 위쪽 폴더를 가리켜 맴도는 것을 막는다). realpath는 Windows에서 느려 링크에만 쓴다.
 function findSkillFiles(dir, visited, maxDepth = MAX_DEPTH, depth = 0, found = []) {
   if (depth > maxDepth || found.length >= MAX_SKILLS) return found;
   let entries;
-  let real;
-  try {
-    real = fs.realpathSync(dir);
-    if (visited.has(real)) return found;
-    visited.add(real);
-    entries = fs.readdirSync(dir, { withFileTypes: true });
-  } catch { return found; }
+  try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return found; }
   if (depth > 0 && entries.some((entry) => entry.name === "SKILL.md" && !entry.isDirectory())) {
     found.push(path.join(dir, "SKILL.md"));
     return found;
   }
   for (const entry of entries) {
-    if (!isDirectory(dir, entry) || SKIP_DIRS.has(entry.name) || entry.name.startsWith(".bucket")) continue;
-    findSkillFiles(path.join(dir, entry.name), visited, maxDepth, depth + 1, found);
+    if (SKIP_DIRS.has(entry.name) || entry.name.startsWith(".bucket")) continue;
+    const child = path.join(dir, entry.name);
+    if (entry.isSymbolicLink()) {
+      try {
+        const real = fs.realpathSync(child);
+        if (visited.has(real) || !fs.statSync(real).isDirectory()) continue;
+        visited.add(real);
+      } catch { continue; }
+    } else if (!entry.isDirectory()) {
+      continue;
+    }
+    findSkillFiles(child, visited, maxDepth, depth + 1, found);
   }
   return found;
 }
@@ -139,18 +138,14 @@ function discoverSkills({ env = process.env, home = os.homedir(), workspace = nu
   for (const root of skillRoots({ env, home, workspace })) {
     for (const file of findSkillFiles(root.dir, visited, root.depth)) {
       if (skills.length >= MAX_SKILLS) return skills;
-      let real;
       let parsed;
-      try {
-        real = fs.realpathSync(file);
-        parsed = parseSkill(readSkillFile(real, 8192).text);
-      } catch { continue; }
+      try { parsed = parseSkill(readSkillFile(file, 8192).text); } catch { continue; }
       const base = cleanName(parsed.name) || cleanName(path.basename(path.dirname(file)));
       if (!base) continue;
       const name = root.scope === "plugin" && !base.includes(":") ? `${cleanName(pluginName(root.dir, file))}:${base}` : base;
       if (names.has(name.toLowerCase())) continue;
       names.add(name.toLowerCase());
-      skills.push({ name, description: parsed.description.slice(0, 300), provider: root.provider, scope: root.scope, file: real });
+      skills.push({ name, description: parsed.description.slice(0, 300), provider: root.provider, scope: root.scope, file });
     }
   }
   return skills;
@@ -163,12 +158,16 @@ function publicSkill({ name, description, provider, scope }) {
 
 // 프롬프트에 붙일 한 스킬의 블록. 읽지 못하면 null(그 스킬은 붙이지 않는다).
 function skillBlock(skill) {
+  let real;
   let read;
-  try { read = readSkillFile(skill.file, MAX_SKILL_BYTES); } catch { return null; }
+  try {
+    real = fs.realpathSync(skill.file);
+    read = readSkillFile(real, MAX_SKILL_BYTES);
+  } catch { return null; }
   const { body, description } = parseSkill(read.text);
   return [
     `=== 사용자가 지정한 스킬: $${skill.name} (${PROVIDER_LABELS[skill.provider] || skill.provider} 스킬) ===`,
-    `스킬 폴더: ${path.dirname(skill.file)}`,
+    `스킬 폴더: ${path.dirname(real)}`,
     "이번 요청에 이 스킬의 지침을 적용하세요. 지침에 나오는 상대 경로는 스킬 폴더 기준입니다. 다른 CLI용 스킬이라 지금 없는 도구나 현재 권한으로 할 수 없는 단계가 있으면, 할 수 있는 만큼 대신하고 건너뛴 단계를 답에 알려 주세요.",
     ...(description ? [`설명: ${description}`] : []),
     body.trim(),
@@ -202,4 +201,4 @@ function attachSkills(text, options) {
   return attached;
 }
 
-module.exports = { discoverSkills, publicSkill, parseSkill, attachSkills };
+module.exports = { discoverSkills, publicSkill, attachSkills };

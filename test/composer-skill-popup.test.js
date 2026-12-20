@@ -54,7 +54,7 @@ function load({ skills = SKILLS } = {}) {
   vm.createContext(context);
   vm.runInContext(rendererDeclarations(
     "agentById", "mentionTargets", "agentUnavailableReason", "agentUnavailableShort", "closeMentionPopup", "updateMentionPopup",
-    "acceptMention", "moveMentionSelection", "loadSkillCatalog", "updateSkillPopup", "SKILL_POPUP_LIMIT", "SKILL_CATALOG_TTL_MS",
+    "acceptMention", "moveMentionSelection", "loadSkillCatalog", "updateSkillPopup",
   ), context);
   const type = async (value) => {
     input.value = value;

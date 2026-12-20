@@ -7,7 +7,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { discoverSkills, publicSkill, parseSkill, attachSkills } = require("../src/chat/chat-skills");
+const { discoverSkills, publicSkill, attachSkills } = require("../src/chat/chat-skills");
 const { makeRoom, settle } = require("./reply-now-helpers.cjs");
 
 function fakeHome(t) {
@@ -63,12 +63,27 @@ test("목록: 폴더가 없거나 비어 있으면 빈 목록이고 던지지 �
   assert.deepEqual(discoverSkills({ env: {}, home: path.join(fakeHome(t), "없음") }), []);
 });
 
-test("머리말: 따옴표와 | > 블록을 한 줄로 읽는다", () => {
-  const parsed = parseSkill("---\nname: \"quoted\"\ndescription: >\n  첫 줄\n  둘째 줄\n---\n본문\n");
-  assert.equal(parsed.name, "quoted");
-  assert.equal(parsed.description, "첫 줄 둘째 줄");
-  assert.equal(parsed.body.trim(), "본문");
-  assert.equal(parseSkill("머리말 없는 글").body, "머리말 없는 글");
+test("머리말: 따옴표와 | > 블록을 한 줄로 읽고, 머리말이 없으면 폴더 이름과 글 전체를 쓴다", (t) => {
+  const home = fakeHome(t);
+  const root = path.join(home, ".claude", "skills");
+  writeSkill(path.join(root, "q"), "---\nname: \"quoted\"\ndescription: >\n  첫 줄\n  둘째 줄\n---\n본문\n");
+  writeSkill(path.join(root, "plain-folder"), "머리말 없는 글");
+  const skills = discoverSkills({ env: {}, home });
+  assert.deepEqual(skills.map((skill) => [skill.name, skill.description]).sort(), [["plain-folder", ""], ["quoted", "첫 줄 둘째 줄"]]);
+  const [plain] = attachSkills("$plain-folder", { env: {}, home });
+  assert.match(plain.block, /머리말 없는 글/);
+});
+
+test("목록: 링크(정션)로 걸린 스킬 폴더도 찾고 실제 폴더를 알려 주며, 위쪽 폴더를 가리키는 링크에 갇히지 않는다", (t) => {
+  const home = fakeHome(t);
+  writeSkill(path.join(home, ".agents", "skills", "linked"), front("linked", "링크로 걸린 스킬", "링크 지침"));
+  fs.mkdirSync(path.join(home, ".claude", "skills"), { recursive: true });
+  fs.symlinkSync(path.join(home, ".agents", "skills", "linked"), path.join(home, ".claude", "skills", "linked"), "junction");
+  fs.symlinkSync(path.join(home, ".claude", "skills"), path.join(home, ".claude", "skills", "loop"), "junction");
+  const skills = discoverSkills({ env: {}, home });
+  assert.deepEqual(skills.map((skill) => [skill.name, skill.provider]), [["linked", "claude"]], "Claude 폴더의 링크로 먼저 찾는다");
+  const [attached] = attachSkills("$linked", { env: {}, home });
+  assert.ok(attached.block.includes(path.join(home, ".agents", "skills", "linked")), "스킬 폴더는 링크가 아니라 실제 폴더");
 });
 
 test("붙이기: $이름이 정확히 같은 스킬만 붙고, 내용은 본문과 스킬 폴더를 담는다", (t) => {
