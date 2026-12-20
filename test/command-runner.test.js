@@ -153,9 +153,9 @@ test("실제 셸: echo 한글은 깨지지 않고 종료 코드 0, 폴더 목록
 test("실제 셸: 종료 코드가 0이 아닌 명령과 표준 오류 출력, 없는 작업 폴더", async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "agora-cmd-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const failed = (await runReal("echo 오류 1>&2 && exit 3", dir)).snapshot();
+  const failed = (await runReal("echo stderr-line 1>&2 && exit 3", dir)).snapshot();
   assert.equal(failed.exit.code, 3);
-  assert.match(failed.text, /오류/);
+  assert.match(failed.text, /stderr-line/);
   const missing = (await runReal("echo hi", path.join(dir, "없는 폴더"))).snapshot();
   assert.equal(missing.running, false);
   assert.ok(missing.exit.error || missing.exit.code !== 0);
