@@ -62,7 +62,7 @@ function openTab({ listReply = {}, consolidate = {}, failLoad = false } = {}) {
     } },
   };
   vm.createContext(context);
-  vm.runInContext(rendererDeclarations("call", "liftPopoverIntoView", "ANCHORMIND_TYPE_LABELS", "ANCHORMIND_MAX_CHARS", "anchorMindFields", "workflowTextarea", ...MEMORY_NAMES), context);
+  vm.runInContext(rendererDeclarations("call", "liftPopoverIntoView", "ANCHORMIND_TYPE_LABELS", "ANCHORMIND_MAX_CHARS", "anchorMindFields", "workflowTextarea", "loadOptionalScript", ...MEMORY_NAMES), context);
   const panel = new UiNode("div");
   panel.rootMark = true;
   popover.getBoundingClientRect = () => ({ top: 100, bottom: 500 });
@@ -76,7 +76,7 @@ test("꺼짐: 기억 탭에 [지금 정리]·정리 줄이 없고 정리 스크�
   assert.equal(tab.tools(), null);
   assert.equal(button(tab.panel, "지금 정리"), null);
   assert.deepEqual(tab.scripts, []);
-  assert.equal(tab.context.window.memoryOptionalLoading, undefined);
+  assert.equal(tab.context.loadOptionalScript.pending, undefined, "싣기를 시작하지 않았다");
   assert.equal(typeof tab.context.memoryConsolidateTools, "undefined");
   assert.deepEqual(plain(tab.calls), [["list", "p", "project", ""]]);
   assert.doesNotMatch(read("src/chat.html"), /memory-consolidate|renderer\/optional/);
@@ -194,7 +194,9 @@ test("켬: 정리 스크립트를 불러오지 못하면 알리고 정리 줄을
   await settle();
   assert.deepEqual(tab.notices, ["정리 화면을 불러오지 못했습니다."]);
   assert.equal(tab.tools(), null);
-  assert.equal(tab.context.window.memoryOptionalLoading["memory-consolidate"], null, "다음에 다시 시도할 수 있다");
+  const retry = tab.context.loadOptionalScript("./renderer/optional/memory-consolidate.js", "다시");
+  assert.equal(tab.scripts.length, 2, "다음에 다시 시도할 수 있다");
+  await assert.rejects(retry, /다시/);
 });
 
 test("정리 화면 파일은 함수 선언만 두고, 채팅 화면 묶음 밖(chat.html이 싣지 않는 곳)에 있다", () => {

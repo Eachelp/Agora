@@ -5,7 +5,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const vm = require("node:vm");
-const { readSource } = require("./source-helpers.cjs");
+const { readSource, rendererDeclarations } = require("./source-helpers.cjs");
 const { FakeElement, loadSidePanel } = require("./fake-dom.cjs");
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
@@ -89,11 +89,11 @@ test("싣기(shell.js): 꺼져 있으면 아무것도 싣지 않고, 켜진 기�
   const context = {
     document: {
       head,
-      getElementById: (id) => head.children.find((child) => child.id === id) || null,
       createElement: (tag) => { const node = new FakeElement(tag); created.push(node); return node; },
     },
   };
   vm.createContext(context);
+  vm.runInContext(rendererDeclarations("loadOptionalScript"), context);
   vm.runInContext(readSource("src/renderer/chat/shell.js"), context);
   context.syncPanelFeatures({});
   context.syncPanelFeatures({ gitPanel: false, commandRunner: false });
@@ -102,12 +102,11 @@ test("싣기(shell.js): 꺼져 있으면 아무것도 싣지 않고, 켜진 기�
   context.syncPanelFeatures({ commandRunner: true });
   context.syncPanelFeatures({ commandRunner: false });
   context.syncPanelFeatures({ commandRunner: true });
-  assert.deepEqual(created.map((script) => [script.tag, script.id, script.src]), [["script", "side-panel-script", "./renderer/side-panel.js"]], "틀부터 한 번만 싣는다");
+  assert.deepEqual(created.map((script) => [script.tag, script.src]), [["script", "./renderer/side-panel.js"]], "틀부터 한 번만 싣는다");
   assert.equal(created[0].async, false, "넣은 순서대로 실행한다(첫 탭이 늘 같다)");
   created[0].listeners.load[0]();
   await tick();
-  assert.deepEqual(created.map((script) => script.id), ["side-panel-script", "command-panel-script"], "명령만 켜졌으면 변경 파일 쪽은 싣지 않는다");
-  assert.equal(created[1].src, "./renderer/command-panel.js");
+  assert.deepEqual(created.map((script) => script.src), ["./renderer/side-panel.js", "./renderer/command-panel.js"], "명령만 켜졌으면 변경 파일 쪽은 싣지 않는다");
   context.commandPanel = { setEnabled: (on) => calls.push(["command", on]) };
   created[1].listeners.load[0]();
   await tick();
@@ -117,7 +116,7 @@ test("싣기(shell.js): 꺼져 있으면 아무것도 싣지 않고, 켜진 기�
   context.syncPanelFeatures({ commandRunner: true, gitPanel: true });
   await tick();
   assert.deepEqual(calls.slice(-2), [["command", false], ["command", true]], "이미 실렸으면 setEnabled로 켜고 끈다");
-  assert.deepEqual(created.map((script) => script.id), ["side-panel-script", "command-panel-script", "git-panel-script"], "틀은 다시 싣지 않고 변경 파일은 켜진 뒤에 싣는다");
+  assert.deepEqual(created.map((script) => script.src), ["./renderer/side-panel.js", "./renderer/command-panel.js", "./renderer/git-panel.js"], "틀은 다시 싣지 않고 변경 파일은 켜진 뒤에 싣는다");
   context.gitPanel = { setEnabled: (on) => calls.push(["git", on]) };
   created[2].listeners.load[0]();
   await tick();
@@ -129,4 +128,28 @@ test("싣기(shell.js): 꺼져 있으면 아무것도 싣지 않고, 켜진 기�
   assert.match(shell, /syncPanelFeatures\(appearance\);/);
   assert.match(shell, /activeSessionId = nextId;\n\s+globalThis\.sidePanel\?\.sync\(\);/);
   assert.doesNotMatch(readSource("src/chat.html"), /side-panel|git-panel|command-panel/, "chat.html은 패널 파일을 싣지 않는다");
+});
+
+test("싣기(shell.js): 파일을 못 불러오면 그 기능은 싣는 중으로 남지 않고 다음 설정 신호가 다시 싣는다", async () => {
+  const head = new FakeElement("head");
+  const created = [];
+  const calls = [];
+  const context = { document: { head, createElement: (tag) => { const node = new FakeElement(tag); created.push(node); return node; } } };
+  vm.createContext(context);
+  vm.runInContext(rendererDeclarations("loadOptionalScript"), context);
+  vm.runInContext(readSource("src/renderer/chat/shell.js"), context);
+  context.syncPanelFeatures({ commandRunner: true });
+  context.syncPanelFeatures({ commandRunner: true });
+  assert.equal(created.length, 1, "싣는 중에는 다시 넣지 않는다");
+  created[0].listeners.error[0]();
+  await tick();
+  context.syncPanelFeatures({ commandRunner: true });
+  assert.deepEqual(created.map((script) => script.src), ["./renderer/side-panel.js", "./renderer/side-panel.js"], "틀을 못 불러왔으면 다음 신호가 틀부터 다시 싣는다");
+  created[1].listeners.load[0]();
+  await tick();
+  assert.equal(created[2].src, "./renderer/command-panel.js");
+  context.commandPanel = { setEnabled: (on) => calls.push(on) };
+  created[2].listeners.load[0]();
+  await tick();
+  assert.deepEqual(calls, [true]);
 });

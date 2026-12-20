@@ -1,4 +1,4 @@
-// 여러 화면 파일이 함께 쓰는 도우미: 참가자·공급자 찾기, 모델·노력 표기, 아바타, 알림, IPC 호출(call, requestSessionMeta).
+// 여러 화면 파일이 함께 쓰는 도우미: 참가자·공급자 찾기, 모델·노력 표기, 아바타, 알림, IPC 호출(call, requestSessionMeta), 선택 기능의 화면 파일 싣기(loadOptionalScript).
 // chat.html이 chat.js보다 먼저 싣는다. 함수 선언만 있어 싣는 순간 실행되는 코드는 없고, chat.js의 상태를 함께 쓴다.
 
 function effortLabel(value) {
@@ -142,6 +142,22 @@ async function call(promise) {
     flashNotice(error?.message || String(error));
     return null;
   }
+}
+
+// 선택 기능의 화면 파일(src는 chat.html 기준 경로)을 켜진 뒤에만 싣는다. 패널은 shell.js, 기억 탭은 memory.js가 부른다.
+// 같은 파일은 한 번만 넣고(싣는 중에 또 부르면 같은 약속을 돌려준다), 못 불러오면 failure 글의 오류로 거절하고 기록을 지워 다음 호출이 다시 시도하게 한다.
+// 넣은 순서대로 실행한다(async = false). 이 묶음의 파일은 함수 선언만 두므로 상태는 함수에 붙여 둔다.
+function loadOptionalScript(src, failure) {
+  const pending = (loadOptionalScript.pending ||= {});
+  pending[src] ||= new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = src;
+    script.async = false;
+    script.addEventListener("load", resolve);
+    script.addEventListener("error", () => { delete pending[src]; reject(new Error(failure)); });
+    document.head.append(script);
+  });
+  return pending[src];
 }
 
 // 방 설정(참가자 모델·권한)을 바꾸고 응답을 화면에 적용한다. 기다리는 사이 방을

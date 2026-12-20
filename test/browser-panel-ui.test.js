@@ -5,7 +5,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const vm = require("node:vm");
-const { readSource } = require("./source-helpers.cjs");
+const { readSource, rendererDeclarations } = require("./source-helpers.cjs");
 const { FakeElement, loadSidePanel } = require("./fake-dom.cjs");
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
@@ -181,19 +181,18 @@ test("싣기(shell.js): 브라우저만 켜지면 틀과 browser-panel.js만 싣
   const context = {
     document: {
       head,
-      getElementById: (id) => head.children.find((child) => child.id === id) || null,
       createElement: (tag) => { const node = new FakeElement(tag); created.push(node); return node; },
     },
   };
   vm.createContext(context);
+  vm.runInContext(rendererDeclarations("loadOptionalScript"), context);
   vm.runInContext(readSource("src/renderer/chat/shell.js"), context);
   context.syncPanelFeatures({ gitPanel: false, commandRunner: false, browserPanel: false });
   assert.equal(created.length, 0, "꺼진 채로는 <script>를 만들지 않는다");
   context.syncPanelFeatures({ browserPanel: true });
   created[0].listeners.load[0]();
   await tick();
-  assert.deepEqual(created.map((script) => script.id), ["side-panel-script", "browser-panel-script"]);
-  assert.equal(created[1].src, "./renderer/browser-panel.js");
+  assert.deepEqual(created.map((script) => script.src), ["./renderer/side-panel.js", "./renderer/browser-panel.js"]);
   assert.equal(created[1].async, false);
   const calls = [];
   context.browserPanel = { setEnabled: (on) => calls.push(on) };

@@ -55,7 +55,7 @@ function openTab({ listReply = {}, sync = {}, failLoad = false, status: first = 
     } },
   };
   vm.createContext(context);
-  vm.runInContext(rendererDeclarations("call", "liftPopoverIntoView", "ANCHORMIND_TYPE_LABELS", "ANCHORMIND_MAX_CHARS", "anchorMindFields", "workflowTextarea", ...MEMORY_NAMES), context);
+  vm.runInContext(rendererDeclarations("call", "liftPopoverIntoView", "ANCHORMIND_TYPE_LABELS", "ANCHORMIND_MAX_CHARS", "anchorMindFields", "workflowTextarea", "loadOptionalScript", ...MEMORY_NAMES), context);
   const panel = new UiNode("div");
   panel.rootMark = true;
   popover.getBoundingClientRect = () => ({ top: 100, bottom: 500 });
@@ -69,7 +69,7 @@ test("꺼짐: 기억 탭에 [지금 동기화]·상태 줄이 없고 동기화 �
   assert.equal(tab.tools(), null);
   assert.equal(button(tab.panel, "지금 동기화"), null);
   assert.deepEqual(tab.scripts, []);
-  assert.equal(tab.context.window.memoryOptionalLoading, undefined);
+  assert.equal(tab.context.loadOptionalScript.pending, undefined, "싣기를 시작하지 않았다");
   assert.equal(typeof tab.context.memorySyncTools, "undefined");
   assert.deepEqual(plain(tab.calls), [["list", "p", "project", ""]]);
   assert.doesNotMatch(read("src/chat.html"), /memory-sync|renderer\/optional/);
@@ -134,7 +134,9 @@ test("[지금 동기화]가 실패하면 안내하고 목록을 다시 읽지 �
   await settle();
   assert.deepEqual(broken.notices, ["동기화 화면을 불러오지 못했습니다."]);
   assert.equal(broken.tools(), null);
-  assert.equal(broken.context.window.memoryOptionalLoading["memory-sync"], null, "다음에 다시 시도할 수 있다");
+  const retry = broken.context.loadOptionalScript("./renderer/optional/memory-sync.js", "다시");
+  assert.equal(broken.scripts.length, 2, "다음에 다시 시도할 수 있다");
+  await assert.rejects(retry, /다시/);
 });
 
 test("동기화 화면 파일은 함수 선언만 두고, 채팅 화면 묶음 밖(chat.html이 싣지 않는 곳)에 있다", () => {

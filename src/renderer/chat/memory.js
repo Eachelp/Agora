@@ -105,21 +105,6 @@ function memoryCard(item, { project, scope, writable, refresh }) {
   return card;
 }
 
-// 선택 기능(AI 기억 정리, 기억 동기화 폴더)의 화면 코드. 켜져 있을 때만 한 번 싣고, 꺼져 있으면 그 스크립트도 싣지 않는다.
-// name은 src/renderer/optional/<name>.js, loaded()는 그 스크립트가 이미 실렸는지, failure는 못 불러왔을 때의 안내다.
-function loadMemoryOptional(name, loaded, failure) {
-  if (loaded()) return Promise.resolve();
-  window.memoryOptionalLoading ||= {};
-  window.memoryOptionalLoading[name] ||= new Promise((resolve, reject) => {
-    const script = document.createElement("script");
-    script.src = `./renderer/optional/${name}.js`;
-    script.addEventListener("load", resolve);
-    script.addEventListener("error", () => { window.memoryOptionalLoading[name] = null; reject(new Error(failure)); });
-    document.head.append(script);
-  });
-  return window.memoryOptionalLoading[name];
-}
-
 // 프로젝트 기록의 "기억" 탭. 범위(이 프로젝트·내 기억)와 검색어가 바뀔 때마다 목록을 새로 읽는다.
 // 방식이 끔이어도 남은 기억을 보고 고치고 지울 수 있어야 해서, 탭은 방식과 상관없이 보인다.
 function loadMemoryPanel(panel, project) {
@@ -169,7 +154,7 @@ function loadMemoryPanel(panel, project) {
     }
     if (tools?.dataset.scope === scope) return;
     try {
-      await loadMemoryOptional("memory-consolidate", () => typeof memoryConsolidateTools === "function", "정리 화면을 불러오지 못했습니다.");
+      await loadOptionalScript("./renderer/optional/memory-consolidate.js", "정리 화면을 불러오지 못했습니다.");
     } catch (error) {
       flashNotice(error.message);
       return;
@@ -193,7 +178,7 @@ function loadMemoryPanel(panel, project) {
     const status = sync.status || "아직 동기화하지 않았습니다.";
     if (syncTools) return syncTools.show(status);
     try {
-      await loadMemoryOptional("memory-sync", () => typeof memorySyncTools === "function", "동기화 화면을 불러오지 못했습니다.");
+      await loadOptionalScript("./renderer/optional/memory-sync.js", "동기화 화면을 불러오지 못했습니다.");
     } catch (error) {
       flashNotice(error.message);
       return;

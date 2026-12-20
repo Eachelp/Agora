@@ -66,22 +66,9 @@ function applyAppearance(appearance) {
 
 // 오른쪽 패널의 기능(선택 기능, 6-2a 변경 파일·6-3a 명령·6-3b 브라우저)은 설정이 켜진 동안에만 화면 파일을 싣는다. 꺼져 있으면 <script>를 넣지 않는다.
 // 기능 파일은 패널 틀(side-panel.js) 다음에 실려야 해서 틀을 먼저 싣는다. 파일을 싣고 나면 그 파일의 setEnabled가 탭을 만들고 걷는다.
-// 싣는 사이에 설정이 바뀌어도 마지막 값을 쓴다(wanted). 이 묶음의 파일은 함수 선언만 두므로 상태는 함수에 붙여 둔다.
+// 싣는 사이에 설정이 바뀌어도 마지막 값을 쓴다(wanted). 파일을 못 불러오면 wanted를 지워 다음 설정 신호가 다시 시도한다. 이 묶음의 파일은 함수 선언만 두므로 상태는 함수에 붙여 둔다.
+// 동적으로 넣은 스크립트는 기본으로 먼저 끝나는 순서로 실행되므로, 넣은 순서(표의 순서)로 실행해야 첫 탭이 늘 같다(loadOptionalScript가 그렇게 싣는다).
 // 화면 묶음을 vm에서 읽는 시험에는 window가 없어 globalThis로 부른다.
-function loadPanelScript(name) {
-  let script = document.getElementById(`${name}-script`);
-  if (!script) {
-    script = document.createElement("script");
-    script.id = `${name}-script`;
-    script.src = `./renderer/${name}.js`;
-    // 동적으로 넣은 스크립트는 기본으로 먼저 끝나는 순서로 실행된다. 넣은 순서(표의 순서)로 실행해야 첫 탭이 늘 같다.
-    script.async = false;
-    script.loaded = new Promise((resolve) => script.addEventListener("load", resolve));
-    document.head.append(script);
-  }
-  return script.loaded;
-}
-
 function syncPanelFeatures(appearance) {
   const wanted = (syncPanelFeatures.wanted ||= {});
   // 기능을 더할 때는 [설정 키, 파일 이름, 전역 이름] 한 줄을 더한다.
@@ -95,7 +82,11 @@ function syncPanelFeatures(appearance) {
     if (!on && !(key in wanted)) continue;
     const loading = key in wanted;
     wanted[key] = on;
-    if (!loading) void loadPanelScript("side-panel").then(() => loadPanelScript(file)).then(() => globalThis[name].setEnabled(wanted[key]));
+    if (!loading) {
+      void loadOptionalScript("./renderer/side-panel.js")
+        .then(() => loadOptionalScript(`./renderer/${file}.js`))
+        .then(() => globalThis[name].setEnabled(wanted[key]), () => { delete wanted[key]; });
+    }
   }
 }
 
