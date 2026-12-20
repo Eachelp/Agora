@@ -368,10 +368,16 @@ function attentionOf(entry) {
   return attentionLabel(entry.attention) ? entry.attention : null;
 }
 
+// 승인·질문을 기다리는 방이 있으면 그 종류(승인 > 질문), 없으면 null. 일이 막힌 것이라 보관한 방도 알려야 해서 따로 뗐다.
+function blockedKind(entries) {
+  const kinds = new Set(entries.map(attentionOf));
+  return ["approval", "question"].find((kind) => kinds.has(kind)) || null;
+}
+
 // 접힌 프로젝트 행의 점: 안의 방 가운데 가장 급한 표시(승인·질문 대기 > 실패 > 끝남), 없으면 실행 중, 그것도 없으면 점이 없다.
 function projectActivity(all) {
-  // 보관한 방은 목록에서 치운 방이라 점을 켜지 않는다.
-  const entries = all.filter((entry) => !entry.archived);
+  // 보관한 방은 목록에서 치운 방이라 끝남·실패·실행 중은 알리지 않는다. 승인·질문 대기는 보관했어도 알린다.
+  const entries = all.filter((entry) => !entry.archived || blockedKind([entry]));
   const kinds = new Set(entries.map(attentionOf));
   const urgent = ["approval", "question", "failed", "done"].find((kind) => kinds.has(kind));
   return urgent || (entries.some((entry) => entry.status === "running") ? "running" : null);
@@ -428,6 +434,7 @@ function openSessionMenu(rect, entry) {
           toggleSessionPinned(entry);
         },
       }]),
+      ...roomMoveItems(entry),
       {
         label: "다른 프로젝트로 이동",
         run: () => {

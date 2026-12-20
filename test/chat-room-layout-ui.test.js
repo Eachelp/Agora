@@ -36,8 +36,8 @@ function load({ byProject = {}, stored = {}, renaming = null } = {}) {
   };
   vm.createContext(context);
   vm.runInContext(rendererDeclarations(
-    "attentionLabel", "rowDotClass", "attentionOf", "projectActivity", "buildSessionItem", "openSessionMenu", "revealActiveSession", "sessionOwnerProjectId",
-    "appendRoomRows", "buildArchiveHead", "archiveOpenKey", "archiveOpenProjects", "setArchiveOpen", "attachSessionDrag", "toggleSessionPinned", "toggleSessionArchived",
+    "attentionLabel", "rowDotClass", "attentionOf", "blockedKind", "projectActivity", "buildSessionItem", "openSessionMenu", "revealActiveSession", "sessionOwnerProjectId",
+    "appendRoomRows", "buildArchiveHead", "roomMoveItems", "archiveOpenKey", "archiveOpenProjects", "setArchiveOpen", "attachSessionDrag", "toggleSessionPinned", "toggleSessionArchived",
   ), context);
   return { ui: context, calls, stored };
 }
@@ -91,11 +91,31 @@ test("보관함 줄: 누르면 펼침이 프로젝트별로 저장되고 사이�
   assert.equal(broken.ui.archiveOpenProjects().size, 0, "저장값이 깨졌어도 닫힌 것으로 본다");
 });
 
-test("접힌 프로젝트의 활동 점은 보관한 방을 세지 않는다", () => {
+test("접힌 프로젝트의 활동 점은 보관한 방의 끝남·실패·실행 중은 세지 않고, 승인·질문 대기는 센다", () => {
   const { ui } = load();
   const activity = (entries) => vm.runInContext(`projectActivity(${JSON.stringify(entries)})`, ui);
-  assert.equal(activity([{ archived: true, attention: "failed" }, { archived: true, status: "running" }]), null);
+  assert.equal(activity([{ archived: true, attention: "failed" }, { archived: true, attention: "done" }, { archived: true, status: "running" }]), null);
   assert.equal(activity([{ archived: true, attention: "failed" }, { attention: "done" }]), "done");
+  assert.equal(activity([{ archived: true, attention: "approval", status: "running" }]), "approval", "보관한 방이 승인을 기다리면 일이 막힌 것이다");
+  assert.equal(activity([{ archived: true, waitingQuestion: true }, { attention: "failed" }]), "question");
+});
+
+test("보관함 줄: 안의 방이 승인·질문을 기다리면 닫혀 있을 때 호박색 점이 붙고, 열려 있거나 기다리는 방이 없으면 붙지 않는다", () => {
+  const headOf = (stored, entries) => {
+    const list = new FakeNode("ul");
+    load({ stored }).ui.appendRoomRows(list, "proj", entries);
+    return list.byClass("session-archive-head")[0];
+  };
+  const closed = headOf({}, [room("k1", { archived: true, attention: "done" }), room("k2", { archived: true, attention: "approval", status: "running" })]);
+  const dot = closed.byClass("session-status")[0];
+  assert.equal(dot.className.includes("is-waiting"), true);
+  assert.equal(dot.title, "보관함: 승인 대기");
+  assert.equal(closed.attributes["aria-label"], "보관함 2, 승인 대기");
+  assert.equal(headOf({}, [room("k", { archived: true, waitingQuestion: true })]).byClass("session-status")[0].title, "보관함: 질문 대기");
+  assert.equal(headOf({}, [room("k", { archived: true, attention: "failed" }), room("r", { archived: true, status: "running" })]).byClass("session-status").length, 0, "끝남·실패·실행 중은 알리지 않는다");
+  const opened = headOf({ "agora.chat.archiveOpen": JSON.stringify(["proj"]) }, [room("k", { archived: true, attention: "approval" })]);
+  assert.equal(opened.byClass("session-status").length, 0, "열려 있으면 방 행이 자기 점을 보인다");
+  assert.equal(opened.attributes["aria-label"], undefined);
 });
 
 test("방 메뉴: 일반 방은 고정·보관, 고정한 방은 고정 해제, 보관한 방은 고정 없이 보관 해제만 보인다", () => {
@@ -112,6 +132,23 @@ test("방 메뉴: 일반 방은 고정·보관, 고정한 방은 고정 해제, 
   assert.deepEqual(JSON.parse(ui.localStorage.getItem("agora.chat.archiveOpen")), ["proj"], "보관한 방이 간 곳이 보이게 보관함을 펼쳐 둔다");
   ui.openSessionMenu({}, room("c", { archived: true })); ui.menu.items[2].run();
   assert.deepEqual(calls.filter((call) => call[0] === "archive").at(-1), ["archive", "c", false]);
+});
+
+test("방 메뉴: 키보드로 순서를 바꿀 수 있게, 같은 목록(같은 프로젝트·같은 고정 여부)에 이웃이 있는 쪽의 '위로·아래로 옮기기'가 보인다", () => {
+  const rooms = [room("p", { pinned: true }), room("x"), room("y"), room("z"), room("k", { archived: true })];
+  const { ui, calls } = load({ byProject: { proj: rooms, other: [room("o")] } });
+  const items = (entry) => { ui.openSessionMenu({}, entry); return Array.from(ui.menu.items); };
+  const moves = (entry) => items(entry).map((item) => item.label).filter((label) => label.endsWith("옮기기"));
+  assert.deepEqual(moves(rooms[1]), ["아래로 옮기기"], "맨 위 방은 올릴 곳이 없다");
+  assert.deepEqual(moves(rooms[2]), ["위로 옮기기", "아래로 옮기기"]);
+  assert.deepEqual(moves(rooms[3]), ["위로 옮기기"], "맨 아래 방은 내릴 곳이 없다");
+  assert.deepEqual(moves(rooms[0]), [], "고정한 방은 일반 방 쪽으로 옮기지 않는다");
+  assert.deepEqual(moves(rooms[4]), [], "보관한 방은 순서가 없다");
+  assert.deepEqual(moves(room("o")), [], "다른 프로젝트의 방과는 이웃이 아니다");
+  const pick = (entry, label) => items(entry).find((item) => item.label === label).run();
+  pick(rooms[2], "위로 옮기기");
+  pick(rooms[2], "아래로 옮기기");
+  assert.deepEqual(calls.filter((call) => call[0] === "reorder"), [["reorder", "y", "x", true], ["reorder", "y", "z", false]]);
 });
 
 test("보관한 방이 지금 방이면 그 프로젝트의 보관함을 펼쳐 방 행이 보이게 한다", () => {

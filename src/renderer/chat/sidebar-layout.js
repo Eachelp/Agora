@@ -34,18 +34,27 @@ function appendRoomRows(list, projectId, entries) {
   }
   if (!kept.length) return;
   const open = archiveOpenProjects().has(projectId);
-  list.append(buildArchiveHead(projectId, kept.length, open));
+  list.append(buildArchiveHead(projectId, kept, open));
   if (open) for (const entry of kept) list.append(buildSessionItem(entry));
 }
 
-function buildArchiveHead(projectId, count, open) {
+function buildArchiveHead(projectId, kept, open) {
   const item = document.createElement("li");
   item.className = "session-archive";
   const head = document.createElement("button");
   head.type = "button";
   head.className = "session-archive-head";
-  head.textContent = `보관함 ${count}`;
+  head.textContent = `보관함 ${kept.length}`;
   head.title = open ? "보관함 접기" : "보관함 펼치기";
+  // 닫혀 있으면 안의 방이 보이지 않으니, 승인·질문을 기다리는 방이 있을 때만 점으로 알린다(열면 방 행이 자기 점을 보인다).
+  const blocked = open ? null : blockedKind(kept);
+  if (blocked) {
+    const dot = document.createElement("i");
+    dot.className = `session-status ${rowDotClass(blocked)}`;
+    dot.title = `보관함: ${attentionLabel(blocked)}`;
+    head.append(dot);
+    head.setAttribute("aria-label", `보관함 ${kept.length}, ${attentionLabel(blocked)}`);
+  }
   head.setAttribute("aria-expanded", String(open));
   head.addEventListener("click", () => {
     setArchiveOpen(projectId, !open);
@@ -99,6 +108,25 @@ function attachSessionDrag(item, entry, projectId) {
     void call(window.chatApi.sessionsReorder(source.dataset.sessionId, entry.id, upperHalf(event)));
   });
   item.addEventListener("dragend", () => item.classList.remove("is-dragging"));
+}
+
+// 방 메뉴의 '위로·아래로 옮기기': 끌 수 없는 사용자(키보드·화면 낭독기)도 순서를 바꾸게 한다.
+// 끌기와 같은 목록(같은 프로젝트·같은 고정 여부·보관 아님)에서 앞뒤 방을 기준으로 삼는다.
+function roomMoveItems(entry) {
+  const group = (sessionsByProject[sessionOwnerProjectId(entry)] || []).filter((item) => !item.archived && Boolean(item.pinned) === Boolean(entry.pinned));
+  const index = group.findIndex((item) => item.id === entry.id);
+  if (index < 0) return [];
+  const move = (label, neighbor, before) => ({
+    label,
+    run: () => {
+      closePopover();
+      void call(window.chatApi.sessionsReorder(entry.id, neighbor.id, before));
+    },
+  });
+  return [
+    ...(index > 0 ? [move("위로 옮기기", group[index - 1], true)] : []),
+    ...(index < group.length - 1 ? [move("아래로 옮기기", group[index + 1], false)] : []),
+  ];
 }
 
 // 목록은 main이 바꾼 뒤 밀어 주는 chat:sessions-changed로 다시 그려진다.

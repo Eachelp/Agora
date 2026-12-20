@@ -77,6 +77,7 @@ function createSessionList(ctx) {
       const meta = ctx.store.readMeta(config.activeSessionId);
       if (projectIdForMeta(meta) === projectId) return config.activeSessionId;
     }
+    // 정한 방이 없을 때 여는 방은 사이드바 맨 위 방이다(최근 갱신 순이 아니라 고정·손으로 놓은 순서를 따른다). 보관한 방은 맨 끝이라 다른 방이 없을 때만 열린다.
     const first = listSessionsForProject(projectId)[0];
     return first ? first.id : null;
   }

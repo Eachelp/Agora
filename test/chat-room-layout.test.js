@@ -103,14 +103,15 @@ const { readSource } = require("./source-helpers.cjs");
 
 function makeFeature(t) {
   const handlers = new Map();
+  const storeRoot = tmpRoot(t);
   const feature = createChatFeature({
     electron: { ipcMain: { handle: (channel, handler) => handlers.set(channel, handler), on() {} }, dialog: {}, BrowserWindow: class BrowserWindow {}, shell: {} },
-    storeRoot: tmpRoot(t),
+    storeRoot,
     // 이 PC에 설치된 CLI를 찾거나 띄우지 않는다.
     capabilities: { defs: [], getRecord: () => null, discover: async () => [] },
   });
   feature.registerIpcHandlers();
-  return (channel, input = {}) => handlers.get(channel)({}, input);
+  return Object.assign((channel, input = {}) => handlers.get(channel)({}, input), { storeRoot });
 }
 
 // 프로젝트 하나에 방 셋(맨 위가 가장 최근)을 만든다. 방 id는 위에서부터 [c, b, a].
@@ -220,4 +221,22 @@ test("IPC: 프로젝트를 지워 분류되지 않음으로 옮겨진 방도 놓
   assert.equal((await invoke("chat:projects:delete", { projectId: project })).ok, true);
   const rooms = Object.values((await invoke("chat:state")).sessionsByProject).flat();
   for (const id of [a, b, c]) assert.equal(rooms.find((entry) => entry.id === id).order, undefined, id);
+});
+
+test("IPC: 더 새로운 버전이 만든 방은 고정·보관·순서를 바꿀 수 없다는 오류를 돌려주고, 성공한 척하지 않는다", async (t) => {
+  const { invoke, a, b, c, order } = await threeRooms(t);
+  const file = new ChatStore({ root: invoke.storeRoot }).metaPath(b);
+  fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, "utf8")), schemaVersion: 99 }));
+  const before = await order();
+  for (const [channel, input] of [
+    ["chat:sessions:pin", { sessionId: b, pinned: true }],
+    ["chat:sessions:archive", { sessionId: b, archived: true }],
+    ["chat:sessions:reorder", { sessionId: b, targetId: a, before: false }],
+  ]) {
+    const result = await invoke(channel, input);
+    assert.equal(result.ok, false, channel);
+    assert.match(result.error, /읽기 전용/, channel);
+  }
+  assert.deepEqual(await order(), before);
+  assert.equal((await invoke("chat:sessions:pin", { sessionId: c, pinned: true })).ok, true, "다른 방은 그대로 된다");
 });

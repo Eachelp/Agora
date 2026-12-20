@@ -14,6 +14,12 @@ function registerLayoutChannels(ctx) {
     return payload;
   }
 
+  // 더 새로운 버전의 Agora가 만든 방은 저장소가 칸을 쓰지 않으므로, 성공한 척하지 말고 알린다.
+  function requireLayoutWritable(sessionId) {
+    ctx.requireWritableSession(sessionId);
+    if (ctx.store.isSessionReadOnly(sessionId)) throw new Error("이 방은 더 새로운 버전의 Agora가 만든 것이라 읽기 전용입니다. 고정·보관·순서를 바꿀 수 없습니다.");
+  }
+
   // 칸이 바뀌면 그 목록의 새 방처럼 맨 위에 서도록 손으로 놓은 순서를 함께 지운다. 이미 그 상태면 아무것도 쓰지 않는다.
   function setFlag(sessionId, key, value, alsoCleared = {}) {
     if (Boolean(ctx.store.readMeta(sessionId)[key]) !== value) ctx.store.setSessionLayout(sessionId, { [key]: value, ...alsoCleared, order: null });
@@ -22,7 +28,7 @@ function registerLayoutChannels(ctx) {
   ctx.ipcMain.handle(
     "chat:sessions:pin",
     ctx.wrap(async ({ sessionId, pinned }) => {
-      ctx.requireWritableSession(sessionId);
+      requireLayoutWritable(sessionId);
       if (pinned === true && ctx.store.readMeta(sessionId).archived) throw new Error("보관한 방은 고정할 수 없습니다. 먼저 보관을 풀어 주세요.");
       setFlag(sessionId, "pinned", pinned === true);
       return changed();
@@ -32,7 +38,7 @@ function registerLayoutChannels(ctx) {
   ctx.ipcMain.handle(
     "chat:sessions:archive",
     ctx.wrap(async ({ sessionId, archived }) => {
-      ctx.requireWritableSession(sessionId);
+      requireLayoutWritable(sessionId);
       setFlag(sessionId, "archived", archived === true, { pinned: null });
       return changed();
     })
@@ -41,7 +47,7 @@ function registerLayoutChannels(ctx) {
   ctx.ipcMain.handle(
     "chat:sessions:reorder",
     ctx.wrap(async ({ sessionId, targetId, before }) => {
-      ctx.requireWritableSession(sessionId);
+      requireLayoutWritable(sessionId);
       ctx.requireSession(targetId);
       const entries = ctx.store.listSessions();
       const source = entries.find((entry) => entry.id === sessionId);
