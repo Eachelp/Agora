@@ -273,6 +273,13 @@ async function createFixtures(theme = "default") {
     "chat:usage": () => ({ ok: true, data: usage }),
     "chat:anchormind:status": () => ({ ok: true, status: settings.anchorMind.status }),
     "chat:memories:list": () => ({ ok: true, ...memories }),
+    // 사이드바 검색 장면: 제목만 맞은 방, 글이 맞은 방, 아주 긴 제목.
+    "chat:sessions:search": () => ({ ok: true, results: [
+      { sessionId: "smoke-room-3", title: "기억 설계 토론", snippet: "", ts: at(-120) },
+      { sessionId: "smoke-room-3", title: "기억 설계 토론", snippet: "…기억을 프로젝트별로 나누고, 요약은 기록 담당이 토론이 끝난 뒤에 남기기로 했습니다.", ts: at(-125) },
+      { sessionId: ROOM, title: "채팅 화면 점검", snippet: "…프로젝트 기록의 기억 탭에서 자세히를 눌러 근거를 펼쳐 봅니다.", ts: at(-4) },
+      { sessionId: "smoke-room-2", title: "릴리스 노트 초안과 배포 순서를 정리한 아주 긴 제목의 방", snippet: "…기억 애드온 연결은 설정 창의 기억 칸에서 확인합니다.", ts: at(-40) },
+    ] }),
     "settings:get": () => ({ ok: true, data: settingsData }),
     "settings:usage": () => ({ ok: true, data: settingsData }),
     "settings:fonts": () => ({ ok: true, data: ["Malgun Gothic", "Segoe UI"] }),

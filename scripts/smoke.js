@@ -286,6 +286,9 @@ function runFake() {
     await shoot(chat, "chat-attention", "(async () => { const { appearance } = await window.chatApi.appearanceGet(); applyAppearance(appearance); const mark = (id, patch) => Object.assign(Object.values(sessionsByProject).flat().find((entry) => entry.id === id), patch);"
       + "mark('smoke-room-2', { attention: 'done' }); mark('smoke-room-3', { attention: 'failed' }); mark('smoke-room-4', { attention: 'approval' }); mark('smoke-room-5', { status: 'running' });"
       + "closedProjects.add('p-report'); closedProjects.add('uncategorized'); renderProjects(); chatScroll.scrollTop = 0; })()", [CHAT_WIDTHS[0]]);
+    // 대화 검색: 사이드바 검색 칸에 두 글자를 넣으면 입력이 멈춘 뒤(250ms) 결과 목록이 프로젝트 트리를 대신한다. 폭 1000만 찍는다.
+    await shoot(chat, "chat-search", "(async () => { const box = document.getElementById('chat-search'); box.value = '기억'; box.dispatchEvent(new Event('input'));"
+      + "await new Promise((resolve) => setTimeout(resolve, 700)); })()", [CHAT_WIDTHS[0]]);
     chat.destroy();
 
     // 설정: 일반·계정·한도 탭.
