@@ -78,7 +78,8 @@ function attachSessionDrag(item, entry, projectId) {
       event.preventDefault();
       return;
     }
-    event.dataTransfer.setData("text/plain", entry.id);
+    // text/plain으로 싣지 않는다: 목록 위의 검색 칸이나 입력창에 끌어 놓으면 방 id가 글로 들어간다.
+    event.dataTransfer.setData("application/x-agora-room", entry.id);
     event.dataTransfer.effectAllowed = "move";
     item.classList.add("is-dragging");
   });

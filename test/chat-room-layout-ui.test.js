@@ -145,7 +145,7 @@ test("끌기: 보관하지 않은 방 행만 끌 수 있고, 끌기 시작은 �
   assert.equal(row("k").draggable, undefined, "보관한 방은 끌지 않는다");
   const started = start("x");
   assert.equal(row("x").className.includes("is-dragging"), true);
-  assert.equal(started.dataTransfer.data["text/plain"], "x");
+  assert.deepEqual(started.dataTransfer.data, { "application/x-agora-room": "x" }, "text/plain으로 싣지 않는다: 위의 검색 칸·입력창이 글로 받아 간다");
   assert.equal(started.dataTransfer.effectAllowed, "move");
 });
 

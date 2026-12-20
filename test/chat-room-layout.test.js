@@ -213,3 +213,11 @@ test("IPC: 다른 프로젝트로 옮긴 방은 옛 프로젝트에서 놓은 �
   assert.equal(moved.order, undefined);
   assert.deepEqual([pinned.pinned, pinned.order], [true, undefined]);
 });
+
+test("IPC: 프로젝트를 지워 분류되지 않음으로 옮겨진 방도 놓은 자리를 잃는다", async (t) => {
+  const { invoke, project, a, b, c } = await threeRooms(t);
+  await invoke("chat:sessions:reorder", { sessionId: a, targetId: c, before: true });
+  assert.equal((await invoke("chat:projects:delete", { projectId: project })).ok, true);
+  const rooms = Object.values((await invoke("chat:state")).sessionsByProject).flat();
+  for (const id of [a, b, c]) assert.equal(rooms.find((entry) => entry.id === id).order, undefined, id);
+});

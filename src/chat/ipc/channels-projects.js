@@ -124,7 +124,8 @@ function registerProjectChannels(ctx) {
       for (const entry of ctx.store.listSessions()) {
         const meta = ctx.store.readMeta(entry.id);
         if (ctx.projectIdForMeta(meta) !== project.id) continue;
-        const patch = { projectId: UNCATEGORIZED_PROJECT_ID };
+        // order: 옮긴 방은 옛 프로젝트에서 손으로 놓은 자리를 잃는다(chat:sessions:move와 같다).
+        const patch = { projectId: UNCATEGORIZED_PROJECT_ID, order: undefined };
         if (target?.workspace) {
           patch.workspace = target.workspace;
           patch.permissionMode = defaultPermissionMode(target.defaultPermissionMode, target.workspace);
