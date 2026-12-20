@@ -13,7 +13,7 @@
 //    settings.json에는 geminiApiMode: true를 넣는다(값이 없어도 API 모드지만, 기본값이 바뀌어도 agy를 띄우지 않게 직접 적는다). 자격 증명 저장소는 빈 가짜로 바꿔
 //    실제 키를 읽거나 Google을 부르지 않는다. --agora-home·--user-data로 폴더를
 //    줄 수 있고(실제 자료의 사본), 주지 않으면 AGORA_SMOKE_RUN_DIR나 임시 폴더 아래에 새로 만든다.
-// 창은 화면에 띄우지 않는다. 렌더러 콘솔 오류·로드 실패·처리되지 않은 예외·빈 캡처·60초 초과는 실패(종료 코드 1)다.
+// 창은 화면에 띄우지 않는다. 렌더러 콘솔 오류·로드 실패·처리되지 않은 예외·빈 캡처·120초 초과는 실패(종료 코드 1)다.
 // Electron은 Windows에서 APPDATA 변수를 따르지 않으므로 userData는 --user-data-dir와 app.setPath 둘 다로 정한다.
 const fs = require("node:fs");
 const os = require("node:os");
@@ -21,7 +21,8 @@ const path = require("node:path");
 const { judge, measureLayout, staleRules } = require("./smoke-layout");
 
 const ROOT = path.join(__dirname, "..");
-const TIMEOUT_MS = 60000;
+// 한 번의 실행 전체에 거는 상한이다(장면이 60개를 넘어 60초로는 모자란다).
+const TIMEOUT_MS = 120000;
 const CHAT_WIDTHS = [1000, 560];
 const SETTINGS_WIDTHS = [1000, 620];
 const HEIGHT = 760;
@@ -84,7 +85,7 @@ function runParent() {
 
   const launch = (label, args, extraEnv, shot) => new Promise((resolve) => {
     const child = spawn(electron, args, { cwd: ROOT, env: { ...env, ...extraEnv }, stdio: "inherit", windowsHide: true });
-    // 안쪽 시간 제한(60초)이 듣지 않을 때만 쓴다. 이 자식만 PID로 끝낸다.
+    // 안쪽 시간 제한(120초)이 듣지 않을 때만 쓴다. 이 자식만 PID로 끝낸다.
     const timer = setTimeout(() => {
       console.error(`[smoke] ${label}: 끝나지 않아 PID ${child.pid}를 끝냅니다.`);
       if (process.platform === "win32") spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true });
