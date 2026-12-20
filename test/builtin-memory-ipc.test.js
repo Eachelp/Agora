@@ -451,7 +451,7 @@ test("읽기 전용 프로젝트·읽기 전용 저장소는 기억 방식이 �
   assert.ok(state.projects.some((p) => !p.readOnly), "읽기 전용이 아닌 프로젝트도 끔이다");
 });
 
-test("내장 기억 블록도 16,000자 공유 한도 밖이다: 규칙과 개요가 예산을 다 써도 블록과 안내문이 그대로 들어간다", () => {
+test("내장 기억 블록과 안내문은 규칙과 개요가 아무리 길어도 그대로 들어간다", () => {
   const agent = { id: "claude", name: "Claude" };
   const prompt = buildAgentPrompt({
     agent, agents: [agent], messages: [{ author: "user", authorType: "user", text: "hi" }],

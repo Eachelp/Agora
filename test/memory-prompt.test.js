@@ -1,6 +1,6 @@
 "use strict";
 
-// 기억 블록이 프롬프트를 바꾸는 범위. 비었거나 공백뿐이면 기준값(question-golden.json — 다시 만들지 않는다)과
+// 기억 블록이 프롬프트를 바꾸는 범위. 비었거나 공백뿐이면 기준값(question-golden.json — 다시 만들지 않는다. v1.15.0에 누적 요약 블록 하나만 손으로 뺐다)과
 // 글자 하나 다르지 않고, 있으면 다섯 줄로만 들어간다.
 const test = require("node:test");
 const assert = require("node:assert/strict");
