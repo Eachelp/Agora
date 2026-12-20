@@ -307,7 +307,7 @@ test("구역(기억의 작업 증거): 스위치를 켜면 안내만 생기고 �
   const ui = loadSection(OFF);
   const toggle = ui.root.find("optional-memoryWorkEvidence");
   const row = ui.root.walk().filter((element) => element.className === "switch-row")[3];
-  assert.deepEqual(row.children[0].children.map((child) => child.textContent), ["기억의 작업 증거", "저장된 기억의 관련 파일이 그 뒤 바뀌었는지 알립니다."]);
+  assert.deepEqual(row.children[0].children.map((child) => child.textContent), ["기억의 작업 증거", "기억의 관련 파일이 바뀌었는지 알립니다."]);
   toggle.checked = true;
   await toggle.fire("change");
   const notes = ui.root.walk().filter((element) => element.className === "inline-note").map((element) => element.textContent);
