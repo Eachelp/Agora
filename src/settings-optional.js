@@ -56,6 +56,16 @@ const OPTIONAL_FEATURES = [
     fields: [],
     note: "앱 안에서 웹 페이지를 엽니다. 로그인·쿠키는 앱을 끄면 지워지고, 다운로드·알림·카메라 같은 권한과 새 창은 막습니다.",
   },
+  {
+    key: "memorySync",
+    title: "기억 동기화 폴더",
+    help: "기억을 고른 폴더로 주고받습니다.",
+    fields: [
+      { key: "memorySyncFolder", label: "동기화 폴더", placeholder: "[폴더 고르기]로 고르세요", pick: true },
+      { key: "memorySyncDevice", label: "기기 id", placeholder: "저장하면 정해집니다", readonly: true },
+    ],
+    note: "기억 본문이 고른 폴더에 저장됩니다. 그 폴더를 다른 PC와 함께 쓰는 방법(클라우드 폴더, git 저장소)은 직접 정하세요. 이름이 같은 프로젝트끼리 기억을 합칩니다. 처음 합치기 전에 이 PC의 기억 폴더를 memory/builtin-backup-날짜로 복사해 두며, 끄거나 지워도 폴더의 파일은 지우지 않습니다.",
+  },
 ];
 
 // 화면에 있는 칸의 값. 스위치가 꺼져 칸이 없으면 서버가 보낸 값 그대로다(바뀐 것으로 치지 않는다).
@@ -68,23 +78,38 @@ function optionalSettings() {
   return values;
 }
 
+// 폴더 칸: 입력 칸 옆에 [폴더 고르기]를 둔다. 손으로 경로를 적어도 된다.
+function createFolderPicker(input) {
+  const button = createElement("button", "button", "폴더 고르기");
+  button.id = `${input.id}-pick`;
+  button.type = "button";
+  button.addEventListener("click", async () => {
+    const response = await loginAction({}, button, api.syncFolder);
+    if (response?.folder) input.value = response.folder;
+  });
+  const row = createElement("div", "color-input-wrapper");
+  row.append(input, button);
+  return row;
+}
+
 function createOptionalDetail(feature) {
   const detail = createElement("div");
   const grid = createElement("div", "color-grid optional-fields");
-  for (const { key, label, placeholder, options } of feature.fields) {
-    // options가 있으면 목록에서 고르는 칸이다.
+  for (const { key, label, placeholder, options, pick, readonly } of feature.fields) {
+    // options가 있으면 목록에서 고르는 칸이다. readonly는 앱이 정해 보여 주기만 하는 칸이다(저장할 때 main이 받지 않는다).
     const input = createElement(options ? "select" : "input");
     input.id = `optional-${key}`;
     if (options) input.append(...options.map(([value, text]) => Object.assign(createElement("option", "", text), { value })));
     else {
       input.type = "text";
       input.placeholder = placeholder;
+      if (readonly) input.readOnly = true;
     }
     input.value = state?.[key] ?? "";
     const caption = createElement("label", "color-label", label);
     caption.htmlFor = input.id;
     const field = createElement("div", "color-field");
-    field.append(caption, input);
+    field.append(caption, pick ? createFolderPicker(input) : input);
     grid.append(field);
   }
   if (feature.check) {

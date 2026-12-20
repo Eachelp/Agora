@@ -56,6 +56,7 @@ const { registerLayoutChannels } = require("./ipc/channels-layout");
 const { registerGitChannels } = require("./ipc/channels-git");
 const { registerCommandChannels, stopCommand } = require("./ipc/channels-command");
 const { registerBrowserChannels, destroyBrowser } = require("./ipc/channels-browser");
+const { createMemorySync, registerMemorySyncChannels } = require("./ipc/channels-memory-sync");
 const { createProviderUpdates } = require("./ipc/providers");
 const { createSessionList } = require("./ipc/sessions");
 const { createWorkspacePicker } = require("./ipc/workspace-picker");
@@ -178,7 +179,8 @@ function createChatFeature(options) {
   let builtinMemory = null;
   function ensureBuiltinMemory() {
     const chatStore = ensureStore();
-    if (!builtinMemory && chatStore) builtinMemory = createMemoryStore({ dir: path.join(chatStore.root, "memory", "builtin") });
+    // 기억을 쓸 때마다 동기화 쪽에 알린다(꺼져 있으면 그 쪽이 바로 돌아온다).
+    if (!builtinMemory && chatStore) builtinMemory = createMemoryStore({ dir: path.join(chatStore.root, "memory", "builtin"), onChange: () => ctx.touchMemorySync() });
     return builtinMemory;
   }
 
@@ -355,6 +357,7 @@ function createChatFeature(options) {
     registerGitChannels(ctx);
     registerCommandChannels(ctx);
     registerBrowserChannels(ctx);
+    registerMemorySyncChannels(ctx);
   }
 
   function openWindow() {
@@ -399,6 +402,7 @@ function createChatFeature(options) {
     // 방 없이 도는 AI 기억 정리와 패널의 명령도 앱과 함께 끊는다.
     stopConsolidation();
     stopCommand();
+    ctx.stopMemorySync();
     if (providerRecheckTimer) {
       clearInterval(providerRecheckTimer);
       providerRecheckTimer = null;
@@ -542,6 +546,7 @@ function createChatFeature(options) {
   Object.assign(ctx, createRunAgent(ctx));
   const { clearActiveAttention } = Object.assign(ctx, createAttention(ctx));
   Object.assign(ctx, createProjectMemory(ctx));
+  Object.assign(ctx, createMemorySync(ctx));
   const { sessionState } = Object.assign(ctx, createRooms(ctx));
   const {
     providersPayload,
@@ -569,6 +574,8 @@ function createChatFeature(options) {
     chooseWorkspace,
     // 설정 창에서 Gemini API 키를 저장·지운 뒤 main이 부른다.
     refreshApiProvider,
+    // 설정을 저장한 뒤 main이 부른다. 기억 동기화가 켜졌거나 폴더가 바뀐 때만 한 번 동기화한다.
+    memorySyncChanged: () => ctx.memorySyncChanged(),
     // 앱 안 로그인·로그아웃이 끝난 뒤 main이 CLI 대기열에서 부른다.
     refreshProviderLogin,
     // 설정 창에서 내장 기억·AnchorMind 전역 스위치를 바꾼 뒤 main이 부른다. 누적 요약이 방식을 따르므로 열린 방의 문맥을

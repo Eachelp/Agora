@@ -27,7 +27,7 @@ const { createAppUpdates } = require("./app-updates");
 const { registerSessionEndTeardown } = require("./session-end");
 const { sendWhenLoaded } = require("./window-navigation");
 const { defaultAgoraHome } = require("./app-paths");
-const { optionalState, optionalPatch, memoryEmbedConfig, memoryConsolidateConfig, registerOptionalChannels } = require("./optional-features");
+const { optionalState, optionalPatch, memoryEmbedConfig, memoryConsolidateConfig, memorySyncConfig, registerOptionalChannels } = require("./optional-features");
 const {
   isLinuxAutoLaunchEnabled,
   setLinuxAutoLaunchEnabled,
@@ -164,6 +164,8 @@ const chatFeature = createChatFeature({
   memoryEmbedConfig: () => memoryEmbedConfig(readSettings()),
   // AI 기억 정리를 쓸 설정(선택 기능, 꺼져 있으면 null). 기억 탭이 [지금 정리]를 보일지와 정리 채널이 읽는다.
   memoryConsolidateConfig: () => memoryConsolidateConfig(readSettings()),
+  // 기억 동기화 폴더를 쓸 설정(선택 기능, 꺼져 있으면 null). 부를 때마다 읽어 설정 저장이 바로 반영된다.
+  memorySyncConfig: () => memorySyncConfig(readSettings()),
   // 변경 파일 패널 스위치(선택 기능). 꺼져 있으면 채팅 쪽이 git 코드를 불러오지 않는다.
   gitPanelOn: () => optionalState(readSettings()).gitPanel,
   // 명령 실행기 스위치(선택 기능). 꺼져 있으면 채팅 쪽이 실행기 코드를 불러오지 않고 실행을 거절한다.
@@ -366,7 +368,7 @@ function quitApp() {
 
 // preload가 노출한 API 호출을 main process에서 처리합니다.
 function registerIpcHandlers() {
-  registerOptionalChannels(ipcMain);
+  registerOptionalChannels(ipcMain, { chooseFolder: (title) => chatFeature.chooseWorkspace(title, settingsWindow) });
   ipcMain.handle("settings:get", async () => ({
     ok: true,
     // 설정 창을 열거나 새로고침할 때는 Gemini 키 출처를 다시 읽는다(아틀리에 키는 Agora 밖에서 바뀐다).
@@ -442,6 +444,8 @@ function registerIpcHandlers() {
     if (patch.anchorMind) sendAnchorMindStatus(anchorMind.status());
     // 기억 방식이 바뀌었으면 열린 방의 문맥(누적 요약)과 프로젝트 목록의 기억 방식을 맞춘다.
     if (memorySwitches() !== memoryBefore) chatFeature.refreshMemorySettings();
+    // 기억 동기화 폴더가 켜졌거나 바뀌었으면 한 번 동기화한다.
+    chatFeature.memorySyncChanged();
     return { ok: true, data: await getSettingsData() };
   });
   ipcMain.handle("settings:account", async (_event, input) => {

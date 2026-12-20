@@ -6,14 +6,17 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const http = require("node:http");
+const os = require("node:os");
+const path = require("node:path");
 const vm = require("node:vm");
-const { optionalState, optionalPatch, memoryEmbedConfig, memoryConsolidateConfig, registerOptionalChannels } = require("../src/optional-features");
+const { optionalState, optionalPatch, memoryEmbedConfig, memoryConsolidateConfig, memorySyncConfig, registerOptionalChannels } = require("../src/optional-features");
 const { readSource } = require("./source-helpers.cjs");
 
 const DEFAULT_URL = "http://127.0.0.1:11434/v1/embeddings";
 const loadedEmbed = () => Object.keys(require.cache).filter((file) => /agora[\\/]memory[\\/]embed\.js$/.test(file));
 const loadedConsolidate = () => Object.keys(require.cache).filter((file) => /agora[\\/]memory[\\/]consolidate\.js$/.test(file));
-const DEFAULTS = { memoryEmbed: false, memoryEmbedUrl: DEFAULT_URL, memoryEmbedModel: "", memoryConsolidate: false, memoryConsolidateAgent: "", gitPanel: false, memoryWorkEvidence: false, commandRunner: false, browserPanel: false };
+const loadedSync = () => Object.keys(require.cache).filter((file) => /agora[\\/]memory[\\/]sync\.js$/.test(file));
+const DEFAULTS = { memoryEmbed: false, memoryEmbedUrl: DEFAULT_URL, memoryEmbedModel: "", memoryConsolidate: false, memoryConsolidateAgent: "", gitPanel: false, memoryWorkEvidence: false, commandRunner: false, browserPanel: false, memorySync: false, memorySyncFolder: "", memorySyncDevice: "" };
 
 test("꺼짐: 설정을 처리해도 embed.js·consolidate.js를 불러오지 않고, 정적 html에는 그 칸이 없다", () => {
   assert.equal(optionalPatch({ memoryEmbed: false, memoryConsolidate: false }, {}).patch.memoryEmbed, false);
@@ -21,8 +24,10 @@ test("꺼짐: 설정을 처리해도 embed.js·consolidate.js를 불러오지 �
   assert.equal(memoryEmbedConfig({ memoryEmbed: false, memoryEmbedModel: "m" }), null);
   assert.equal(memoryConsolidateConfig({}), null);
   assert.equal(memoryConsolidateConfig({ memoryConsolidate: false, memoryConsolidateAgent: "claude" }), null);
+  assert.equal(memorySyncConfig({}), null);
   assert.deepEqual(loadedEmbed(), []);
   assert.deepEqual(loadedConsolidate(), []);
+  assert.deepEqual(loadedSync(), []);
   const html = readSource("src/settings.html");
   assert.match(html, /<h2 id="optional-title">선택 기능<\/h2>/);
   assert.doesNotMatch(html, /memoryEmbed|memoryConsolidate|optional-memory/);
@@ -33,7 +38,7 @@ test("기본값: 끔, 로컬 Ollama 주소, 빈 모델. 모양이 다른 칸은 
   assert.deepEqual(optionalState({}), DEFAULTS);
   assert.deepEqual(optionalState({ memoryEmbed: "yes", memoryEmbedUrl: 5, memoryEmbedModel: null, memoryConsolidate: 1, memoryConsolidateAgent: false }), optionalState(undefined));
   assert.deepEqual(optionalState({ memoryEmbed: true, memoryEmbedUrl: "http://localhost:1/e", memoryEmbedModel: "bge-m3", memoryConsolidate: true, memoryConsolidateAgent: "codex" }),
-    { memoryEmbed: true, memoryEmbedUrl: "http://localhost:1/e", memoryEmbedModel: "bge-m3", memoryConsolidate: true, memoryConsolidateAgent: "codex", gitPanel: false, memoryWorkEvidence: false, commandRunner: false, browserPanel: false });
+    { memoryEmbed: true, memoryEmbedUrl: "http://localhost:1/e", memoryEmbedModel: "bge-m3", memoryConsolidate: true, memoryConsolidateAgent: "codex", gitPanel: false, memoryWorkEvidence: false, commandRunner: false, browserPanel: false, memorySync: false, memorySyncFolder: "", memorySyncDevice: "" });
 });
 
 test("저장 검사: 주소는 localhost·127.0.0.1·[::1]만 받고, 켜려면 모델이 있어야 하며, 끄는 저장은 막지 않는다", () => {
@@ -103,7 +108,7 @@ test("연결 확인 채널: 원격 주소·빈 모델은 서버에 묻지 않고
   const handlers = new Map();
   registerOptionalChannels({ handle: (channel, handler) => handlers.set(channel, handler) });
   const check = (input) => handlers.get("settings:embed-check")({}, input);
-  assert.deepEqual([...handlers.keys()], ["settings:embed-check"]);
+  assert.deepEqual([...handlers.keys()], ["settings:embed-check", "settings:sync-folder"]);
   const server = await listen(() => ({ body: { data: [{ embedding: [0.1, 0.2, 0.3] }] } }));
   t.after(server.close);
 
@@ -150,7 +155,7 @@ class FakeElement {
   walk() { return [this, ...this.children.flatMap((child) => child.walk())]; }
 }
 
-function loadSection(state, embedCheck = async () => ({ ok: true, dims: 1024 })) {
+function loadSection(state, embedCheck = async () => ({ ok: true, dims: 1024 }), syncFolder = async () => ({ ok: true, folder: null })) {
   const root = new FakeElement("div");
   root.id = "optional-features";
   const calls = [];
@@ -162,7 +167,7 @@ function loadSection(state, embedCheck = async () => ({ ok: true, dims: 1024 }))
       if (text !== undefined) element.textContent = String(text);
       return element;
     },
-    api: { embedCheck: async (input) => { calls.push(input); return embedCheck(input); } },
+    api: { embedCheck: async (input) => { calls.push(input); return embedCheck(input); }, syncFolder },
     loginAction: async (input, button, request) => { const response = await request(input); return response?.ok ? response : null; },
   };
   vm.createContext(context);
@@ -177,10 +182,10 @@ const OFF = DEFAULTS;
 test("구역(꺼짐): 스위치 줄 하나만 있고 주소·모델 칸·연결 확인은 화면에 없다", () => {
   const ui = loadSection(OFF);
   const ids = ui.root.walk().map((element) => element.id).filter(Boolean);
-  assert.deepEqual(ids, ["optional-features", "optional-memoryEmbed", "optional-memoryConsolidate", "optional-gitPanel", "optional-memoryWorkEvidence", "optional-commandRunner", "optional-browserPanel"]);
+  assert.deepEqual(ids, ["optional-features", "optional-memoryEmbed", "optional-memoryConsolidate", "optional-gitPanel", "optional-memoryWorkEvidence", "optional-commandRunner", "optional-browserPanel", "optional-memorySync"]);
   assert.equal(ui.root.find("optional-memoryEmbed").checked, false);
   const rows = ui.root.walk().filter((element) => element.className === "switch-row");
-  assert.deepEqual(rows.map((row) => row.children[0].children[0].textContent), ["뜻으로 기억 찾기", "AI로 기억 정리", "변경 파일 패널", "기억의 작업 증거", "명령 실행기", "내장 브라우저"]);
+  assert.deepEqual(rows.map((row) => row.children[0].children[0].textContent), ["뜻으로 기억 찾기", "AI로 기억 정리", "변경 파일 패널", "기억의 작업 증거", "명령 실행기", "내장 브라우저", "기억 동기화 폴더"]);
   assert.deepEqual(rows[0].children[0].children.map((child) => child.textContent), ["뜻으로 기억 찾기", "낱말이 달라도 뜻이 가까운 기억을 함께 고릅니다."]);
   assert.deepEqual(JSON.parse(JSON.stringify(ui.run("optionalSettings()"))), OFF, "칸이 없으면 서버가 보낸 값 그대로다(바뀐 것으로 치지 않는다)");
 });
@@ -245,13 +250,13 @@ test("구역(AI 기억 정리): 켜면 정리 담당 목록과 안내가 생기�
 
 test("배선: main.js는 얇은 호출만 하고, 설정 창·preload는 구역과 채널을 이어 준다", () => {
   const main = readSource("src/main.js");
-  assert.match(main, /const \{ optionalState, optionalPatch, memoryEmbedConfig, memoryConsolidateConfig, registerOptionalChannels \} = require\("\.\/optional-features"\)/);
+  assert.match(main, /const \{ optionalState, optionalPatch, memoryEmbedConfig, memoryConsolidateConfig, memorySyncConfig, registerOptionalChannels \} = require\("\.\/optional-features"\)/);
   assert.match(main, /memoryEmbedConfig: \(\) => memoryEmbedConfig\(readSettings\(\)\)/);
   assert.match(main, /memoryConsolidateConfig: \(\) => memoryConsolidateConfig\(readSettings\(\)\)/);
   assert.doesNotMatch(main, /agora\/memory\/consolidate/, "main.js는 consolidate.js를 직접 불러오지 않는다");
   assert.match(main, /const optional = optionalPatch\(next, readSettings\(\)\);\n\s+if \(optional\.error\) return \{ ok: false, error: optional\.error \};\n\s+Object\.assign\(patch, optional\.patch\);/);
   assert.match(main, /\.\.\.optionalState\(settings\),/);
-  assert.match(main, /function registerIpcHandlers\(\) \{\n\s+registerOptionalChannels\(ipcMain\);/);
+  assert.match(main, /function registerIpcHandlers\(\) \{\n\s+registerOptionalChannels\(ipcMain, \{ chooseFolder: \(title\) => chatFeature\.chooseWorkspace\(title, settingsWindow\) \}\);/);
   assert.doesNotMatch(main, /agora\/memory\/embed/, "main.js는 embed.js를 직접 불러오지 않는다");
   const settings = readSource("src/settings.js");
   assert.match(settings, /\n\s+renderOptionalFeatures\(\);\n/);
@@ -259,6 +264,8 @@ test("배선: main.js는 얇은 호출만 하고, 설정 창·preload는 구역�
   const preload = readSource("src/settings-preload.js");
   assert.match(preload, /EMBED_CHECK: "settings:embed-check"/);
   assert.match(preload, /embedCheck: \(value\) => ipcRenderer\.invoke\(CHANNELS\.EMBED_CHECK, value\)/);
+  assert.match(preload, /SYNC_FOLDER: "settings:sync-folder"/);
+  assert.match(preload, /syncFolder: \(\) => ipcRenderer\.invoke\(CHANNELS\.SYNC_FOLDER\)/);
   assert.match(readSource("src/chat/ipc/project-memory.js"), /require\("\.\.\/\.\.\/agora\/memory\/embed"\)/);
   assert.doesNotMatch(readSource("src/chat/ipc/project-memory.js").split("\n").slice(0, 15).join("\n"), /memory\/embed/, "파일 머리에서 불러오지 않고 켜졌을 때 지연 require한다");
 });
@@ -371,4 +378,93 @@ test("구역(내장 브라우저): 스위치를 켜면 로그인·권한 안내�
   assert.equal(ui.root.walk().some((element) => element.className.includes("optional-fields")), false);
   assert.equal(ui.run("optionalSettings()").browserPanel, true);
   assert.equal(ui.run("optionalSettings()").commandRunner, false);
+});
+
+// --- 6-4a 기억 동기화 폴더: 같은 구역의 여섯째 기능(스위치 하나, 폴더 칸과 기기 id 칸) ---
+
+const SYNC_FOLDER = path.join(os.tmpdir(), "agora-sync-folder");
+
+test("기억 동기화 설정: 기본은 꺼짐이고, 켜려면 전체 경로 폴더가 있어야 하며, 기기 id는 처음 켤 때 앱이 정한다", () => {
+  assert.deepEqual([optionalState({}).memorySync, optionalState({}).memorySyncFolder, optionalState({}).memorySyncDevice], [false, "", ""]);
+  assert.equal(optionalState({ memorySync: "yes", memorySyncFolder: 5, memorySyncDevice: null }).memorySync, false);
+  assert.match(optionalPatch({ memorySync: true }, {}).error, /동기화 폴더/);
+  assert.match(optionalPatch({ memorySync: true, memorySyncFolder: "   " }, {}).error, /동기화 폴더/);
+  for (const folder of ["상대/폴더", "agora", "..\\밖"]) {
+    assert.match(optionalPatch({ memorySyncFolder: folder }, {}).error, /전체 경로/, `끈 채로 고르는 값도 전체 경로가 아니면 받지 않는다: ${folder}`);
+    assert.match(optionalPatch({ memorySync: true, memorySyncFolder: folder }, {}).error, /전체 경로/, folder);
+  }
+  assert.deepEqual(optionalPatch({ memorySyncFolder: "" }, { memorySyncFolder: SYNC_FOLDER }), { patch: { memorySyncFolder: "" } }, "폴더를 비우는 저장은 끈 채로 된다");
+
+  const first = optionalPatch({ memorySync: true, memorySyncFolder: ` ${SYNC_FOLDER} ` }, {}).patch;
+  assert.deepEqual([first.memorySync, first.memorySyncFolder], [true, SYNC_FOLDER]);
+  assert.match(first.memorySyncDevice, /^[0-9a-f]{8}$/);
+  assert.notEqual(optionalPatch({ memorySync: true, memorySyncFolder: SYNC_FOLDER }, {}).patch.memorySyncDevice, first.memorySyncDevice, "켤 때마다 무작위다(같은 기기는 아래처럼 이미 있는 값을 쓴다)");
+  // 이미 정한 기기 id는 껐다 켜도 그대로고, 화면이 보낸 기기 id는 받지 않는다.
+  const has = { memorySyncFolder: SYNC_FOLDER, memorySyncDevice: "0a1b2c3d" };
+  assert.deepEqual(optionalPatch({ memorySync: true }, has), { patch: { memorySync: true } });
+  assert.deepEqual(optionalPatch({ memorySync: true, memorySyncDevice: "ffffffff" }, has), { patch: { memorySync: true } });
+  assert.deepEqual(optionalPatch({ memorySyncDevice: "../evil" }, {}), { patch: {} });
+  for (const device of ["../evil", "0A1B2C3D", "abc", "0a1b2c3d4", "0a1b2c3/"]) {
+    const fixed = optionalPatch({ memorySync: true }, { ...has, memorySyncDevice: device }).patch;
+    assert.match(fixed.memorySyncDevice, /^[0-9a-f]{8}$/, `손으로 고친 기기 id는 파일 이름이 되기 전에 새로 정한다: ${device}`);
+  }
+  // 끄는 저장은 손으로 고친 값이 어떻든 막지 않는다.
+  assert.deepEqual(optionalPatch({ memorySync: false }, { memorySync: true, memorySyncFolder: "상대", memorySyncDevice: "x" }), { patch: { memorySync: false } });
+});
+
+test("읽기(기억 동기화): 켜짐·전체 경로 폴더·모양이 맞는 기기 id가 모두 있을 때만 설정을 돌려주고 코어는 불러오지 않는다", () => {
+  assert.deepEqual(memorySyncConfig({ memorySync: true, memorySyncFolder: SYNC_FOLDER, memorySyncDevice: "0a1b2c3d" }), { folder: SYNC_FOLDER, device: "0a1b2c3d" });
+  assert.equal(memorySyncConfig({ memorySync: false, memorySyncFolder: SYNC_FOLDER, memorySyncDevice: "0a1b2c3d" }), null);
+  assert.equal(memorySyncConfig({ memorySync: true, memorySyncFolder: "", memorySyncDevice: "0a1b2c3d" }), null);
+  assert.equal(memorySyncConfig({ memorySync: true, memorySyncFolder: "상대/폴더", memorySyncDevice: "0a1b2c3d" }), null);
+  for (const device of ["", "../evil", "0A1B2C3D", "0a1b2c3d4", 5, null]) {
+    assert.equal(memorySyncConfig({ memorySync: true, memorySyncFolder: SYNC_FOLDER, memorySyncDevice: device }), null, String(device));
+  }
+  assert.deepEqual(loadedSync(), []);
+});
+
+test("폴더 고르기 채널: 고른 경로만 돌려주고, 취소하면 null이며, 대화 상자가 실패하면 안내한다", async () => {
+  const handlers = new Map();
+  const titles = [];
+  let answer = SYNC_FOLDER;
+  registerOptionalChannels({ handle: (channel, handler) => handlers.set(channel, handler) }, { chooseFolder: async (title) => { titles.push(title); if (answer instanceof Error) throw answer; return answer; } });
+  const pick = () => handlers.get("settings:sync-folder")({});
+  assert.deepEqual(await pick(), { ok: true, folder: SYNC_FOLDER });
+  answer = null;
+  assert.deepEqual(await pick(), { ok: true, folder: null });
+  answer = new Error("선택한 폴더를 확인할 수 없습니다.");
+  assert.deepEqual(await pick(), { ok: false, error: "선택한 폴더를 확인할 수 없습니다." });
+  assert.deepEqual(titles, ["기억 동기화 폴더 선택", "기억 동기화 폴더 선택", "기억 동기화 폴더 선택"]);
+});
+
+test("구역(기억 동기화): 켜면 폴더 칸·[폴더 고르기]·읽기 전용 기기 id·안내가 생기고, 끄면 사라지며, 고른 경로가 칸에 들어간다", async () => {
+  const ui = loadSection(OFF, undefined, async () => ({ ok: true, folder: SYNC_FOLDER }));
+  assert.equal(ui.root.find("optional-memorySyncFolder"), null, "꺼져 있으면 칸이 없다");
+  const row = ui.root.walk().filter((element) => element.className === "switch-row")[6];
+  assert.deepEqual(row.children[0].children.map((child) => child.textContent), ["기억 동기화 폴더", "기억을 고른 폴더로 주고받습니다."]);
+  const toggle = ui.root.find("optional-memorySync");
+  toggle.checked = true;
+  await toggle.fire("change");
+  const folder = ui.root.find("optional-memorySyncFolder");
+  const device = ui.root.find("optional-memorySyncDevice");
+  assert.equal(folder.value, "");
+  assert.equal(device.readOnly, true, "기기 id는 보여 주기만 한다");
+  assert.equal(folder.readOnly, undefined, "폴더는 손으로 적어도 된다");
+  assert.equal(device.placeholder, "저장하면 정해집니다");
+  assert.equal(ui.root.find("optional-memorySync-check"), null, "연결 확인 단추는 이 기능에 없다");
+  const note = ui.root.walk().find((element) => element.className === "inline-note");
+  assert.match(note.textContent, /^기억 본문이 고른 폴더에 저장됩니다\. 그 폴더를 다른 PC와 함께 쓰는 방법\(클라우드 폴더, git 저장소\)은 직접 정하세요\. 이름이 같은 프로젝트끼리 기억을 합칩니다\./);
+  await ui.root.find("optional-memorySyncFolder-pick").fire("click");
+  assert.equal(folder.value, SYNC_FOLDER);
+  assert.deepEqual(JSON.parse(JSON.stringify(ui.run("optionalSettings()"))), { ...DEFAULTS, memorySync: true, memorySyncFolder: SYNC_FOLDER });
+  toggle.checked = false;
+  await toggle.fire("change");
+  assert.equal(ui.root.find("optional-memorySyncFolder"), null);
+  assert.equal(ui.run("optionalSettings()").memorySync, false);
+
+  // 취소하면 칸을 바꾸지 않는다. 저장된 값으로 그려진다.
+  const saved = loadSection({ ...OFF, memorySync: true, memorySyncFolder: "D:\\클라우드\\기억", memorySyncDevice: "0a1b2c3d" }, undefined, async () => ({ ok: true, folder: null }));
+  await saved.root.find("optional-memorySyncFolder-pick").fire("click");
+  assert.equal(saved.root.find("optional-memorySyncFolder").value, "D:\\클라우드\\기억");
+  assert.equal(saved.root.find("optional-memorySyncDevice").value, "0a1b2c3d");
 });

@@ -390,6 +390,7 @@ function makeChannels(t, { projectReadOnly = false, start = Date.parse("2026-12-
       : projectId === "uncategorized" ? null : { store, scope: scopeOf(projectId) }),
     memoryModeOf: () => "builtin",
     workChangedIds: async () => new Set(), // 작업 증거(6-2b)는 꺼진 상태다. 켜진 상태는 work-evidence-ipc.test.js가 본다.
+    memorySyncStatus: () => null, // 기억 동기화(6-4a)도 꺼진 상태다. 켜진 상태는 memory-sync-ipc.test.js가 본다.
   });
   return {
     dir: path.join(dir, "builtin"),
@@ -409,7 +410,7 @@ test("chat:memories:add는 개인 범위 선호를 고정으로 넣고, list는 
   const app = makeChannels(t);
   // 읽기는 파일도 폴더도 만들지 않는다.
   const empty = await app.send("chat:memories:list", { scope: "user" });
-  assert.deepEqual(plain(empty), { ok: true, mode: "builtin", readOnly: false, consolidate: false, records: [], deletedCount: 0, pinnedCount: 0 });
+  assert.deepEqual(plain(empty), { ok: true, mode: "builtin", readOnly: false, consolidate: false, sync: null, records: [], deletedCount: 0, pinnedCount: 0 });
   assert.equal(fs.existsSync(app.dir), false);
 
   const preference = (await app.send("chat:memories:add", { scope: "user", type: "preference", text: "답변은 존댓말로 쓴다", sessionId: "room-1", messageId: "m1" })).record;

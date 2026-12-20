@@ -1,5 +1,8 @@
 "use strict";
 
+const crypto = require("node:crypto");
+const path = require("node:path");
+
 // 설정 창 일반 탭 "선택 기능" 구역의 설정 키: 기본값, 저장할 때의 검사, 화면에 보내는 값, 기능이 읽는 설정, 구역의 IPC.
 // 기능마다 스위치 하나(기본 꺼짐)이고, 꺼진 기능의 코드는 불러오지 않는다: 켜진 기능을 쓰는 곳이 그때 require한다.
 // 기능을 더할 때는 DEFAULTS에 키를, optionalPatch에 검사를, 그 기능의 설정 읽기 함수를 이 파일에 더한다.
@@ -14,6 +17,9 @@ const DEFAULTS = Object.freeze({
   memoryWorkEvidence: false,
   commandRunner: false,
   browserPanel: false,
+  memorySync: false,
+  memorySyncFolder: "",
+  memorySyncDevice: "",
 });
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 const MODEL_CHARS = 200;
@@ -22,6 +28,9 @@ const NEED_MODEL = "뜻으로 기억 찾기를 쓰려면 임베딩 모델 이름
 // 정리 담당은 이 둘뿐이다. AGY는 목록에 없다(settings.json을 직접 고쳐도 읽을 때 걸러낸다).
 const CONSOLIDATE_AGENTS = ["claude", "codex"];
 const NEED_AGENT = "AI 기억 정리를 쓰려면 정리 담당(Claude 또는 Codex)을 고르세요.";
+// 기기 id는 동기화 파일의 이름이 된다. 앱이 정하고(처음 켤 때) 이 모양이 아니면 settings.json을 직접 고친 것으로 보고 쓰지 않는다.
+const DEVICE_ID = /^[0-9a-f]{8}$/;
+const NEED_SYNC_FOLDER = "기억 동기화를 쓰려면 동기화 폴더를 [폴더 고르기]로 고르세요(전체 경로).";
 
 // 원격 서버는 이번 범위 밖이다. 저장할 때, 읽을 때, 연결 확인 때 모두 이 한 곳을 지난다.
 function isLocalEmbedUrl(value) {
@@ -50,6 +59,8 @@ function optionalPatch(next, current) {
   if (typeof next.memoryWorkEvidence === "boolean") patch.memoryWorkEvidence = next.memoryWorkEvidence;
   if (typeof next.commandRunner === "boolean") patch.commandRunner = next.commandRunner;
   if (typeof next.browserPanel === "boolean") patch.browserPanel = next.browserPanel;
+  if (typeof next.memorySync === "boolean") patch.memorySync = next.memorySync;
+  if (typeof next.memorySyncFolder === "string") patch.memorySyncFolder = next.memorySyncFolder.trim();
   if (patch.memoryEmbedUrl !== undefined && !isLocalEmbedUrl(patch.memoryEmbedUrl)) return { error: LOCAL_ONLY };
   if (patch.memoryConsolidateAgent && !CONSOLIDATE_AGENTS.includes(patch.memoryConsolidateAgent)) return { error: NEED_AGENT };
   const after = optionalState({ ...current, ...patch });
@@ -58,6 +69,12 @@ function optionalPatch(next, current) {
     if (!isLocalEmbedUrl(after.memoryEmbedUrl)) return { error: LOCAL_ONLY };
   }
   if (Object.keys(patch).length && after.memoryConsolidate && !CONSOLIDATE_AGENTS.includes(after.memoryConsolidateAgent)) return { error: NEED_AGENT };
+  if (patch.memorySyncFolder && !path.isAbsolute(patch.memorySyncFolder)) return { error: NEED_SYNC_FOLDER };
+  if (Object.keys(patch).length && after.memorySync) {
+    if (!path.isAbsolute(after.memorySyncFolder)) return { error: NEED_SYNC_FOLDER };
+    // 화면이 보낸 기기 id는 받지 않는다. 처음 켤 때 무작위로 정하고, 껐다 켜도 그대로 쓴다.
+    if (!DEVICE_ID.test(after.memorySyncDevice)) patch.memorySyncDevice = crypto.randomBytes(4).toString("hex");
+  }
   return { patch };
 }
 
@@ -73,7 +90,14 @@ function memoryConsolidateConfig(settings) {
   return memoryConsolidate && CONSOLIDATE_AGENTS.includes(agent) ? { agent } : null;
 }
 
-function registerOptionalChannels(ipcMain) {
+// 기억 동기화 폴더를 쓸 설정({ folder, device }). 꺼져 있거나 폴더가 전체 경로가 아니거나 기기 id가 모양에 맞지 않으면(settings.json을 직접 고친 경우) null이다.
+function memorySyncConfig(settings) {
+  const { memorySync, memorySyncFolder: folder, memorySyncDevice: device } = optionalState(settings);
+  return memorySync && path.isAbsolute(folder) && DEVICE_ID.test(device) ? { folder, device } : null;
+}
+
+// chooseFolder(제목)는 폴더 선택 대화 상자를 열어 고른 전체 경로(취소하면 null)를 돌려준다.
+function registerOptionalChannels(ipcMain, { chooseFolder } = {}) {
   // 뜻으로 기억 찾기 [연결 확인]: 화면에 적힌 주소와 모델로 한 번 묻고 차원 수를 돌려준다(저장 전에도 확인한다). embed.js는 이 단추를 눌렀을 때만 불러온다.
   ipcMain.handle("settings:embed-check", async (_event, input) => {
     const url = typeof input?.url === "string" ? input.url.trim() : "";
@@ -86,6 +110,14 @@ function registerOptionalChannels(ipcMain) {
       return { ok: false, error: error.message || String(error) };
     }
   });
+  // 기억 동기화 폴더 [폴더 고르기]: 고른 경로만 돌려준다(저장은 화면의 저장이 한다).
+  ipcMain.handle("settings:sync-folder", async () => {
+    try {
+      return { ok: true, folder: await chooseFolder("기억 동기화 폴더 선택") };
+    } catch (error) {
+      return { ok: false, error: error.message || String(error) };
+    }
+  });
 }
 
-module.exports = { LOCAL_HOSTS, optionalState, optionalPatch, memoryEmbedConfig, memoryConsolidateConfig, registerOptionalChannels };
+module.exports = { LOCAL_HOSTS, optionalState, optionalPatch, memoryEmbedConfig, memoryConsolidateConfig, memorySyncConfig, registerOptionalChannels };

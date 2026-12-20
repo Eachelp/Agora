@@ -35,6 +35,7 @@ const INVOKE = Object.freeze({
   MEMORIES_CONSOLIDATE: "chat:memories:consolidate",
   MEMORIES_CONSOLIDATE_APPLY: "chat:memories:consolidate-apply",
   MEMORIES_CONSOLIDATE_STOP: "chat:memories:consolidate-stop",
+  MEMORIES_SYNC: "chat:memories:sync",
   DECISIONS_CREATE: "chat:decisions:create",
   DECISIONS_UPDATE: "chat:decisions:update",
   DECISIONS_DELETE: "chat:decisions:delete",
@@ -145,6 +146,8 @@ contextBridge.exposeInMainWorld("chatApi", {
   memoriesConsolidate: (projectId, scope) => ipcRenderer.invoke(INVOKE.MEMORIES_CONSOLIDATE, { projectId, scope }),
   memoriesConsolidateApply: (projectId, scope, proposalId) => ipcRenderer.invoke(INVOKE.MEMORIES_CONSOLIDATE_APPLY, { projectId, scope, proposalId }),
   memoriesConsolidateStop: () => ipcRenderer.invoke(INVOKE.MEMORIES_CONSOLIDATE_STOP),
+  // 기억 동기화 폴더(선택 기능): [지금 동기화] → { status }(마지막 동기화 결과 한 줄).
+  memoriesSync: () => ipcRenderer.invoke(INVOKE.MEMORIES_SYNC),
 
   decisionsCreate: (input) => ipcRenderer.invoke(INVOKE.DECISIONS_CREATE, input),
   decisionsUpdate: (projectId, decisionId, patch) =>

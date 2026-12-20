@@ -3523,7 +3523,8 @@ textarea:focus-visible {
 
 .memory-list,
 .memory-dormant-list,
-.memory-consolidate {
+.memory-consolidate,
+.memory-sync {
   display: grid;
   gap: 6px;
 }

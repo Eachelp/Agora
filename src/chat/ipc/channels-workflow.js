@@ -347,6 +347,8 @@ function registerWorkflowChannels(ctx) {
         readOnly: Boolean(ctx.store?.readOnly || project.readOnly || store.isReadOnly(scope)),
         // AI 기억 정리(선택 기능)가 켜져 있으면 기억 탭이 [지금 정리]를 만든다. 꺼져 있으면 그 화면 코드도 싣지 않는다.
         consolidate: Boolean(ctx.options.memoryConsolidateConfig?.()),
+        // 기억 동기화(선택 기능)가 켜져 있으면 { status }(마지막 동기화 결과 한 줄), 꺼져 있으면 null이다. 기억 탭이 [지금 동기화] 줄을 만들지 정한다.
+        sync: ctx.memorySyncStatus(),
         records,
         deletedCount: all.filter((record) => record.status === "deleted").length,
         pinnedCount: active.filter((record) => record.pinned).length,

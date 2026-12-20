@@ -1,4 +1,4 @@
-/* global memoryConsolidateTools */
+/* global memoryConsolidateTools, memorySyncTools */
 // 내장 기억 화면(설계 11): 프로젝트 기록의 "기억" 탭, 메시지의 [기억하기] 표시와 내장 팝오버.
 // chat.html이 chat.js보다 먼저 싣는다. 함수 선언만 있어 싣는 순간 실행되는 코드는 없고, chat.js의 상태를 함께 쓴다.
 
@@ -105,17 +105,19 @@ function memoryCard(item, { project, scope, writable, refresh }) {
   return card;
 }
 
-// AI 기억 정리(선택 기능)의 화면 코드. 켜져 있을 때만 한 번 싣고, 꺼져 있으면 이 스크립트도 싣지 않는다.
-function loadMemoryConsolidate() {
-  if (typeof memoryConsolidateTools === "function") return Promise.resolve();
-  window.memoryConsolidateLoading ||= new Promise((resolve, reject) => {
+// 선택 기능(AI 기억 정리, 기억 동기화 폴더)의 화면 코드. 켜져 있을 때만 한 번 싣고, 꺼져 있으면 그 스크립트도 싣지 않는다.
+// name은 src/renderer/optional/<name>.js, loaded()는 그 스크립트가 이미 실렸는지, failure는 못 불러왔을 때의 안내다.
+function loadMemoryOptional(name, loaded, failure) {
+  if (loaded()) return Promise.resolve();
+  window.memoryOptionalLoading ||= {};
+  window.memoryOptionalLoading[name] ||= new Promise((resolve, reject) => {
     const script = document.createElement("script");
-    script.src = "./renderer/optional/memory-consolidate.js";
+    script.src = `./renderer/optional/${name}.js`;
     script.addEventListener("load", resolve);
-    script.addEventListener("error", () => { window.memoryConsolidateLoading = null; reject(new Error("정리 화면을 불러오지 못했습니다.")); });
+    script.addEventListener("error", () => { window.memoryOptionalLoading[name] = null; reject(new Error(failure)); });
     document.head.append(script);
   });
-  return window.memoryConsolidateLoading;
+  return window.memoryOptionalLoading[name];
 }
 
 // 프로젝트 기록의 "기억" 탭. 범위(이 프로젝트·내 기억)와 검색어가 바뀔 때마다 목록을 새로 읽는다.
@@ -126,6 +128,7 @@ function loadMemoryPanel(panel, project) {
   let latest = 0;
   let deletedCount = 0;
   let tools = null; // [지금 정리] 줄(AI 기억 정리가 켜져 있을 때만 만든다)
+  let syncTools = null; // [지금 동기화] 줄(기억 동기화 폴더가 켜져 있을 때만 만든다)
   const note = (text) => memoryEl("p", "workflow-empty", text);
 
   const scopeButtons = [["project", "이 프로젝트"], ["user", "내 기억"]].filter(([key]) => !uncategorized || key === "user").map(([key, label]) => {
@@ -166,7 +169,7 @@ function loadMemoryPanel(panel, project) {
     }
     if (tools?.dataset.scope === scope) return;
     try {
-      await loadMemoryConsolidate();
+      await loadMemoryOptional("memory-consolidate", () => typeof memoryConsolidateTools === "function", "정리 화면을 불러오지 못했습니다.");
     } catch (error) {
       flashNotice(error.message);
       return;
@@ -177,6 +180,27 @@ function loadMemoryPanel(panel, project) {
     tools = memoryConsolidateTools({ project, scope, refresh });
     tools.dataset.scope = scope;
     frame.insertBefore(tools, list);
+    liftPopoverIntoView();
+  }
+
+  // 동기화가 켜져 있으면 [지금 동기화]와 상태 줄을 검색 칸 위에 두고(한 번만 만든다), 꺼져 있으면 없앤다. sync는 목록 응답의 { status } 또는 null이다.
+  async function syncMemoryLine(sync, mine) {
+    if (!sync) {
+      syncTools?.root.remove();
+      syncTools = null;
+      return;
+    }
+    const status = sync.status || "아직 동기화하지 않았습니다.";
+    if (syncTools) return syncTools.show(status);
+    try {
+      await loadMemoryOptional("memory-sync", () => typeof memorySyncTools === "function", "동기화 화면을 불러오지 못했습니다.");
+    } catch (error) {
+      flashNotice(error.message);
+      return;
+    }
+    if (mine !== latest || syncTools) return;
+    syncTools = memorySyncTools({ status, refresh });
+    frame.insertBefore(syncTools.root, search);
     liftPopoverIntoView();
   }
 
@@ -214,6 +238,7 @@ function loadMemoryPanel(panel, project) {
     purge.textContent = `지운 기억 완전히 지우기(${deletedCount}건)`;
     purge.hidden = result.readOnly || deletedCount === 0;
     syncConsolidate(Boolean(result.consolidate) && !result.readOnly, mine);
+    syncMemoryLine(result.sync, mine);
     liftPopoverIntoView(); // 목록이 길면 팝오버가 열 때보다 자란다
   }
   refresh();
