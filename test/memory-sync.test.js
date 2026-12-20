@@ -234,17 +234,20 @@ test("들여오는 레코드는 저장소 검증을 지난다: 비밀값은 가�
     mk({ text: "키는 ghp_abcdefghijklmnopqrstuvwxyz0123456789 이다", extra: "버려질 칸", source: { author: "claude", sessionId: "s" } }),
     mk({ text: "가".repeat(900) }), mk({ text: "인용이 긴 기억", source: { author: "claude", quote: "q".repeat(500) } }),
     mk({ type: "memo" }), mk({ trust: "admin" }), mk({ status: "superseded" }), mk({ text: "   " }), mk({ updatedAt: "내일" }), mk({ supersedes: undefined }), null, "문자열",
+    // 크기 한도: 근거·id·대체 칸이 합쳐 16KB를 넘는 것은 받지 않는다(깨진 파일 하나가 큰 칸을 로그에 영구히 붙이지 못하게).
+    mk({ source: { author: "claude", note: "n".repeat(20000) } }), { ...mk({}), id: "i".repeat(20000) },
+    mk({ alsoSupersedes: Array.from({ length: 500 }, (_, i) => `${i}-${"y".repeat(40)}`) }),
   );
   fs.writeFileSync(f, JSON.stringify(snapshot));
   const result = await b.sync();
-  assert.deepEqual([result.merged, result.rejected], [4, 8], "정상 기억과 위의 세 건을 받고, 모양이 틀린 여덟 건은 받지 않는다");
+  assert.deepEqual([result.merged, result.rejected], [4, 11], "정상 기억과 위의 세 건을 받고, 모양이 틀린 여덟 건과 너무 큰 세 건은 받지 않는다");
   const imported = b.store.list(P);
   const secret = imported.find((r) => r.text.startsWith("키는"));
   assert.doesNotMatch(secret.text, /ghp_/);
   assert.equal("extra" in secret, false);
   assert.equal(imported.find((r) => r.text.startsWith("가가")).text.length, 300);
   assert.equal(imported.find((r) => r.text === "인용이 긴 기억").source.quote.length, 200);
-  assert.match(describeSync(result, "all", DAY), /받지 않은 기억 8건/);
+  assert.match(describeSync(result, "all", DAY), /받지 않은 기억 11건/);
 });
 
 test("대체 레코드가 옛 판보다 먼저 들어와도 옛 판은 대체됨으로 읽히고, 새 판의 읽기 전용 범위에는 쓰지 않는다", async (t) => {

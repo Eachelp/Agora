@@ -112,7 +112,9 @@ const newer = (a, b) => !b || a.updatedAt > b.updatedAt || (a.updatedAt === b.up
 
 const refused = (code) => ({ action: "refused", code });
 
-// 다른 기기에서 온 레코드(동기화, 6-4a)를 저장소 모양으로 다시 만든다. 글과 근거는 저장할 때처럼 가리고 줄이며 모르는 칸은 버린다. 모양이 틀리면 null이다.
+// 다른 기기에서 온 레코드(동기화, 6-4a)를 저장소 모양으로 다시 만든다. 글과 근거의 인용은 저장할 때처럼 가리고 줄이며 최상위의 모르는 칸은 버린다.
+// 근거(source)의 나머지 칸은 그대로 지나므로, id·대체 칸·근거를 합친 크기에 상한을 둔다. 모양이 틀리거나 크면 null이다.
+const ADOPT_LIMIT = 16 * 1024;
 function adopt(raw) {
   if (!raw || typeof raw !== "object") return null;
   const source = raw.source && typeof raw.source === "object" && !Array.isArray(raw.source) ? raw.source : {};
@@ -121,7 +123,7 @@ function adopt(raw) {
     createdAt: raw.createdAt, updatedAt: raw.updatedAt, supersedes: raw.supersedes, source: cleanSource(source),
     ...(raw.alsoSupersedes === undefined ? {} : { alsoSupersedes: raw.alsoSupersedes }),
   };
-  return validRecord(record) ? record : null;
+  return validRecord(record) && JSON.stringify([record.id, record.supersedes, record.alsoSupersedes, record.source]).length <= ADOPT_LIMIT ? record : null;
 }
 
 // 레코드가 대체한 레코드 id들. 합친 레코드(merge)는 supersedes 하나에 첫 대상을, alsoSupersedes에 나머지를 둔다.
