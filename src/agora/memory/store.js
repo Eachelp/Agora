@@ -96,6 +96,18 @@ function cleanSource(source) {
 
 const refused = (code) => ({ action: "refused", code });
 
+// 다른 기기에서 온 레코드(동기화, 6-4a)를 저장소 모양으로 다시 만든다. 글과 근거는 저장할 때처럼 가리고 줄이며 모르는 칸은 버린다. 모양이 틀리면 null이다.
+function adopt(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const source = raw.source && typeof raw.source === "object" && !Array.isArray(raw.source) ? raw.source : {};
+  const record = {
+    id: raw.id, type: raw.type, text: typeof raw.text === "string" ? cleanText(raw.text) : "", trust: raw.trust, status: raw.status, pinned: raw.pinned,
+    createdAt: raw.createdAt, updatedAt: raw.updatedAt, supersedes: raw.supersedes, source: cleanSource(source),
+    ...(raw.alsoSupersedes === undefined ? {} : { alsoSupersedes: raw.alsoSupersedes }),
+  };
+  return validRecord(record) ? record : null;
+}
+
 // 레코드가 대체한 레코드 id들. 합친 레코드(merge)는 supersedes 하나에 첫 대상을, alsoSupersedes에 나머지를 둔다.
 // supersedes를 문자열로 두어, 이 칸만 아는 옛 앱은 합친 레코드를 하나를 대체한 레코드로 읽는다.
 const parentsOf = (record) => [record.supersedes, ...(record.alsoSupersedes || [])].filter((id) => id !== null);
@@ -112,7 +124,8 @@ function chainOf(state, record) {
   return chain;
 }
 
-function createMemoryStore({ dir, now = Date.now }) {
+// onChange는 레코드를 쓸 때마다 부른다(동기화가 30초 뒤에 쓰기를 모으는 데 쓴다). 동기화가 들여오는 쓰기에는 부르지 않는다.
+function createMemoryStore({ dir, now = Date.now, onChange }) {
   const scopes = new Map();
   const logFile = (scope) => path.join(dir, `${scope}.jsonl`);
   const usageFile = (scope) => path.join(dir, `${scope}.usage.json`);
@@ -168,10 +181,12 @@ function createMemoryStore({ dir, now = Date.now }) {
     writeJsonAtomic(usageFile(scope), { v: 1, uses: Object.fromEntries(state.uses) });
   }
 
-  function putRecord(scope, state, record) {
+  function putRecord(scope, state, record, notify = true) {
     if (!validRecord(record)) throw new TypeError(`기억 레코드 모양이 틀렸습니다: ${record.type}/${record.trust}`);
     appendEvent(scope, { v: 1, ts: record.updatedAt, op: "put", record });
-    return remember(state, record, record.status);
+    const view = remember(state, record, record.status);
+    if (notify) onChange?.();
+    return view;
   }
 
   function newRecord(input, text, extra) {
@@ -192,6 +207,7 @@ function createMemoryStore({ dir, now = Date.now }) {
   }
 
   const store = {
+    dir,
     // 뜻으로 기억 찾기(embed.js)의 벡터 캐시 파일. 이름을 한 곳에 두어 removeScope·purge가 같은 파일을 지운다.
     embedFile: (scope) => path.join(dir, `embed-${scope}.json`),
     list: (scope) => [...load(scope).records.values()].sort((a, b) => a.createdAt - b.createdAt),
@@ -263,6 +279,26 @@ function createMemoryStore({ dir, now = Date.now }) {
         writeUses(scope, state);
       }
       return { action: "replaced", record };
+    },
+
+    // 동기화(6-4a): 다른 기기의 레코드 중 같은 id의 지금 레코드보다 updatedAt이 늦은 것만 put으로 쓴다(새 이벤트 종류 없음, 지움도 같다).
+    // 대체 관계가 들어온 순서에 따라 달라지므로, 쓴 것이 있으면 purge처럼 캐시를 버리고 로그에서 다시 계산하게 한다.
+    importRecords(scope, records) {
+      const state = load(scope);
+      if (state.readOnly) return { applied: 0, rejected: records.length };
+      const latest = new Map([...state.records].map(([id, r]) => [id, r.updatedAt]));
+      const result = { applied: 0, rejected: 0 };
+      for (const raw of records) {
+        const record = adopt(raw);
+        if (!record) result.rejected += 1;
+        else if (!(latest.get(record.id) >= record.updatedAt)) {
+          putRecord(scope, state, record, false);
+          latest.set(record.id, record.updatedAt);
+          result.applied += 1;
+        }
+      }
+      if (result.applied) scopes.delete(scope);
+      return result;
     },
 
     setPinned: (scope, id, pinned) => touch(scope, id, { pinned: pinned === true }),

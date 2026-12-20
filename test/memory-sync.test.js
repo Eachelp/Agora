@@ -1,0 +1,296 @@
+"use strict";
+
+// 6-4a 기억 동기화 폴더의 코어(src/agora/memory/sync.js)와 저장소의 들여오기(store.importRecords).
+// 기기 둘은 임시 폴더 둘(각자의 memory/builtin)이고, 공유 폴더는 임시 폴더 하나다. 실제 ~/.agora와 외부 서비스는 닿지 않는다.
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const crypto = require("node:crypto");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { createMemoryStore } = require("../src/agora/memory/store");
+const { syncMemory, describeSync } = require("../src/agora/memory/sync");
+
+const A = "aaaaaaaa";
+const B = "bbbbbbbb";
+const DAY = Date.parse("2026-12-20T09:00:00+09:00");
+const P = "project-p1";
+const input = (text, extra = {}) => ({ type: "decision", text, trust: "agent", source: { sessionId: "s1", messageId: "m1", author: "claude" }, ...extra });
+// 범위 키는 명세대로 따로 계산한다(NFKC, 앞뒤 공백 없이, 소문자, sha256 앞 16자).
+const keyOf = (name) => crypto.createHash("sha256").update(name.normalize("NFKC").trim().toLowerCase()).digest("hex").slice(0, 16);
+
+// 기기 하나: 자기 memory/builtin과 시계. 시계는 at()으로 정해, 누가 나중에 바꿨는지를 시험이 정한다.
+function makeDevice(root, id, projects = [{ id: "p1", name: "배포" }]) {
+  let clock = DAY;
+  const dir = path.join(root, id, "memory", "builtin");
+  return { id, dir, projects, store: createMemoryStore({ dir, now: () => clock }), at: (ms) => { clock = DAY + ms; } };
+}
+
+function setup(t, projectsB) {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "agora-sync-")));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }));
+  const folder = path.join(root, "shared");
+  fs.mkdirSync(folder);
+  const a = makeDevice(root, A);
+  const b = makeDevice(root, B, projectsB);
+  for (const d of [a, b]) d.sync = (target = folder, mode = "all") => syncMemory({ store: d.store, projects: d.projects, folder: target, device: d.id, mode, now: () => DAY });
+  return { root, folder, a, b, file: (key, id) => path.join(folder, "agora-memory", key, `${id}.json`) };
+}
+
+const texts = (store, scope = P) => store.list(scope).filter((r) => r.status === "active").map((r) => r.text);
+
+test("두 기기: 더하기·고치기(대체 이력)·고정·지우기가 오가고, 개인 범위와 프로젝트 범위가 따로 간다", async (t) => {
+  const { a, b, file } = setup(t);
+  a.at(1000);
+  const first = a.store.add(P, input("배포는 금요일 오후에만 한다")).record;
+  a.store.add("user", input("답은 한국어로 한다", { type: "preference", trust: "user" }));
+  assert.deepEqual(await a.sync(), { merged: 0, rejected: 0, skipped: 0, written: 2, duplicated: [] });
+  assert.ok(fs.existsSync(file("user", A)) && fs.existsSync(file(keyOf("배포"), A)));
+
+  // B가 가져온다. 자기 파일도 쓴다(그 기기가 아는 범위의 전부).
+  assert.equal((await b.sync()).merged, 2);
+  assert.deepEqual(texts(b.store), ["배포는 금요일 오후에만 한다"]);
+  assert.deepEqual(texts(b.store, "user"), ["답은 한국어로 한다"]);
+  assert.deepEqual(b.store.get(P, first.id), a.store.get(P, first.id), "같은 id, 같은 판");
+
+  // B가 글을 고친다(대체 레코드 + 고정), A가 가져온다: 옛 판은 대체됨, 이력이 이어진다.
+  b.at(5000);
+  const edited = b.store.replace(P, first.id, { text: "배포는 금요일 오후 3시 이후에만 한다", trust: "user", source: { author: "user" } }).record;
+  b.store.setPinned(P, edited.id, true);
+  await b.sync();
+  assert.equal((await a.sync()).merged, 1, "대체 레코드 하나(고정은 그 레코드의 마지막 판). 옛 판은 같아서 받지 않는다");
+  assert.equal(a.store.get(P, first.id).status, "superseded");
+  assert.equal(a.store.get(P, edited.id).pinned, true);
+  assert.deepEqual(a.store.history(P, edited.id).map((r) => r.text), ["배포는 금요일 오후 3시 이후에만 한다", "배포는 금요일 오후에만 한다"]);
+
+  // A가 지운다, B가 가져온다. 지운 레코드도 같은 규칙으로 건너간다.
+  a.at(9000);
+  assert.ok(a.store.markDeleted(P, edited.id));
+  await a.sync();
+  await b.sync();
+  assert.equal(b.store.get(P, edited.id).status, "deleted");
+  assert.deepEqual(texts(b.store), []);
+  assert.equal(b.store.get(P, first.id).status, "superseded", "대체 이력은 지워도 그대로다");
+});
+
+test("같은 레코드를 두 쪽에서 고치면 마지막 바뀐 때가 늦은 쪽이 이기고, 어느 쪽이 먼저 동기화해도 같은 결과다", async (t) => {
+  for (const order of ["ab", "ba"]) {
+    const { a, b } = setup(t);
+    a.at(1000);
+    const gone = a.store.add(P, input("릴리스 노트는 월요일에 올린다", { trust: "user" })).record;
+    const kept = a.store.add(P, input("로그는 일주일 보관한다", { trust: "user" })).record;
+    await a.sync();
+    await b.sync();
+    // gone: A가 고정(2000), B가 지움(3000) → 늦은 B의 지움이 이긴다.
+    a.at(2000);
+    a.store.setPinned(P, gone.id, true);
+    b.at(3000);
+    b.store.markDeleted(P, gone.id);
+    // kept: B가 고정(2500), A가 고정했다가 풂(6000) → 늦은 A의 풂이 이긴다.
+    b.at(2500);
+    b.store.setPinned(P, kept.id, true);
+    a.at(5000);
+    a.store.setPinned(P, kept.id, true);
+    a.at(6000);
+    a.store.setPinned(P, kept.id, false);
+    for (const d of order === "ab" ? [a, b, a, b] : [b, a, b, a]) await d.sync();
+    for (const d of [a, b]) {
+      assert.equal(d.store.get(P, gone.id).status, "deleted", order);
+      assert.equal(d.store.get(P, kept.id).pinned, false, order);
+    }
+    assert.deepEqual([a, b].map((d) => d.store.get(P, kept.id).updatedAt), [DAY + 6000, DAY + 6000], order);
+  }
+});
+
+test("자기 파일을 다시 읽어도 변화가 없고, 바뀐 것이 없으면 파일을 다시 쓰지 않으며, 임시 파일이 남지 않는다", async (t) => {
+  const { a, folder, file } = setup(t);
+  a.at(1000);
+  a.store.add(P, input("테스트는 CI에서만 돌린다"));
+  await a.sync();
+  const log = fs.readFileSync(path.join(a.dir, `${P}.jsonl`), "utf8");
+  // 자기 파일에 로컬에 없는 레코드를 넣어 두어도 읽지 않는다.
+  const own = JSON.parse(fs.readFileSync(file(keyOf("배포"), A), "utf8"));
+  own.records.push({ ...own.records[0], id: "ghost", text: "읽히면 안 되는 기억" });
+  fs.writeFileSync(file(keyOf("배포"), A), JSON.stringify(own));
+  const result = await a.sync();
+  assert.deepEqual([result.merged, result.rejected, result.skipped], [0, 0, 0]);
+  assert.equal(fs.readFileSync(path.join(a.dir, `${P}.jsonl`), "utf8"), log, "로컬 로그가 그대로다");
+  assert.equal(a.store.get(P, "ghost"), null);
+  // 위에서 고친 자기 파일은 지금 기억과 달라 다시 쓴다. 그 뒤로는 바뀐 것이 없어 다시 쓰지 않는다.
+  assert.equal(result.written, 1);
+  assert.equal((await a.sync()).written, 0);
+  assert.deepEqual(fs.readdirSync(path.dirname(file(keyOf("배포"), A))), [`${A}.json`]);
+  assert.deepEqual(fs.readdirSync(path.join(folder, "agora-memory")).sort(), [keyOf("배포")]);
+});
+
+test("깨진 파일·8MB 넘는 파일·JSON이 아닌 파일·새 판 파일은 건너뛰고 나머지는 합치며, 다른 기기 파일은 지우거나 쓰지 않는다", async (t) => {
+  const { a, b, folder, file } = setup(t);
+  a.at(1000);
+  a.store.add(P, input("스테이징은 매일 밤 지운다"));
+  await a.sync();
+  const dir = path.dirname(file(keyOf("배포"), A));
+  fs.writeFileSync(path.join(dir, "cccccccc.json"), "{ 깨진");
+  fs.writeFileSync(path.join(dir, "dddddddd.json"), Buffer.alloc(8 * 1024 * 1024 + 1, " "));
+  fs.writeFileSync(path.join(dir, "eeeeeeee.json"), JSON.stringify({ v: 2, records: [] }));
+  fs.writeFileSync(path.join(dir, "memo.txt"), "json이 아니다");
+  fs.mkdirSync(path.join(dir, "sub.json"));
+  const before = fs.readdirSync(dir).sort().map((name) => [name, fs.statSync(path.join(dir, name)).isFile() ? fs.readFileSync(path.join(dir, name)).length : -1]);
+  const result = await b.sync();
+  assert.deepEqual([result.merged, result.skipped], [1, 3]);
+  assert.deepEqual(texts(b.store), ["스테이징은 매일 밤 지운다"]);
+  const after = fs.readdirSync(dir).sort().filter((name) => name !== `${B}.json`).map((name) => [name, fs.statSync(path.join(dir, name)).isFile() ? fs.readFileSync(path.join(dir, name)).length : -1]);
+  assert.deepEqual(after, before, "남의 파일은 그대로다");
+  assert.match(describeSync(result, "all", DAY), /건너뛴 파일 3개\(깨졌거나 8MB 초과\)/);
+  assert.ok(folder);
+});
+
+test("폴더가 없거나 폴더가 아니면 던지고(폴더를 만들지 않으며) 로컬 기억은 그대로다", async (t) => {
+  const { root, a } = setup(t);
+  a.at(1000);
+  a.store.add(P, input("이 기억은 그대로다"));
+  const log = fs.readFileSync(path.join(a.dir, `${P}.jsonl`), "utf8");
+  const missing = path.join(root, "없는 폴더");
+  await assert.rejects(() => a.sync(missing), { code: "ENOENT", message: "동기화 폴더를 찾을 수 없습니다." });
+  assert.equal(fs.existsSync(missing), false);
+  const plain = path.join(root, "file.txt");
+  fs.writeFileSync(plain, "x");
+  await assert.rejects(() => a.sync(plain), { code: "ENOENT" });
+  assert.equal(fs.readFileSync(path.join(a.dir, `${P}.jsonl`), "utf8"), log);
+  assert.equal(fs.existsSync(path.join(root, A, "memory", "builtin-backup-2026-12-20")), false, "폴더를 못 쓰면 백업도 하지 않는다");
+});
+
+test("이름이 같은 프로젝트가 이 PC에 둘이면 그 이름은 동기화하지 않고 알린다. 이름은 NFKC·공백·대소문자를 가리지 않고 같은 프로젝트로 본다", async (t) => {
+  const { a, b, folder } = setup(t, [{ id: "q9", name: " ＤＥＰＬＯＹ " }]);
+  a.projects = [{ id: "p1", name: "deploy" }, { id: "p2", name: "Deploy" }, { id: "p3", name: "릴리스" }];
+  a.at(1000);
+  a.store.add("project-p1", input("첫째 배포 프로젝트의 기억"));
+  a.store.add("project-p2", input("둘째 배포 프로젝트의 기억"));
+  a.store.add("project-p3", input("릴리스 프로젝트의 기억"));
+  const result = await a.sync();
+  assert.deepEqual(result.duplicated, ["deploy"]);
+  assert.equal(result.written, 1);
+  assert.deepEqual(fs.readdirSync(path.join(folder, "agora-memory")), [keyOf("릴리스")]);
+  assert.match(describeSync(result, "all", DAY), /이름이 같아 건너뛴 프로젝트: deploy/);
+  // B의 "ＤＥＰＬＯＹ"는 A와 같은 키지만 A가 그 이름을 쓰지 않았으니 받을 것이 없다.
+  assert.equal(keyOf(" ＤＥＰＬＯＹ "), keyOf("deploy"));
+  assert.deepEqual([(await b.sync()).merged, b.store.list("project-q9").length], [0, 0]);
+});
+
+test("같은 이름이면 프로젝트 id가 달라도 합치고, 이 PC에 없는 프로젝트 키의 파일은 읽지도 건드리지도 않는다", async (t) => {
+  const { a, b, folder, file } = setup(t, [{ id: "q9", name: "Deploy" }]);
+  a.projects = [{ id: "p1", name: "deploy" }, { id: "p3", name: "릴리스" }];
+  a.at(1000);
+  a.store.add("project-p1", input("이름이 같은 프로젝트끼리 합친다"));
+  a.store.add("project-p3", input("B에는 없는 프로젝트의 기억"));
+  await a.sync();
+  const result = await b.sync();
+  assert.equal(result.merged, 1);
+  assert.deepEqual(texts(b.store, "project-q9"), ["이름이 같은 프로젝트끼리 합친다"]);
+  // B에는 릴리스 프로젝트가 없다: A의 파일은 그대로이고 B의 로컬에도 그 범위가 생기지 않는다.
+  const releaseFile = file(keyOf("릴리스"), A);
+  assert.ok(fs.existsSync(releaseFile));
+  assert.equal(fs.existsSync(file(keyOf("릴리스"), B)), false);
+  assert.deepEqual(fs.readdirSync(b.dir).filter((name) => name.includes("p3") || name.includes("릴리스")), []);
+  assert.ok(folder);
+});
+
+test("처음 합치기 전에 로컬 기억 폴더를 통째로 한 번 복사해 두고, 쓰기만 하는 동기화는 합치지 않는다", async (t) => {
+  const { root, a, b } = setup(t);
+  a.at(1000);
+  a.store.add(P, input("백업에 들어갈 기억"));
+  await a.sync();
+  b.at(2000);
+  b.store.add(P, input("B만 아는 기억"));
+  const before = fs.readFileSync(path.join(b.dir, `${P}.jsonl`), "utf8");
+  // 쓰기만: 읽지 않고(합치지 않고), 백업도 만들지 않는다.
+  assert.equal((await b.sync(undefined, "write")).merged, 0);
+  assert.deepEqual(texts(b.store), ["B만 아는 기억"]);
+  const memory = path.join(root, B, "memory");
+  assert.deepEqual(fs.readdirSync(memory), ["builtin"]);
+  // 첫 읽기+쓰기: 합치기 전의 판을 복사한다.
+  assert.equal((await b.sync()).merged, 1);
+  const backup = path.join(memory, "builtin-backup-2026-12-20");
+  assert.equal(fs.readFileSync(path.join(backup, `${P}.jsonl`), "utf8"), before, "백업은 합치기 전의 로그다");
+  assert.deepEqual(texts(b.store).sort(), ["B만 아는 기억", "백업에 들어갈 기억"]);
+  // 다시 합쳐도 새 백업을 만들지 않는다.
+  await b.sync();
+  assert.deepEqual(fs.readdirSync(memory).sort(), ["builtin", "builtin-backup-2026-12-20"]);
+  // 기억이 아직 없는 PC도 표시를 남겨, 나중에 합친 판을 "백업"이라며 복사하지 않는다.
+  const c = makeDevice(root, "cccccccc");
+  await syncMemory({ store: c.store, projects: c.projects, folder: path.join(root, "shared"), device: "cccccccc", now: () => DAY });
+  assert.deepEqual(fs.readdirSync(path.join(root, "cccccccc", "memory")).sort(), ["builtin", "builtin-backup-2026-12-20"]);
+  assert.deepEqual(fs.readdirSync(path.join(root, "cccccccc", "memory", "builtin-backup-2026-12-20")), []);
+});
+
+test("들여오는 레코드는 저장소 검증을 지난다: 비밀값은 가리고 긴 글은 줄이며 모르는 칸은 버리고, 모양이 틀린 것은 받지 않는다", async (t) => {
+  const { a, b, file } = setup(t);
+  a.at(1000);
+  const good = a.store.add(P, input("정상 기억")).record;
+  await a.sync();
+  const f = file(keyOf("배포"), A);
+  const snapshot = JSON.parse(fs.readFileSync(f, "utf8"));
+  const mk = (extra) => ({ ...good, ...extra, id: `x-${crypto.randomUUID()}` });
+  snapshot.records.push(
+    mk({ text: "키는 ghp_abcdefghijklmnopqrstuvwxyz0123456789 이다", extra: "버려질 칸", source: { author: "claude", sessionId: "s" } }),
+    mk({ text: "가".repeat(900) }), mk({ text: "인용이 긴 기억", source: { author: "claude", quote: "q".repeat(500) } }),
+    mk({ type: "memo" }), mk({ trust: "admin" }), mk({ status: "superseded" }), mk({ text: "   " }), mk({ updatedAt: "내일" }), mk({ supersedes: undefined }), null, "문자열",
+  );
+  fs.writeFileSync(f, JSON.stringify(snapshot));
+  const result = await b.sync();
+  assert.deepEqual([result.merged, result.rejected], [4, 8], "정상 기억과 위의 세 건을 받고, 모양이 틀린 여덟 건은 받지 않는다");
+  const imported = b.store.list(P);
+  const secret = imported.find((r) => r.text.startsWith("키는"));
+  assert.doesNotMatch(secret.text, /ghp_/);
+  assert.equal("extra" in secret, false);
+  assert.equal(imported.find((r) => r.text.startsWith("가가")).text.length, 300);
+  assert.equal(imported.find((r) => r.text === "인용이 긴 기억").source.quote.length, 200);
+  assert.match(describeSync(result, "all", DAY), /받지 않은 기억 8건/);
+});
+
+test("대체 레코드가 옛 판보다 먼저 들어와도 옛 판은 대체됨으로 읽히고, 새 판의 읽기 전용 범위에는 쓰지 않는다", async (t) => {
+  const { root, a, b, file } = setup(t);
+  a.at(1000);
+  const first = a.store.add(P, input("옛 판의 기억")).record;
+  a.at(2000);
+  const second = a.store.replace(P, first.id, { text: "새 판의 기억", trust: "agent", source: { author: "claude" } }).record;
+  await a.sync();
+  const f = file(keyOf("배포"), A);
+  const snapshot = JSON.parse(fs.readFileSync(f, "utf8"));
+  snapshot.records.reverse(); // 대체한 쪽이 먼저
+  fs.writeFileSync(f, JSON.stringify(snapshot));
+  assert.equal((await b.sync()).merged, 2);
+  assert.equal(b.store.get(P, first.id).status, "superseded");
+  assert.deepEqual(texts(b.store), ["새 판의 기억"]);
+  assert.equal(b.store.get(P, second.id).supersedes, first.id);
+
+  // 더 새로운 앱이 쓴 범위(v가 2인 줄)는 읽기 전용이다: 건드리지 않고 받지 않은 것으로 센다.
+  const c = makeDevice(root, "cccccccc");
+  fs.mkdirSync(c.dir, { recursive: true });
+  fs.writeFileSync(path.join(c.dir, `${P}.jsonl`), `${JSON.stringify({ v: 2, ts: 1, op: "future" })}\n`);
+  const log = fs.readFileSync(path.join(c.dir, `${P}.jsonl`), "utf8");
+  const done = c.store.importRecords(P, snapshot.records);
+  assert.deepEqual(done, { applied: 0, rejected: 2 });
+  assert.equal(fs.readFileSync(path.join(c.dir, `${P}.jsonl`), "utf8"), log);
+});
+
+test("onChange는 기억을 쓸 때마다 불리고, 동기화가 들여오는 쓰기에는 불리지 않는다", (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "agora-sync-hook-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  let calls = 0;
+  const store = createMemoryStore({ dir: path.join(root, "builtin"), now: () => DAY, onChange: () => { calls += 1; } });
+  const rec = store.add(P, input("기억 하나")).record;
+  store.setPinned(P, rec.id, true);
+  store.markDeleted(P, rec.id);
+  assert.equal(calls, 3);
+  store.recordUse(P, [rec.id]);
+  assert.equal(calls, 3, "쓰임 기록은 동기화하지 않는다");
+  assert.deepEqual(store.importRecords(P, [{ ...store.get(P, rec.id), id: "other", updatedAt: DAY + 5, status: "active" }]), { applied: 1, rejected: 0 });
+  assert.equal(calls, 3);
+  assert.equal(store.dir, path.join(root, "builtin"));
+});
+
+test("상태 줄: 읽고 쓴 것과 쓰기만 한 것을 따로 말하고, 건너뛴 것이 없으면 덧붙이지 않는다", () => {
+  const at = Date.parse("2026-12-20T15:07:00");
+  assert.equal(describeSync({ merged: 3, rejected: 0, skipped: 0, written: 2, duplicated: [] }, "all", at), "동기화함 15:07 · 가져옴 3건 · 쓴 파일 2개");
+  assert.equal(describeSync({ merged: 0, rejected: 0, skipped: 0, written: 1, duplicated: [] }, "write", at), "폴더에 씀 15:07 · 쓴 파일 1개");
+});

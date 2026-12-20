@@ -1,0 +1,138 @@
+"use strict";
+
+// 기억 동기화 폴더(6-4a, 선택 기능). 이 PC의 내장 기억을 <폴더>/agora-memory/<범위 키>/<기기 id>.json 한 파일로 쓰고,
+// 같은 폴더의 다른 기기 파일을 읽어 레코드마다 "마지막 바뀐 때가 늦은 것이 이긴다"로 로컬 저장소에 합친다(store.importRecords).
+// 로컬 로그 형식은 그대로이고, 자기 파일은 읽지 않으며, 다른 기기 파일은 쓰거나 지우지 않는다. 설정에서 켜져 있을 때만 불러온다.
+// 폴더는 NAS·클라우드일 수 있어 폴더 입출력은 비동기로 한다(응답 없는 경로가 앱 전체를 멈추지 않게).
+
+const crypto = require("node:crypto");
+const fs = require("node:fs");
+const path = require("node:path");
+const { scopeOf } = require("./store");
+
+const fsp = fs.promises;
+const DIR = "agora-memory";
+const FILE_LIMIT = 8 * 1024 * 1024;
+const BACKUP_PREFIX = "builtin-backup-";
+
+// 개인 범위는 "user", 프로젝트 범위는 이름(NFKC, 앞뒤 공백 없이, 소문자)의 sha256 앞 16자다. 이름이 같은 프로젝트끼리 합치려고 id가 아니라 이름을 쓴다.
+const projectKey = (name) => crypto.createHash("sha256").update(name.normalize("NFKC").trim().toLowerCase()).digest("hex").slice(0, 16);
+
+// 이 PC에서 동기화할 범위들. 이름이 같은 프로젝트가 둘 이상이면 그 이름은 동기화하지 않고 duplicated에 이름만 돌려준다.
+function localScopes(projects) {
+  const groups = new Map();
+  for (const { id, name } of projects) {
+    const scope = scopeOf(id);
+    const key = typeof name === "string" && name.trim() ? projectKey(name) : null;
+    if (scope && key) groups.set(key, [...(groups.get(key) || []), { scope, name }]);
+  }
+  const scopes = [{ key: "user", scope: "user" }];
+  const duplicated = [];
+  for (const [key, list] of groups) {
+    if (list.length === 1) scopes.push({ key, scope: list[0].scope });
+    else duplicated.push(list[0].name);
+  }
+  return { scopes, duplicated };
+}
+
+// 처음 합치기 전에 로컬 기억 폴더를 통째로 memory/builtin-backup-<날짜>로 복사한다. 그런 폴더가 이미 있으면 한 번 한 것이다.
+// 복사가 중간에 끊기면 그 폴더를 지워 "했다"는 표시가 남지 않게 하고, 던져서 합치기를 막는다.
+function backupOnce(store, at) {
+  const memoryDir = path.dirname(store.dir);
+  if (fs.existsSync(memoryDir) && fs.readdirSync(memoryDir).some((name) => name.startsWith(BACKUP_PREFIX))) return;
+  const backup = path.join(memoryDir, `${BACKUP_PREFIX}${new Date(at).toISOString().slice(0, 10)}`);
+  try {
+    fs.mkdirSync(backup, { recursive: true });
+    if (fs.existsSync(store.dir)) fs.cpSync(store.dir, backup, { recursive: true });
+  } catch (error) {
+    fs.rmSync(backup, { recursive: true, force: true });
+    throw error;
+  }
+}
+
+// 파일의 레코드 배열. 8MB를 넘거나 읽지 못하거나 JSON·모양이 틀리거나 새 판이면 null이다(건너뛴다).
+async function readSnapshot(file) {
+  try {
+    if ((await fsp.stat(file)).size > FILE_LIMIT) return null;
+    const data = JSON.parse(await fsp.readFile(file, "utf8"));
+    return data?.v === 1 && Array.isArray(data.records) ? data.records : null;
+  } catch {
+    return null;
+  }
+}
+
+async function mergeScope(store, { key, scope }, root, device, result) {
+  const dir = path.join(root, key);
+  let entries;
+  try {
+    entries = await fsp.readdir(dir, { withFileTypes: true });
+  } catch (error) {
+    if (error.code === "ENOENT") return;
+    throw error;
+  }
+  const others = entries.filter((entry) => entry.isFile() && entry.name.endsWith(".json") && entry.name !== `${device}.json`).map((entry) => entry.name).sort();
+  for (const name of others) {
+    const records = await readSnapshot(path.join(dir, name));
+    if (!records) {
+      result.skipped += 1;
+      continue;
+    }
+    const done = store.importRecords(scope, records);
+    result.merged += done.applied;
+    result.rejected += done.rejected;
+  }
+}
+
+// 저장소가 계산한 "superseded"는 저장 상태가 아니라 active다(대체 관계는 supersedes 칸이 가진다). 받는 쪽이 다시 계산한다.
+const stored = (record) => ({ ...record, status: record.status === "superseded" ? "active" : record.status });
+const byAge = (a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1);
+
+// 이 기기가 아는 범위별 레코드 전부를 자기 파일 하나로 쓴다. 순서가 정해져 있고 쓴 때를 적지 않아, 바뀐 것이 없으면 파일을 다시 쓰지 않는다.
+async function writeScopes(store, scopes, root, device, result) {
+  for (const { key, scope } of scopes) {
+    const records = store.list(scope).sort(byAge).map(stored);
+    if (!records.length) continue;
+    const dir = path.join(root, key);
+    const file = path.join(dir, `${device}.json`);
+    const text = JSON.stringify({ v: 1, records }, null, 2);
+    if ((await fsp.readFile(file, "utf8").catch(() => null)) === text) continue;
+    await fsp.mkdir(dir, { recursive: true });
+    const tmp = path.join(dir, `.${device}.${process.pid}.tmp`);
+    try {
+      await fsp.writeFile(tmp, text, "utf8");
+      await fsp.rename(tmp, file);
+    } catch (error) {
+      await fsp.rm(tmp, { force: true });
+      throw error;
+    }
+    result.written += 1;
+  }
+}
+
+// mode "all"은 읽어서 합친 뒤 쓰고(켤 때·앱을 켤 때·[지금 동기화]), "write"는 쓰기만 한다(기억이 바뀐 뒤 30초).
+// projects는 { id, name }들(분류되지 않음 제외). 던지는 것은 폴더가 없거나 접근할 수 없는 경우, 백업을 못 한 경우다.
+async function syncMemory({ store, projects, folder, device, mode = "all", now = Date.now }) {
+  if (!(await fsp.stat(folder).catch(() => null))?.isDirectory()) throw Object.assign(new Error("동기화 폴더를 찾을 수 없습니다."), { code: "ENOENT" });
+  const root = path.join(folder, DIR);
+  const { scopes, duplicated } = localScopes(projects);
+  const result = { merged: 0, rejected: 0, skipped: 0, written: 0, duplicated };
+  if (mode === "all") {
+    backupOnce(store, now());
+    for (const scope of scopes) await mergeScope(store, scope, root, device, result);
+  }
+  await writeScopes(store, scopes, root, device, result);
+  return result;
+}
+
+// 기억 탭 상태 줄의 한 줄.
+function describeSync(result, mode, at) {
+  const time = new Date(at).toTimeString().slice(0, 5);
+  return [
+    mode === "all" ? `동기화함 ${time} · 가져옴 ${result.merged}건 · 쓴 파일 ${result.written}개` : `폴더에 씀 ${time} · 쓴 파일 ${result.written}개`,
+    ...(result.skipped ? [`건너뛴 파일 ${result.skipped}개(깨졌거나 8MB 초과)`] : []),
+    ...(result.rejected ? [`받지 않은 기억 ${result.rejected}건`] : []),
+    ...(result.duplicated.length ? [`이름이 같아 건너뛴 프로젝트: ${result.duplicated.join(", ")}`] : []),
+  ].join(" · ");
+}
+
+module.exports = { syncMemory, describeSync };
