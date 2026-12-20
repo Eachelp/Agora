@@ -100,15 +100,8 @@ function measureLayout() {
 }
 
 // scene: 장면 이름(예: settings-general-620), kind: scroll·outside·cut·overlap, key: 찾은 것의 키 정규식(겹침은 "a | b").
-// KNOWN 세 줄은 3-E("설정 창 최소 폭 620의 가로 스크롤")가 고치며 지운다.
-const KNOWN = [
-  { scene: /^settings-general-620$/, kind: "scroll", key: /^html$/,
-    reason: "1.6.2부터. 설정 창 최소 폭 620에서 \"앱 화면 색상\"의 3열 색 칸이 칸 밖으로 나가 문서가 가로로 스크롤된다." },
-  { scene: /^settings-general-620$/, kind: "outside", key: /^(span\.color-label|div\.color-input-wrapper)$/,
-    reason: "같은 문제. 3열 중 셋째 칸(카드·입력 배경, 강조색)이 세로 스크롤 막대 안쪽 끝을 15px 넘어 나간다." },
-  { scene: /^settings-general-620$/, kind: "overlap", key: /^input#ui-\w+-color \| input#ui-\w+-picker$/,
-    reason: "같은 문제의 겹침. 앞 칸의 #rrggbb 입력 칸이 다음 칸의 색 고르개를 덮는다." },
-];
+// KNOWN은 지금 비어 있다(3-E가 설정 창 폭 620의 가로 스크롤을 고쳐 마지막 세 줄을 지웠다). 새 줄은 이유와 함께 여기에 더한다.
+const KNOWN = [];
 const ALLOWED = [
   { scene: /^(chat|memory)-/, kind: "overlap", key: /^button\.project-caret\.is-open \| button\.project-select$/,
     reason: "펼친 프로젝트의 화살표는 90도 돌려 그려서 사각형만 5px 넓어진다. 눈에 보이는 겹침이 아니다." },

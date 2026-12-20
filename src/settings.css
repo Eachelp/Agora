@@ -434,8 +434,8 @@ input[type="search"]::placeholder {
   flex-direction: column;
   justify-content: center;
   padding: 30px;
-  background: var(--preview-bg, var(--surface-strong));
-  color: var(--preview-ink, var(--ink));
+  background: var(--preview-bg);
+  color: var(--preview-ink);
   position: relative;
   transition: background var(--dur-150), color var(--dur-150);
 }
@@ -459,12 +459,12 @@ input[type="search"]::placeholder {
   letter-spacing: -0.01em;
   position: relative;
   z-index: 1;
-  color: var(--preview-ink, var(--ink));
+  color: var(--preview-ink);
 }
 
 .font-preview p {
   margin: 10px 0 16px;
-  color: var(--preview-ink, var(--muted));
+  color: var(--preview-ink);
   opacity: 0.8;
   font-size: var(--preview-font-size);
   position: relative;
@@ -1228,8 +1228,10 @@ input[type="search"]::placeholder {
   }
 }
 
+/* 열을 minmax(0, 1fr)로 묶는다. 기본 auto 열은 안쪽 입력 칸의 기본 폭(약 170px)만큼 늘어 좁은 3열 칸(창 폭 620)에서 이웃 칸·창 밖으로 나간다. */
 .color-field {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
 }
 
