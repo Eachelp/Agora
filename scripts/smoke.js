@@ -301,6 +301,10 @@ function runFake() {
     memories.sync = { status: "동기화함 15:07 · 가져옴 3건 · 쓴 파일 2개" };
     await shoot(chat, "memory-tab-sync", "(async () => {" + memoryTab + "const find = () => [...popover.querySelectorAll('button')].find((button) => button.textContent === '지금 동기화');"
       + "for (let i = 0; i < 40 && !find(); i += 1) await new Promise((resolve) => setTimeout(resolve, 50)); })()");
+    // 원격 git을 켠 기억 탭: 가장 긴 git 실패 안내(원격·추적 브랜치 없음)가 상태 줄 한 줄로 이어진다.
+    memories.sync = { status: "동기화함 15:07 · 가져옴 3건 · 쓴 파일 2개 · 원격 git: 원격(origin)이나 추적 브랜치가 없습니다. 동기화 폴더에서 git으로 원격을 연결하고 push -u로 추적 브랜치를 한 번 정해 주세요." };
+    await shoot(chat, "memory-tab-sync-git", "(async () => {" + memoryTab + "const find = () => [...popover.querySelectorAll('button')].find((button) => button.textContent === '지금 동기화');"
+      + "for (let i = 0; i < 40 && !find(); i += 1) await new Promise((resolve) => setTimeout(resolve, 50)); })()");
     memories.sync = null;
     await js(chat, "closePopover()");
     // Gemini 팝오버에서 API 모드를 끄려 할 때의 알림, 그리고 끈 뒤(CLI 모드) 이 대화만 방에서 Gemini가 빠진 모습.
@@ -391,6 +395,13 @@ function runFake() {
       + "document.querySelector('#optional-memorySyncFolder').value = 'C:\\\\Users\\\\사용자\\\\OneDrive\\\\Agora 기억'; document.querySelector('#optional-memorySyncDevice').value = '0a1b2c3d';"
       + "document.querySelector('#optional-features').scrollIntoView({ block: 'center' }); })()", SETTINGS_WIDTHS);
     sync.destroy();
+    // 선택 기능 "기억 동기화의 원격 git"까지 켠 설정: 동기화 폴더 아래에 git 스위치 줄과 안내가 생긴다.
+    const syncGit = await open("settings.html", "settings-preload.js");
+    await until(() => js(syncGit, "!!document.querySelector('#optional-memorySyncGit')"), "설정 원격 git");
+    await shoot(syncGit, "settings-optional-sync-git", "(async () => { for (const id of ['memorySync', 'memorySyncGit']) { const toggle = document.querySelector('#optional-' + id); toggle.checked = true; toggle.dispatchEvent(new Event('change')); }"
+      + "document.querySelector('#optional-memorySyncFolder').value = 'C:\\\\Users\\\\사용자\\\\OneDrive\\\\Agora 기억'; document.querySelector('#optional-memorySyncDevice').value = '0a1b2c3d';"
+      + "document.querySelector('#optional-memorySyncGit').closest('.control-grid').parentElement.scrollIntoView({ block: 'end' }); })()", SETTINGS_WIDTHS);
+    syncGit.destroy();
     // 변경 파일 패널 켠 상태(선택 기능): 새 창에서 화면 설정 신호로 켜고(스크립트를 싣는다) 목록, 파일 하나의 diff, git 폴더가 아닌 방의 안내를 찍는다. 1000은 자리를 차지하고 560은 대화 위에 겹친다.
     const gitChat = await open("chat.html", "chat-preload.js");
     await until(() => js(gitChat, "document.querySelectorAll('#message-list .message').length > 0"), "패널용 채팅");
