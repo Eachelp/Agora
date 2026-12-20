@@ -108,3 +108,17 @@ test("changedFiles는 서로 다른 파일 30개까지만 모은다", () => {
   assert.equal(changedFiles.length, 30);
   assert.equal(changedFiles[29], "f29.md");
 });
+
+test("30개를 넘어 버린 파일은 중복 없이 세어 changedFilesDropped로 남긴다", () => {
+  const telemetry = createRunTelemetry();
+  const write = (target) => telemetry.observe({ kind: "tool-finished", tool: "Write", target, executionStatus: "PARTIAL" });
+  for (let i = 0; i < 40; i += 1) write(`f${i}.md`);
+  write("f35.md"); // 버려진 파일을 또 써도 한 개로 센다
+  write("f0.md"); // 이미 담긴 파일을 또 써도 센 수가 늘지 않는다
+  const { changedFiles, changedFilesDropped } = telemetry.snapshot().toolSummary;
+  assert.equal(changedFiles.length, 30);
+  assert.equal(changedFilesDropped, 10);
+  const small = createRunTelemetry();
+  small.observe({ kind: "tool-finished", tool: "Write", target: "a.md", executionStatus: "PARTIAL" });
+  assert.equal(small.snapshot().toolSummary.changedFilesDropped, 0);
+});

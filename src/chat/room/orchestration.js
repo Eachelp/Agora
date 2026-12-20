@@ -29,6 +29,7 @@ function clipTail(text, limit) {
 function stageEntryFromOutcome(id, outcome) {
   if (outcome === undefined) return { id, status: "unavailable" };
   const files = outcome.evidence?.toolSummary?.changedFiles || [];
+  const filesDropped = outcome.evidence?.toolSummary?.changedFilesDropped || 0;
   if (!outcome.ok) {
     return {
       id,
@@ -37,16 +38,19 @@ function stageEntryFromOutcome(id, outcome) {
       error: String(outcome.error || ""),
       partialText: outcome.partialText ? String(outcome.partialText) : "",
       files,
+      filesDropped,
     };
   }
   if (outcome.controlRequest?.action === "ASK_USER") {
     return { id, status: "ask", question: outcome.controlRequest.question || "", options: outcome.controlRequest.options || [] };
   }
-  return { id, status: "done", text: String(outcome.text || ""), files };
+  return { id, status: "done", text: String(outcome.text || ""), files, filesDropped };
 }
 
 function filesLine(entry) {
-  return entry.files.length > 0 ? [`관찰된 변경 파일(Edit·Write 도구 호출 기준): ${entry.files.join(", ")}`] : [];
+  if (entry.files.length === 0) return [];
+  const more = entry.filesDropped > 0 ? ` 외 ${entry.filesDropped}개` : "";
+  return [`관찰된 변경 파일(Edit·Write 도구 호출 기준): ${entry.files.join(", ")}${more}`];
 }
 
 // 부를 수 없는 참가자의 까닭(방 권한·설치·로그인, chat-agents.js). 사용자가 꺼 둔 참가자는 까닭이 없다.

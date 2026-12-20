@@ -6,12 +6,13 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { settle, makeRoom, makeRunner } = require("./reply-now-helpers.cjs");
 
-function roomWithEvidence(changedFilesByAgent) {
+function roomWithEvidence(changedFilesByAgent, droppedByAgent = {}) {
   const base = makeRunner();
   const runAgent = (args) => {
     const run = base.runAgent(args);
     const changedFiles = changedFilesByAgent[args.agent.id];
-    const withEvidence = (result) => (changedFiles ? { ...result, evidence: { toolSummary: { changedFiles } } } : result);
+    const changedFilesDropped = droppedByAgent[args.agent.id] || 0;
+    const withEvidence = (result) => (changedFiles ? { ...result, evidence: { toolSummary: { changedFiles, changedFilesDropped } } } : result);
     return { cancel: run.cancel, promise: run.promise.then(withEvidence) };
   };
   const { room } = makeRoom({
@@ -62,4 +63,14 @@ test("다음 단계 참가자가 받는 앞 단계 결과에도 변경 파일이
   await settle();
   assert.equal(calls[2]?.agentId, "agy", "2단계 검수자가 시작됐다");
   assert.match(calls[2].prompt, /\[@codex\] 완료\n초안 완료\n관찰된 변경 파일\(Edit·Write 도구 호출 기준\): D:\/work\/초안\.md/);
+});
+
+test("30개를 넘어 버린 변경 파일이 있으면 목록 끝에 ' 외 N개'가 붙는다", async () => {
+  const files = Array.from({ length: 30 }, (_, i) => `D:/work/f${i}.md`);
+  const { room, calls } = roomWithEvidence({ codex: files }, { codex: 7 });
+  await startWorkers(room, calls);
+  calls[1].finish("codex 완료");
+  calls[2].finish("agy 완료");
+  await settle();
+  assert.match(resultBlock(calls[3].prompt), /D:\/work\/f29\.md 외 7개\n---/);
 });

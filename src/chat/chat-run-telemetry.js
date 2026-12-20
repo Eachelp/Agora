@@ -172,9 +172,7 @@ function createRunTelemetry(options = {}) {
       toolFinished += 1;
       const failed = event.executionStatus === "FAILED" || event.failed === true;
       if (failed) toolFailed += 1;
-      if (!failed && event.target && FILE_WRITE_TOOLS.test(event.tool || "") && changedFiles.size < MAX_CHANGED_FILES) {
-        changedFiles.add(event.target);
-      }
+      if (!failed && event.target && FILE_WRITE_TOOLS.test(event.tool || "")) changedFiles.add(event.target);
       if (event.truncated) toolTruncated += 1;
       toolOutputBytes += nonNegativeInteger(event.outputBytes);
       rememberTool(event);
@@ -207,7 +205,9 @@ function createRunTelemetry(options = {}) {
         truncated: toolTruncated,
         outputBytes: toolOutputBytes,
         uniqueTargets: targetCounts.size,
-        changedFiles: [...changedFiles],
+        // 목록은 앞의 30개만 싣고, 넘쳐 뺀 파일 수는 따로 알려 보고가 "외 N개"로 밝히게 한다.
+        changedFiles: [...changedFiles].slice(0, MAX_CHANGED_FILES),
+        changedFilesDropped: Math.max(0, changedFiles.size - MAX_CHANGED_FILES),
         repeatedCalls,
         maxRepeatCount,
         repeatedTargets,

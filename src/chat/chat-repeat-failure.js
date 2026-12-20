@@ -19,6 +19,7 @@ function normalizeError(text) {
 function failureKey(event) {
   if (event.kind === "command-finished") {
     // Claude는 종료 코드 없이 오류 문구(stderr)만 준다: 종료 코드가 없으면 stderr가 있을 때만 실패로 본다.
+    // agy는 정상 종료에도 stderr를 채워 잘못 셀 수 있다(API 모드는 프로세스가 없어 해당하지 않는다).
     const failed = Number.isInteger(event.exitCode) ? event.exitCode !== 0 : Boolean(event.stderrTail);
     if (!failed || !event.command) return null;
     return JSON.stringify(["command", event.command, event.exitCode, normalizeError(event.stderrTail || event.stdoutTail)]);
