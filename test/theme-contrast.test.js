@@ -65,6 +65,8 @@ const KNOWN_LIGHT_SHORTFALLS = {
   "빠른 테마 charcoal muted/sidebar": "4.28",
 };
 
+const LIGHT_THEMES = { "밝게(기본 7색)": DEFAULT_UI_THEME, ...Object.fromEntries(Object.entries(THEME_PRESETS).map(([name, colors]) => [`빠른 테마 ${name}`, colors])) };
+
 test("어둡게: 본문·보조 글자가 화면 배경·사이드바·카드 위에서 4.5:1 이상이다", () => {
   assert.deepEqual(shortfalls(textPairs(dark)), {});
 });
@@ -90,9 +92,8 @@ test("어둡게: 상태색(위험·주의·정상)·배지·강조색 글자가 
 test("밝게(기본 7색)와 빠른 테마 다섯: 4.5:1 미달은 알려진 목록과 같다", () => {
   const onColor = token(lightRoot, "on-color");
   const onAccent = token(lightRoot, "on-accent");
-  const themes = { "밝게(기본 7색)": DEFAULT_UI_THEME, ...Object.fromEntries(Object.entries(THEME_PRESETS).map(([name, colors]) => [`빠른 테마 ${name}`, colors])) };
   const found = {};
-  for (const [theme, colors] of Object.entries(themes)) Object.assign(found, shortfalls([...textPairs(colors), ...accentPairs(colors, onColor, onAccent)], `${theme} `));
+  for (const [theme, colors] of Object.entries(LIGHT_THEMES)) Object.assign(found, shortfalls([...textPairs(colors), ...accentPairs(colors, onColor, onAccent)], `${theme} `));
   assert.deepEqual(found, KNOWN_LIGHT_SHORTFALLS);
 });
 
@@ -104,4 +105,13 @@ test("어두운 토큰은 사용자 7색(--ui-<이름>)에 기대지 않고, 일
 
 test("창을 띄울 때의 어두운 바탕색은 어두운 --page와 같다", () => {
   assert.equal(windowBackground({ shouldUseDarkColors: true }), dark.page);
+});
+
+test("코드 강조 색(--syn-*)이 코드 바탕 위에서 4.5:1 이상이다(밝게는 바탕이 글자색에서 만들어져 테마마다 잰다)", () => {
+  assert.match(lightRoot, /--code-bg:\s*color-mix\(in srgb, var\(--ink\) 88%, #000000\);/);
+  const pairs = (block, bg, prefix) => ["comment", "string", "number", "keyword"].map((kind) => [`${prefix}syn-${kind}`, token(block, `syn-${kind}`), bg]);
+  const found = shortfalls(pairs(darkRoot, token(darkRoot, "code-bg"), "어둡게 "));
+  for (const [theme, colors] of Object.entries(LIGHT_THEMES)) Object.assign(found, shortfalls(pairs(lightRoot, mix(colors.ink, 0.88, "#000000"), `${theme} `)));
+  assert.deepEqual(found, {});
+  for (const kind of ["comment", "string", "number", "keyword"]) assert.ok(token(darkRoot, `syn-${kind}`) && token(lightRoot, `syn-${kind}`), `--syn-${kind}`);
 });

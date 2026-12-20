@@ -2480,6 +2480,12 @@ textarea:focus-visible {
   white-space: pre;
 }
 
+/* 코드 강조 조각(code-highlight.js). 칠하지 않은 글은 위 --code-ink 그대로다. */
+.syn-comment { color: var(--syn-comment); }
+.syn-string { color: var(--syn-string); }
+.syn-number { color: var(--syn-number); }
+.syn-keyword { color: var(--syn-keyword); }
+
 .bubble a {
   color: var(--accent);
   text-decoration: underline;

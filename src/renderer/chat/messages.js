@@ -123,7 +123,7 @@ function renderBlocks(container, blocks) {
       bar.append(lang, copyBtn);
       const pre = document.createElement("pre");
       const code = document.createElement("code");
-      code.textContent = block.code;
+      appendHighlightedCode(code, block.code, block.lang);
       pre.append(code);
       wrap.append(bar, pre);
       container.append(wrap);

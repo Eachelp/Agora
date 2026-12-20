@@ -75,6 +75,11 @@
   --code-copy-ink: rgba(255, 255, 255, 0.7);
   --code-copy-hover: rgba(255, 255, 255, 0.12);
   --code-ink: rgba(255, 255, 255, 0.9);
+  /* 코드 강조(src/renderer/chat/code-highlight.js). 코드 바탕이 두 모드 모두 어둡지만 바탕이 달라(밝게는 글자색에서 만든 색, 어둡게는 고정값) 따로 정한다. */
+  --syn-comment: #8fa0ba;
+  --syn-string: #a6d98c;
+  --syn-number: #f2b36f;
+  --syn-keyword: #c7a8f7;
 
   /* 막·옅은 띠 */
   --scrim: rgba(15, 23, 42, 0.42);
@@ -182,6 +187,10 @@
     --titlebar-close-win: #f26b6b;
 
     --code-bg: #080d16;
+    --syn-comment: #8a9ab3;
+    --syn-string: #a3d68a;
+    --syn-number: #f0b070;
+    --syn-keyword: #c4a5f5;
 
     --scrim: rgba(3, 7, 15, 0.62);
     --toast-line: rgba(248, 113, 113, 0.4);
