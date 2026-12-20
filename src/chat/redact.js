@@ -222,9 +222,10 @@ function redactSensitiveText(text) {
       /\b(?:xai-[A-Za-z0-9]{20}[A-Za-z0-9]*|ya29\.[A-Za-z0-9_-]{20}[A-Za-z0-9_-]*|GOCSPX-[A-Za-z0-9_-]{20}[A-Za-z0-9_-]*|AIza[A-Za-z0-9_-]{35}|github_pat_[A-Za-z0-9_]{20}[A-Za-z0-9_]*)/g,
       "[REDACTED]",
     )
-    // 민감한 이름을 가진 환경변수 대입식의 값 부분을 제거한다.
+    // 민감한 이름을 가진 환경변수 대입식의 값 부분을 제거한다. password·passwd·pwd는 이름 그대로일 때만
+    // 본다(앞에 글자가 붙는 DB_PWD 등까지 넓히면 KEY…처럼 반복되는 긴 낱말에서 역추적이 늘어난다).
     .replace(
-      /\b([A-Za-z_][A-Za-z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL)[A-Za-z0-9_]*\s*=\s*)(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s\r\n]+)/gi,
+      /\b((?:[A-Za-z_][A-Za-z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL)[A-Za-z0-9_]*|password|passwd|pwd)\s*=\s*)(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s\r\n]+)/gi,
       "$1[REDACTED]",
     )
     // URL의 https://아이디:비밀번호@호스트에서 비밀번호만 가린다. 비밀번호는 /?#·공백·따옴표 앞에서 끝나고

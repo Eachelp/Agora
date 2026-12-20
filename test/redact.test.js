@@ -270,12 +270,44 @@ test("비밀번호가 없는 URL과 이메일이 든 글은 바꾸지 않는다"
   for (const input of unchanged) assert.equal(redactSensitiveText(input), input);
 });
 
-test("URL 비밀번호를 노린 긴 입력도 선형 시간 안에 처리한다", () => {
+test("password·passwd·pwd 대입의 값은 대소문자와 따옴표에 관계없이 가린다", () => {
+  const cases = [
+    ["password=hunter2", "password=[REDACTED]"],
+    ["mysql --password=hunter2 -u root", "mysql --password=[REDACTED] -u root"],
+    ["PASSWD=abc", "PASSWD=[REDACTED]"],
+    ["Pwd = x", "Pwd = [REDACTED]"],
+    ['password="two words" next', "password=[REDACTED] next"],
+    ["pwd='a b' next", "pwd=[REDACTED] next"],
+    ["https://host/login?user=a&password=zzz", "https://host/login?user=a&password=[REDACTED]"],
+    ["db_password=x", "db_password=[REDACTED]"],
+  ];
+  for (const [input, expected] of cases) assert.equal(redactSensitiveText(input), expected, input);
+});
+
+test("password라는 낱말이 든 글과 다른 이름은 바꾸지 않는다", () => {
+  const unchanged = [
+    "password 정책을 바꾼다",
+    "The password is required, and pwd prints the working directory",
+    "password: string",
+    "if (password) { return pwd; }",
+    "passwordless=true",
+    "--password-file=/etc/secret/db",
+    "src/auth/password-reset.js",
+  ];
+  for (const input of unchanged) assert.equal(redactSensitiveText(input), input);
+});
+
+test("URL 비밀번호와 password 대입을 노린 긴 입력도 선형 시간 안에 처리한다", () => {
   const inputs = [
     "://a:".repeat(300_000),
     "https://u:" + "b".repeat(3_000_000),
     "https://u:" + "p@".repeat(1_000_000) + "host",
     "https://a:b://c:d".repeat(100_000),
+    "password=".repeat(300_000),
+    "password ".repeat(300_000),
+    "password" + " ".repeat(3_000_000),
+    "password=" + " ".repeat(3_000_000),
+    "password= ".repeat(300_000),
   ];
   for (const input of inputs) {
     const started = performance.now();
