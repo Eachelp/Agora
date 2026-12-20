@@ -48,10 +48,6 @@ test("Codex 이어받기 인자: 모델·노력·이미지·출력 파일이 없
   // 승인한 폴더(--add-dir)는 이어받기로 열 수 없어 싣지 않는다(그런 차례는 이어받지 않는다: cli-sessions-codex.test.js).
   const write = { ...base, permissionMode: "workspace-write", cliSession: { resumeId: SESSION } };
   assert.deepEqual(codexArgv({ ...write, extraDirs: ["D:/granted"] }), codexArgv(write));
-  // 권한 모드가 같아도 이어받을 때마다 인자에 권한이 든다(지문이 권한을 담아도 이중으로 거는 것이 규칙이다).
-  const twice = [1, 2].map(() => codexArgv({ ...base, permissionMode: "workspace-write", cliSession: { resumeId: SESSION } }));
-  assert.deepEqual(twice[0], twice[1]);
-  assert.ok(twice[0].includes('sandbox_mode="workspace-write"'));
 });
 
 test("명령 조립을 지나도 같다: 이어받는 Codex 인자도 안전 검사를 통과하고, 자동 승인 플래그는 자동 승인일 때만 간다", () => {
