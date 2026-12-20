@@ -1012,8 +1012,7 @@ input[type="search"]::placeholder {
 
   .font-workbench,
   .control-grid,
-  .usage-grid,
-  .theme-color-grid {
+  .usage-grid {
     grid-template-columns: 1fr;
   }
 

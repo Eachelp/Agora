@@ -89,8 +89,13 @@ test("app-theme.css 밖의 CSS 선언 값에는 색 리터럴이 없다", () => 
   assert.deepEqual(scan(OUTSIDE_THEME, ({ value }) => COLOR.test(withoutQuoted(value)) && "색은 app-theme.css 토큰으로 쓴다"), []);
 });
 
-test("app-theme.css 밖의 CSS는 font-size에 px 리터럴을 쓰지 않는다", () => {
-  assert.deepEqual(scan(OUTSIDE_THEME, ({ prop, value }) => prop === "font-size" && /[\d.]px\b/.test(value) && "글자 크기는 --fs-* 토큰으로 쓴다"), []);
+// font 줄임꼴(font: 600 13px …)도 글자 크기를 정하고, 단위는 대소문자를 가리지 않는다(13PX).
+const pxFontSize = ({ prop, value }) => /^font(-size)?$/i.test(prop) && /[\d.]px\b/i.test(value) && "글자 크기는 --fs-* 토큰으로 쓴다";
+
+test("app-theme.css 밖의 CSS는 font·font-size에 px 리터럴을 쓰지 않는다", () => {
+  assert.ok(pxFontSize({ prop: "font", value: "600 13px/1.4 sans-serif" }) && pxFontSize({ prop: "font-size", value: "13PX" }));
+  assert.ok(!pxFontSize({ prop: "font", value: "inherit" }) && !pxFontSize({ prop: "font-size", value: "var(--fs-13)" }));
+  assert.deepEqual(scan(OUTSIDE_THEME, pxFontSize), []);
 });
 
 test("var(--x)는 CSS가 정의한 변수이거나 렌더러가 채우는 변수만 가리킨다", () => {
