@@ -297,6 +297,12 @@ function runFake() {
       + "find().click(); await new Promise((resolve) => setTimeout(resolve, 200)); })()");
     memories.consolidate = false;
     await js(chat, "closePopover()");
+    // 기억 동기화 폴더를 켠 기억 탭: [지금 동기화]와 마지막 동기화 상태 줄(꺼진 앞 장면에는 없다). 동기화 화면 스크립트는 켜진 탭을 처음 연 뒤에 실리므로 단추가 생길 때까지 기다린다. 장면이 끝나면 다시 끈다.
+    memories.sync = { status: "동기화함 15:07 · 가져옴 3건 · 쓴 파일 2개" };
+    await shoot(chat, "memory-tab-sync", "(async () => {" + memoryTab + "const find = () => [...popover.querySelectorAll('button')].find((button) => button.textContent === '지금 동기화');"
+      + "for (let i = 0; i < 40 && !find(); i += 1) await new Promise((resolve) => setTimeout(resolve, 50)); })()");
+    memories.sync = null;
+    await js(chat, "closePopover()");
     // Gemini 팝오버에서 API 모드를 끄려 할 때의 알림, 그리고 끈 뒤(CLI 모드) 이 대화만 방에서 Gemini가 빠진 모습.
     // 폭마다 다시 돌므로 블록으로 감싼다(최상위 const는 두 번째에 이미 선언됐다고 던진다).
     const geminiPopover = "agentChips.querySelector('[data-agent-id=\"agy\"]').click();"
@@ -378,6 +384,13 @@ function runFake() {
     await shoot(consolidate, "settings-optional-consolidate", "(async () => { const toggle = document.querySelector('#optional-memoryConsolidate'); toggle.checked = true; toggle.dispatchEvent(new Event('change'));"
       + "const agent = document.querySelector('#optional-memoryConsolidateAgent'); agent.value = 'claude'; document.querySelector('#optional-features').scrollIntoView({ block: 'center' }); })()", SETTINGS_WIDTHS);
     consolidate.destroy();
+    // 선택 기능 "기억 동기화 폴더"를 켠 설정: 스위치를 켜면 폴더 칸·[폴더 고르기]·기기 id 칸과 안내가 생긴다(폴더와 기기 id는 저장한 뒤의 모습으로 채운다).
+    const sync = await open("settings.html", "settings-preload.js");
+    await until(() => js(sync, "!!document.querySelector('#optional-memorySync')"), "설정 기억 동기화");
+    await shoot(sync, "settings-optional-sync", "(async () => { const toggle = document.querySelector('#optional-memorySync'); toggle.checked = true; toggle.dispatchEvent(new Event('change'));"
+      + "document.querySelector('#optional-memorySyncFolder').value = 'C:\\\\Users\\\\사용자\\\\OneDrive\\\\Agora 기억'; document.querySelector('#optional-memorySyncDevice').value = '0a1b2c3d';"
+      + "document.querySelector('#optional-features').scrollIntoView({ block: 'center' }); })()", SETTINGS_WIDTHS);
+    sync.destroy();
     // 변경 파일 패널 켠 상태(선택 기능): 새 창에서 화면 설정 신호로 켜고(스크립트를 싣는다) 목록, 파일 하나의 diff, git 폴더가 아닌 방의 안내를 찍는다. 1000은 자리를 차지하고 560은 대화 위에 겹친다.
     const gitChat = await open("chat.html", "chat-preload.js");
     await until(() => js(gitChat, "document.querySelectorAll('#message-list .message').length > 0"), "패널용 채팅");
