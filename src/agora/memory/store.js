@@ -182,6 +182,8 @@ function createMemoryStore({ dir, now = Date.now }) {
   }
 
   const store = {
+    // 뜻으로 기억 찾기(embed.js)가 벡터 캐시를 이 폴더에 둔다.
+    dir,
     list: (scope) => [...load(scope).records.values()].sort((a, b) => a.createdAt - b.createdAt),
     get: (scope, id) => load(scope).records.get(id) || null,
     find: (scope, prefix) => (prefix ? store.list(scope).filter((r) => r.status === "active" && r.id.startsWith(prefix)) : []),
@@ -287,6 +289,7 @@ function createMemoryStore({ dir, now = Date.now }) {
     removeScope(scope) {
       fs.rmSync(logFile(scope), { force: true });
       fs.rmSync(usageFile(scope), { force: true });
+      fs.rmSync(path.join(dir, `embed-${scope}.json`), { force: true });
       scopes.delete(scope);
     },
   };

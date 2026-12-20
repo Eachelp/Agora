@@ -91,7 +91,7 @@ function hasAll(set, items) {
 }
 
 // 한 범위를 6.4의 순서로 채운다. 건수·글자(text 길이) 예산을 넘는 항목은 건너뛰고 다음 항목을 본다.
-function pickScope(store, scope, query, now, maxCount, maxChars) {
+function pickScope(store, scope, query, now, maxCount, maxChars, semantic) {
   const active = store.list(scope).filter((r) => r.status === "active");
   const picked = [];
   let chars = 0;
@@ -130,6 +130,8 @@ function pickScope(store, scope, query, now, maxCount, maxChars) {
   }
   if (guide) add(guide.record, "guide");
   for (const c of awake) if (!c.exact) add(c.record, "assoc");
+  // 뜻으로 기억 찾기(embed.js)가 고른 기억은 낱말이 겹치지 않아도 연상 칸에 더한다.
+  if (semantic) for (const record of active) if (semantic.has(record.id)) add(record, "assoc");
   let recalled = 0;
   for (const c of candidates) {
     if (recalled < RECALL_LIMIT && c.dormant && c.s >= RECALL_SCORE && add(c.record, "recall")) recalled += 1;
@@ -139,7 +141,7 @@ function pickScope(store, scope, query, now, maxCount, maxChars) {
 
 // 이번 턴에 실을 기억을 프로젝트 범위 먼저, 개인 범위 뒤로 돌려준다. projectId가 null이면 개인 범위만 본다
 // (미분류를 null로 바꿔 넘기는 것은 배선이다, 3.6).
-function selectForTurn(store, { projectId, query, now = Date.now() }) {
+function selectForTurn(store, { projectId, query, now = Date.now(), semantic }) {
   // 질의 낱말마다 2-gram과 앞머리(앞 n자, n = |t|−1 … 2, 한글로 시작할 때만)를 한 번만 만든다.
   const terms = queryTerms(String(query || "").slice(0, QUERY_CHARS)).map((term) => ({
     term,
@@ -150,7 +152,7 @@ function selectForTurn(store, { projectId, query, now = Date.now() }) {
   }));
   // 예산은 CodePet chat-ipc.js:498, :504와 같은 시작값이다. 바꾸면 기억 탭 안내 줄(renderer/chat/memory.js의 "4건·900자"·"6건·1,500자")도 함께 고친다.
   const plan = projectId === null ? [["user", 6, 1500]] : [[scopeOf(projectId), 6, 1500], ["user", 4, 900]];
-  return plan.filter(([scope]) => scope).flatMap(([scope, count, chars]) => pickScope(store, scope, terms, now, count, chars));
+  return plan.filter(([scope]) => scope).flatMap(([scope, count, chars]) => pickScope(store, scope, terms, now, count, chars, semantic));
 }
 
 const pad = (n) => String(n).padStart(2, "0");
@@ -172,4 +174,4 @@ function renderMemoryBlock(picked) {
   return lines.join("\n");
 }
 
-module.exports = { selectForTurn, renderMemoryBlock };
+module.exports = { selectForTurn, renderMemoryBlock, QUERY_CHARS };

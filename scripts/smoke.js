@@ -331,6 +331,13 @@ function runFake() {
     settings.webContents.send("settings:navigate", "accounts");
     await shoot(settings, "settings-confirm", "document.querySelector('#wipe-all').click()", [1000]);
     settings.destroy();
+    // 선택 기능 켠 상태: 스위치를 켜면 생기는 주소·모델 칸과 [연결 확인] 결과(가짜 서버가 1024차원이라 답한다). 스크롤 위치가 앞 장면에 남지 않게 새 창에서 찍는다.
+    const optional = await open("settings.html", "settings-preload.js");
+    await until(() => js(optional, "!!document.querySelector('#optional-memoryEmbed')"), "설정 선택 기능");
+    await shoot(optional, "settings-optional", "(async () => { const toggle = document.querySelector('#optional-memoryEmbed'); toggle.checked = true; toggle.dispatchEvent(new Event('change'));"
+      + "document.querySelector('#optional-memoryEmbedModel').value = 'bge-m3'; document.querySelector('#optional-memoryEmbed-check').click();"
+      + "await new Promise((resolve) => setTimeout(resolve, 300)); document.querySelector('#optional-features').scrollIntoView({ block: 'center' }); })()", SETTINGS_WIDTHS);
+    optional.destroy();
     layout.stale = staleRules(used).map((rule) => `${rule.scene} ${rule.kind} ${rule.key}`);
     fs.writeFileSync(path.join(process.env.AGORA_SMOKE_OUT, "layout.json"), JSON.stringify(layout, null, 2));
     console.log(`[smoke] 화면 검사: 실패 ${layout.failures.length}, 알려진 것 ${layout.known.length}, 허용 ${layout.allowed.length}`);

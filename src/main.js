@@ -27,6 +27,7 @@ const { createAppUpdates } = require("./app-updates");
 const { registerSessionEndTeardown } = require("./session-end");
 const { sendWhenLoaded } = require("./window-navigation");
 const { defaultAgoraHome } = require("./app-paths");
+const { optionalState, optionalPatch, memoryEmbedConfig, registerOptionalChannels } = require("./optional-features");
 const {
   isLinuxAutoLaunchEnabled,
   setLinuxAutoLaunchEnabled,
@@ -159,6 +160,8 @@ const chatFeature = createChatFeature({
   chatAttentionOn: () => readSettings().chatAttention !== false,
   // 일반 대화의 Claude가 CLI 세션을 이어받는 스위치(settings.json의 chatCliSessions, 없으면 켜짐). 끄면 지금처럼 매번 새 실행이다.
   cliSessionsOn: () => readSettings().chatCliSessions !== false,
+  // 뜻으로 기억 찾기를 쓸 설정(선택 기능, 꺼져 있으면 null). 부를 때마다 읽어 설정 저장이 바로 반영된다.
+  memoryEmbedConfig: () => memoryEmbedConfig(readSettings()),
   // 채팅 창 크기·위치·최대화는 settings.json의 chatWindow 칸에 둔다. 설정 저장(settings:save)은 보낸 칸만 합쳐 쓰므로 이 칸을 지우지 않는다.
   windowState: {
     read: () => readSettings().chatWindow,
@@ -353,6 +356,7 @@ function quitApp() {
 
 // preload가 노출한 API 호출을 main process에서 처리합니다.
 function registerIpcHandlers() {
+  registerOptionalChannels(ipcMain);
   ipcMain.handle("settings:get", async () => ({
     ok: true,
     // 설정 창을 열거나 새로고침할 때는 Gemini 키 출처를 다시 읽는다(아틀리에 키는 Agora 밖에서 바뀐다).
@@ -369,6 +373,10 @@ function registerIpcHandlers() {
   ipcMain.handle("settings:save", async (_event, input) => {
     const next = input && typeof input === "object" ? input : {};
     const patch = {};
+    // 선택 기능 구역의 칸은 검사에 걸리면 아무것도 저장하지 않는다(optional-features.js).
+    const optional = optionalPatch(next, readSettings());
+    if (optional.error) return { ok: false, error: optional.error };
+    Object.assign(patch, optional.patch);
     // 설정 창은 두 기억 스위치를 늘 보낸다. 보낸 칸이 아니라 실효 값이 바뀐 때만 채팅 쪽을 맞춘다(설계 9.4).
     const memorySwitches = () => `${readSettings().builtinMemory !== false}/${anchorMind.status().enabled}`;
     const memoryBefore = memorySwitches();
@@ -695,6 +703,7 @@ async function getSettingsData({ forceUsage = false, refreshGeminiKey = false } 
     updateCheck: settings.updateCheck !== false,
     chatAttention: settings.chatAttention !== false,
     chatCliSessions: settings.chatCliSessions !== false,
+    ...optionalState(settings),
     anchorMind: { enabled, folder, startCommand, stopCommand, status: anchorMind.status() },
   };
 }

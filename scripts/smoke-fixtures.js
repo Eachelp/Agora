@@ -13,6 +13,7 @@ const { normalizeFontSize, normalizeUiTheme } = require(path.join(SRC, "appearan
 const { AGY_SELF_MANAGED_HINT } = require(path.join(SRC, "antigravity-account-switcher"));
 const { createGeminiApiProvider } = require(path.join(SRC, "providers", "gemini-api"));
 const { roomAgentsFromCapabilities } = require(path.join(SRC, "chat", "chat-agents"));
+const { optionalState } = require(path.join(SRC, "optional-features"));
 
 const T0 = Date.parse("2026-12-18T09:00:00+09:00");
 const at = (minutes) => T0 + minutes * 60000;
@@ -193,6 +194,8 @@ const settings = {
   geminiKey: { source: "agora" },
   anchorMind: { enabled: false, folder: "", startCommand: "", stopCommand: "",
     status: { enabled: false, state: "off", reason: null, serverVersion: null, versionWarning: null, deprecationWarning: null } },
+  // 선택 기능은 모두 꺼진 기본값(main의 getSettingsData가 보내는 것과 같은 길)이다.
+  ...optionalState({}),
 };
 
 // 채널 이름 → 처리기. 여기 없는 채널은 smoke.js가 { ok: true }로 답한다.
@@ -330,6 +333,7 @@ async function createFixtures(theme = "default") {
     ] }),
     "settings:get": () => ({ ok: true, data: settingsData }),
     "settings:usage": () => ({ ok: true, data: settingsData }),
+    "settings:embed-check": () => ({ ok: true, dims: 1024 }),
     "settings:fonts": () => ({ ok: true, data: ["Malgun Gothic", "Segoe UI"] }),
   };
   // API 모드를 끈 뒤 main이 밀어 주는 참가자 목록.

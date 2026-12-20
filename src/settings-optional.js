@@ -1,0 +1,97 @@
+/* global api, state, $, createElement, loginAction */
+/* exported renderOptionalFeatures, optionalSettings */
+// 설정 > 일반의 "선택 기능" 구역. settings.html이 settings.js보다 먼저 싣고, 함수와 표만 있어 싣는 순간 실행되는 코드는 없다.
+// settings.js의 전역(api, state, $, createElement, loginAction)을 함께 쓴다. 설정 키·검사는 main의 optional-features.js가 맡는다.
+// 기능은 아래 표에 한 줄씩 더한다. 스위치 줄은 늘 보이고, 입력 칸·안내·[연결 확인]은 스위치를 켠 동안에만 만든다(꺼져 있으면 화면에 없다).
+
+const OPTIONAL_FEATURES = [
+  {
+    key: "memoryEmbed",
+    title: "뜻으로 기억 찾기",
+    help: "낱말이 달라도 뜻이 가까운 기억을 함께 고릅니다.",
+    fields: [
+      { key: "memoryEmbedUrl", label: "임베딩 서버 주소", placeholder: "http://127.0.0.1:11434/v1/embeddings" },
+      { key: "memoryEmbedModel", label: "모델 이름", placeholder: "서버에 받아 둔 다국어 임베딩 모델 이름 (예: Ollama의 bge-m3)" },
+    ],
+    note: "이 PC에서 도는 임베딩 서버(예: Ollama)가 필요하고, 주소는 localhost·127.0.0.1·[::1]만 쓸 수 있습니다. 기억 본문과 질문은 그 서버로만 보내며, 모델은 Agora가 내려받지 않습니다. 0.2초 안에 답이 없거나 서버가 꺼져 있으면 그 턴은 낱말 검색만 합니다. AnchorMind를 켠 프로젝트에는 쓰이지 않습니다. [연결 확인]은 화면에 적은 주소와 모델로 한 번 묻습니다.",
+    check: {
+      run: (values) => api.embedCheck({ url: values.memoryEmbedUrl, model: values.memoryEmbedModel }),
+      text: (response) => `연결됨 · ${response.dims}차원`,
+    },
+  },
+];
+
+// 화면에 있는 칸의 값. 스위치가 꺼져 칸이 없으면 서버가 보낸 값 그대로다(바뀐 것으로 치지 않는다).
+function optionalSettings() {
+  const values = {};
+  for (const feature of OPTIONAL_FEATURES) {
+    values[feature.key] = $(`#optional-${feature.key}`)?.checked ?? (state?.[feature.key] === true);
+    for (const { key } of feature.fields) values[key] = $(`#optional-${key}`)?.value ?? state?.[key] ?? "";
+  }
+  return values;
+}
+
+function createOptionalDetail(feature) {
+  const detail = createElement("div");
+  const grid = createElement("div", "color-grid optional-fields");
+  for (const { key, label, placeholder } of feature.fields) {
+    const input = createElement("input");
+    input.id = `optional-${key}`;
+    input.type = "text";
+    input.placeholder = placeholder;
+    input.value = state?.[key] ?? "";
+    const caption = createElement("label", "color-label", label);
+    caption.htmlFor = input.id;
+    const field = createElement("div", "color-field");
+    field.append(caption, input);
+    grid.append(field);
+  }
+  if (feature.check) {
+    const status = createElement("span", "count-label", "확인 전");
+    status.id = `optional-${feature.key}-status`;
+    status.setAttribute("aria-live", "polite");
+    const button = createElement("button", "text-button", "연결 확인");
+    button.id = `optional-${feature.key}-check`;
+    button.type = "button";
+    button.addEventListener("click", async () => {
+      const response = await loginAction(optionalSettings(), button, feature.check.run);
+      status.textContent = response ? feature.check.text(response) : "연결하지 못했습니다";
+    });
+    const row = createElement("div", "color-input-wrapper");
+    row.append(status, button);
+    const field = createElement("div", "color-field");
+    field.append(createElement("span", "color-label", "연결 상태"), row);
+    grid.append(field);
+  }
+  detail.append(grid, createElement("p", "inline-note", feature.note));
+  return detail;
+}
+
+function renderOptionalFeatures() {
+  $("#optional-features").replaceChildren(...OPTIONAL_FEATURES.map((feature) => {
+    const toggle = createElement("input");
+    toggle.id = `optional-${feature.key}`;
+    toggle.type = "checkbox";
+    toggle.checked = state?.[feature.key] === true;
+    const label = createElement("label", "switch-row");
+    label.htmlFor = toggle.id;
+    const text = createElement("span");
+    text.append(createElement("strong", "", feature.title), createElement("small", "", feature.help));
+    const knob = createElement("i");
+    knob.setAttribute("aria-hidden", "true");
+    label.append(text, toggle, knob);
+    const grid = createElement("div", "control-grid");
+    grid.append(label);
+    const wrap = createElement("div", "optional-feature");
+    wrap.append(grid);
+    let detail = null;
+    const syncDetail = () => {
+      detail?.remove();
+      detail = toggle.checked ? createOptionalDetail(feature) : null;
+      if (detail) wrap.append(detail);
+    };
+    toggle.addEventListener("change", syncDetail);
+    syncDetail();
+    return wrap;
+  }));
+}

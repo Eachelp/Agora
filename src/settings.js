@@ -1,4 +1,4 @@
-/* global appDialog, appearanceSettings, usageView, renderGeminiKey, registerGeminiKeyControls */
+/* global appDialog, appearanceSettings, usageView, renderGeminiKey, registerGeminiKeyControls, renderOptionalFeatures, optionalSettings */
 const api = window.settingsApi;
 const {
   DEFAULT_UI_THEME, THEME_PRESETS, UI_THEME_KEYS, applyUiTheme, applyUserFont, normalizeColorScheme, normalizeHexColor, quoteFontFamily,
@@ -181,6 +181,7 @@ function renderGeneral({ resetAppearance = false } = {}) {
   $("#anchormind-start").value = anchorMind.startCommand || "";
   $("#anchormind-stop").value = anchorMind.stopCommand || "";
   renderAnchorMindStatus(anchorMind.status);
+  renderOptionalFeatures();
 
   renderFonts();
   loadedSettings = currentSettings();
@@ -198,6 +199,7 @@ function currentSettings() {
     builtinMemory: $("#builtin-memory-enabled").checked,
     chatAttention: $("#chat-attention").checked,
     chatCliSessions: $("#chat-cli-sessions").checked,
+    ...optionalSettings(),
     // 기억 애드온은 칸 넷을 한 묶음으로 보낸다. main이 저장된 값에 덮어 합쳐 화면에 없는 lastConsolidateAt을 지킨다.
     anchorMind: {
       enabled: $("#anchormind-enabled").checked,

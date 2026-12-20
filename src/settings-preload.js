@@ -9,6 +9,7 @@ const CHANNELS = Object.freeze({
   WIPE_ALL: "settings:wipe-all",
   GEMINI_KEY: "settings:gemini-key",
   ANCHORMIND: "settings:anchormind",
+  EMBED_CHECK: "settings:embed-check",
   USAGE: "settings:usage",
   APPEARANCE: "appearance:update",
   NAVIGATE: "settings:navigate",
@@ -24,6 +25,8 @@ contextBridge.exposeInMainWorld("settingsApi", {
   geminiKey: (value) => ipcRenderer.invoke(CHANNELS.GEMINI_KEY, value),
   // AnchorMind 기억 애드온: { action: "check" | "choose-folder" }.
   anchorMind: (value) => ipcRenderer.invoke(CHANNELS.ANCHORMIND, value),
+  // 선택 기능 "뜻으로 기억 찾기"의 연결 확인: { url, model }. 응답은 { ok, dims } | { ok: false, error }.
+  embedCheck: (value) => ipcRenderer.invoke(CHANNELS.EMBED_CHECK, value),
   usage: () => ipcRenderer.invoke(CHANNELS.USAGE),
   onAppearance: (handler) => {
     if (typeof handler !== "function") return () => {};

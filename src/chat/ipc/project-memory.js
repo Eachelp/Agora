@@ -89,29 +89,43 @@ function createProjectMemory(ctx) {
     }
   }
 
+  // 뜻으로 기억 찾기(6-1a)의 검색기. 켜졌을 때 처음 한 번만 만들고, 꺼져 있으면 embed.js를 불러오지 않는다.
+  let embedSearch = null;
+
   // 방 이음매 recallMemory(설계 8.4). 방식이 AnchorMind면 v1.6.1 그대로, 끔이면 동기로 null, 내장이면 고른 결과를 곧바로 푼 Promise다.
   // 0건이어도 Promise를 돌려 안내문이 붙게 한다. 이음매는 던지거나 reject하면 안 되므로 계산이 던지면 이유를 단 빈 블록을 준다.
   function recallMemoryFor(sessionId, text) {
+    const unreadable = (error) => {
+      console.warn("[agora] 내장 기억 읽기 실패:", error?.message || error);
+      return { block: "", reason: "기억을 읽지 못했습니다.", kind: "builtin" };
+    };
     try {
       const { mode, projectId, coreProjectId } = roomMemory(sessionId);
       // 꺼진 서버는 입구(anchorMind.recall)가 켠다.
       if (mode === "anchormind") return String(text || "").trim() ? ctx.anchorMind.recall({ projectId, text }) : null;
       if (mode !== "builtin") return null;
       const store = ctx.ensureBuiltinMemory();
-      const picked = selectForTurn(store, { projectId: coreProjectId, query: text });
-      // 쓰임은 고른 직후 범위마다 한 번 적는다(6.7). 고정만으로 실린 것은 세지 않는다(counted).
-      // 쓰임은 잃어도 되는 기록이라(2.3) 적지 못해도 고른 기억은 싣는다.
-      try {
-        for (const scope of new Set(picked.map((p) => p.scope))) {
-          store.recordUse(scope, picked.filter((p) => p.counted && p.scope === scope).map((p) => p.record.id));
+      // semantic은 뜻이 가까운 기억의 id 집합(없으면 낱말 검색만).
+      const recall = (semantic) => {
+        const picked = selectForTurn(store, { projectId: coreProjectId, query: text, semantic });
+        // 쓰임은 고른 직후 범위마다 한 번 적는다(6.7). 고정만으로 실린 것은 세지 않는다(counted).
+        // 쓰임은 잃어도 되는 기록이라(2.3) 적지 못해도 고른 기억은 싣는다.
+        try {
+          for (const scope of new Set(picked.map((p) => p.scope))) {
+            store.recordUse(scope, picked.filter((p) => p.counted && p.scope === scope).map((p) => p.record.id));
+          }
+        } catch (error) {
+          console.warn("[agora] 내장 기억 쓰임 기록 실패:", error?.message || error);
         }
-      } catch (error) {
-        console.warn("[agora] 내장 기억 쓰임 기록 실패:", error?.message || error);
-      }
-      return Promise.resolve({ block: renderMemoryBlock(picked), reason: "", kind: "builtin" });
+        return { block: renderMemoryBlock(picked), reason: "", kind: "builtin" };
+      };
+      const embedConfig = ctx.options.memoryEmbedConfig?.();
+      if (!embedConfig) return Promise.resolve(recall());
+      embedSearch ||= require("../../agora/memory/embed").createEmbedSearch();
+      const scopes = coreProjectId === null ? ["user"] : [scopeOf(coreProjectId), "user"];
+      return embedSearch.pick(store, scopes, text, embedConfig).then(recall).catch(unreadable);
     } catch (error) {
-      console.warn("[agora] 내장 기억 읽기 실패:", error?.message || error);
-      return Promise.resolve({ block: "", reason: "기억을 읽지 못했습니다.", kind: "builtin" });
+      return Promise.resolve(unreadable(error));
     }
   }
 

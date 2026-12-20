@@ -322,6 +322,16 @@
             <p class="inline-note">기억을 켠 프로젝트에서는 보내는 메시지마다 앞 1,000자, 저장하는 기억(AI가 고른 것 포함), 기록관 요약(자동)이 임베딩을 위해 Google Gemini API로 전송됩니다.</p>
           </section>
 
+          <section class="setting-section" aria-labelledby="optional-title">
+            <div class="section-title-row">
+              <div>
+                <h2 id="optional-title">선택 기능</h2>
+                <p class="section-help">필요할 때만 켜는 기능입니다. 꺼 두면 그 기능의 코드는 불러오지 않습니다.</p>
+              </div>
+            </div>
+            <div class="optional-features" id="optional-features"></div>
+          </section>
+
           <section class="setting-section" aria-labelledby="startup-title">
             <div class="section-title-row">
               <h2 id="startup-title">시작</h2>
@@ -419,6 +429,7 @@
     <script src="./appearance-settings.js"></script>
     <script src="./app-dialog.js"></script>
     <script src="./usage-view.js"></script>
+    <script src="./settings-optional.js"></script>
     <script src="./settings-gemini-key.js"></script>
     <script src="./settings.js"></script>
   </body>

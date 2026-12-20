@@ -11,6 +11,7 @@ const RENDERER_FILES = [
   "src/chat.js",
   "src/settings.js",
   "src/settings-gemini-key.js",
+  "src/settings-optional.js",
   "src/app-dialog.js",
   "src/chat-markdown.js",
   "src/appearance-settings.js",

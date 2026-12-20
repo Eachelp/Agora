@@ -1,0 +1,68 @@
+"use strict";
+
+// 설정 창 일반 탭 "선택 기능" 구역의 설정 키: 기본값, 저장할 때의 검사, 화면에 보내는 값, 기능이 읽는 설정, 구역의 IPC.
+// 기능마다 스위치 하나(기본 꺼짐)이고, 꺼진 기능의 코드는 불러오지 않는다: 켜진 기능을 쓰는 곳이 그때 require한다.
+// 기능을 더할 때는 DEFAULTS에 키를, optionalPatch에 검사를, 그 기능의 설정 읽기 함수를 이 파일에 더한다.
+
+const DEFAULTS = Object.freeze({
+  memoryEmbed: false,
+  memoryEmbedUrl: "http://127.0.0.1:11434/v1/embeddings",
+  memoryEmbedModel: "",
+});
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+const MODEL_CHARS = 200;
+const LOCAL_ONLY = "임베딩 서버 주소는 localhost, 127.0.0.1, [::1]만 쓸 수 있습니다. 기억 본문이 이 PC 밖으로 나가지 않게 하려는 제한입니다.";
+const NEED_MODEL = "뜻으로 기억 찾기를 쓰려면 임베딩 모델 이름을 입력하세요.";
+
+// 원격 서버는 이번 범위 밖이다. 저장할 때, 읽을 때, 연결 확인 때 모두 이 한 곳을 지난다.
+function isLocalEmbedUrl(value) {
+  try {
+    const url = new URL(value);
+    return (url.protocol === "http:" || url.protocol === "https:") && LOCAL_HOSTS.has(url.hostname) && !url.username && !url.password;
+  } catch {
+    return false;
+  }
+}
+
+// 설정 창에 보내는 값. 없거나 모양이 다른 칸은 기본값이다.
+function optionalState(settings) {
+  return Object.fromEntries(Object.entries(DEFAULTS).map(([key, fallback]) => [key, typeof settings?.[key] === typeof fallback ? settings[key] : fallback]));
+}
+
+// 화면이 보낸 값에서 저장할 칸만 골라 { patch } 또는 { error }로 돌려준다. 끄는 저장은 지금 값이 어떻든 막지 않는다.
+function optionalPatch(next, current) {
+  const patch = {};
+  if (typeof next.memoryEmbed === "boolean") patch.memoryEmbed = next.memoryEmbed;
+  if (typeof next.memoryEmbedUrl === "string") patch.memoryEmbedUrl = next.memoryEmbedUrl.trim();
+  if (typeof next.memoryEmbedModel === "string") patch.memoryEmbedModel = next.memoryEmbedModel.trim().slice(0, MODEL_CHARS);
+  if (patch.memoryEmbedUrl !== undefined && !isLocalEmbedUrl(patch.memoryEmbedUrl)) return { error: LOCAL_ONLY };
+  const after = optionalState({ ...current, ...patch });
+  if (Object.keys(patch).length && after.memoryEmbed) {
+    if (!after.memoryEmbedModel) return { error: NEED_MODEL };
+    if (!isLocalEmbedUrl(after.memoryEmbedUrl)) return { error: LOCAL_ONLY };
+  }
+  return { patch };
+}
+
+// 뜻으로 기억 찾기를 쓸 설정({ url, model }). 꺼져 있거나 모델이 비었거나 주소가 로컬이 아니면(settings.json을 직접 고친 경우) null이다.
+function memoryEmbedConfig(settings) {
+  const { memoryEmbed, memoryEmbedUrl: url, memoryEmbedModel: model } = optionalState(settings);
+  return memoryEmbed && model && isLocalEmbedUrl(url) ? { url, model } : null;
+}
+
+function registerOptionalChannels(ipcMain) {
+  // 뜻으로 기억 찾기 [연결 확인]: 화면에 적힌 주소와 모델로 한 번 묻고 차원 수를 돌려준다(저장 전에도 확인한다). embed.js는 이 단추를 눌렀을 때만 불러온다.
+  ipcMain.handle("settings:embed-check", async (_event, input) => {
+    const url = typeof input?.url === "string" ? input.url.trim() : "";
+    const model = typeof input?.model === "string" ? input.model.trim() : "";
+    if (!isLocalEmbedUrl(url)) return { ok: false, error: LOCAL_ONLY };
+    if (!model) return { ok: false, error: NEED_MODEL };
+    try {
+      return { ok: true, dims: await require("./agora/memory/embed").checkEmbed({ url, model }) };
+    } catch (error) {
+      return { ok: false, error: error.message || String(error) };
+    }
+  });
+}
+
+module.exports = { optionalState, optionalPatch, memoryEmbedConfig, registerOptionalChannels };
