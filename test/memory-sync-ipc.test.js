@@ -183,6 +183,34 @@ test("앱을 켤 때 한 번 읽고 쓰고, 설정이 켜지거나 폴더가 바
   assert.ok(fs.existsSync(app.file()), "꺼도 폴더의 파일은 지우지 않는다");
 });
 
+test("더 새로운 앱이 만든 프로젝트와 저장소는 기억 탭처럼 동기화에서도 건드리지 않는다", async (t) => {
+  const newer = (file) => fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, "utf8")), schemaVersion: 999 }));
+  const app = await makeApp(t, { config: on }).setup();
+  const other = (await app.invoke("chat:projects:create", { name: "릴리스" })).activeProjectId;
+  await app.add("배포 기억");
+  assert.equal((await app.invoke("chat:memories:add", { projectId: other, scope: "project", type: "decision", text: "릴리스 기억" })).ok, true);
+  const theirs = path.join(app.folder, "agora-memory", keyOf("릴리스"));
+  fs.mkdirSync(theirs, { recursive: true });
+  const stranger = { id: "r-other", type: "fact", text: "다른 기기의 릴리스 기억", trust: "user", status: "active", pinned: false, createdAt: 1, updatedAt: 1, supersedes: null, source: { author: "user" } };
+  fs.writeFileSync(path.join(theirs, "ffffffff.json"), JSON.stringify({ v: 1, records: [stranger] }));
+  newer(path.join(app.root, "home", "projects", `${other}.json`));
+  assert.match((await app.invoke("chat:memories:sync")).status, /^동기화함 /);
+  assert.equal(fs.existsSync(app.file()), true, "읽기 전용이 아닌 프로젝트는 동기화한다");
+  assert.equal(fs.existsSync(path.join(theirs, `${DEVICE}.json`)), false, "읽기 전용 프로젝트의 기억은 폴더에 쓰지 않는다");
+  assert.doesNotMatch(fs.readFileSync(path.join(app.root, "home", "memory", "builtin", `project-${other}.jsonl`), "utf8"), /다른 기기의 릴리스 기억/, "읽기 전용 프로젝트에는 합치지 않는다");
+
+  // 저장소 전체가 읽기 전용이면 아무것도 읽거나 쓰지 않고 백업도 만들지 않는다.
+  const before = await makeApp(t, { config: () => null }).setup();
+  await before.add("읽기 전용이 될 저장소의 기억");
+  before.shutdown();
+  newer(path.join(before.root, "home", "config.json"));
+  const frozen = makeApp(t, { config: on, root: before.root });
+  const done = await frozen.invoke("chat:memories:sync");
+  assert.equal(done.status, "동기화하지 못했습니다: 이 저장소는 더 새로운 버전에서 만들어져 읽기 전용입니다.");
+  assert.deepEqual(fs.readdirSync(path.join(before.root, "home", "memory")), ["builtin"]);
+  assert.deepEqual(fs.readdirSync(before.folder), []);
+});
+
 test("배선: 채널·preload·저장소 손잡이·종료 정리가 이어져 있고, main.js는 얇은 연결만 한다", () => {
   const { readSource } = require("./source-helpers.cjs");
   assert.match(readSource("src/chat-preload.js"), /MEMORIES_SYNC: "chat:memories:sync"/);

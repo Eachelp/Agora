@@ -29,7 +29,9 @@ function createMemorySync(ctx) {
       if (!on || ctx.shuttingDown) return null;
       const store = ctx.ensureBuiltinMemory();
       if (!store) throw new Error("기억 저장소를 열 수 없습니다.");
-      const projects = ctx.ensureProjectStore()?.listProjects().filter((project) => project.id !== UNCATEGORIZED_PROJECT_ID) || [];
+      // 기억 탭처럼, 더 새로운 앱이 만든 저장소와 프로젝트는 읽지도 쓰지도 않는다(백업도 만들지 않는다).
+      if (ctx.store?.readOnly) throw new Error("이 저장소는 더 새로운 버전에서 만들어져 읽기 전용입니다.");
+      const projects = ctx.ensureProjectStore()?.listProjects().filter((project) => project.id !== UNCATEGORIZED_PROJECT_ID && !project.readOnly) || [];
       const core = require("../../agora/memory/sync");
       status = core.describeSync(await core.syncMemory({ store, projects, folder: on.folder, device: on.device, mode }), mode, Date.now());
     } catch (error) {
