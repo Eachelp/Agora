@@ -256,7 +256,7 @@ async function createFixtures(theme = "default") {
     step("run-steps", "s1", "read", "src/renderer/chat/live-runs.js", "done"),
     step("run-steps", "s2", "search", "createStepTracker", "done"),
     step("run-steps", "s3", "edit", "src/chat.css", "done"),
-    step("run-steps", "s4", "command", "node tools/isolated.js --cwd D:/Projects/Agora-codepet-2026-12/wt/p4-d -- node --test test/run-steps-ui.test.js test/chat-run-steps.test.js", "running"),
+    step("run-steps", "s4", "command", "node --test test/run-steps-ui.test.js test/chat-run-steps.test.js test/chat-run-telemetry.test.js test/chat-agent-runner-telemetry.test.js", "running"),
     stepRun("run-steps-done", "run-start", { model: "opus", effort: "high" }),
     step("run-steps-done", "d1", "read", "src/chat/room/response-turn.js", "done"),
     step("run-steps-done", "d2", "command", "npm test", "failed", "종료 코드 1"),
