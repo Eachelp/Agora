@@ -85,7 +85,7 @@
 
   // 창을 띄울 때(첫 그림 전) 바탕색. 어두운 쪽은 app-theme.css 어두운 --page와 같다(test/theme-contrast.test.js).
   function windowBackground(nativeTheme) {
-    return nativeTheme.shouldUseDarkColors ? "#0f1624" : "#fafafa";
+    return nativeTheme.shouldUseDarkColors ? "#0f1624" : DEFAULT_UI_THEME.page;
   }
 
   // 렌더러가 저장된 설정을 root(documentElement)의 인라인 변수로 쓴다. 값이 없거나 틀리면 변수를 지워

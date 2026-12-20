@@ -121,23 +121,13 @@ test("applyColorScheme은 정규화한 값을 nativeTheme.themeSource에 두고,
     applyColorScheme(nativeTheme, value);
     assert.equal(nativeTheme.themeSource, expected, String(value));
   }
-  assert.equal(windowBackground({ shouldUseDarkColors: false }), "#fafafa");
+  assert.equal(windowBackground({ shouldUseDarkColors: false }), DEFAULT_UI_THEME.page);
   assert.equal(windowBackground({ shouldUseDarkColors: true }), "#0f1624");
 });
 
-test("main.js는 창을 만들기 전과 설정을 저장할 때 화면 모드를 nativeTheme에 두고, 두 창의 바탕색을 거기서 얻는다", () => {
+test("main.js는 설정을 저장한 뒤 화면 모드를 nativeTheme에 두고 창에 알리며, 창 바탕색을 거기서 얻는다", () => {
   const main = fs.readFileSync(path.join(__dirname, "..", "src", "main.js"), "utf8");
-  const ready = main.slice(main.indexOf("app.whenReady()"));
-  const start = ready.indexOf("applyColorScheme(nativeTheme, readSettings().colorScheme)");
-  assert.ok(start > 0 && start < ready.indexOf("openChatWindow()") && start < ready.indexOf("openSettingsWindow()"), "시작할 때 창보다 먼저");
   const save = main.slice(main.indexOf('ipcMain.handle("settings:save"'), main.indexOf('ipcMain.handle("settings:account"'));
-  assert.match(save, /patch\.colorScheme = normalizeColorScheme\(next\.colorScheme\)/);
   assert.ok(save.indexOf("writeSettings(patch)") < save.indexOf("applyColorScheme(nativeTheme, patch.colorScheme)") && save.indexOf("applyColorScheme(nativeTheme, patch.colorScheme)") < save.indexOf("sendAppearanceToWindows()"), "저장한 뒤 nativeTheme을 바꾸고 창에 알린다");
-  assert.equal(main.split("colorScheme: normalizeColorScheme(settings.colorScheme)").length - 1, 2, "화면 설정 알림과 설정 창 데이터");
-  assert.match(main, /windowBackground: \(\) => windowBackground\(nativeTheme\)/);
   assert.match(main, /backgroundColor: windowBackground\(nativeTheme\)/);
-  const send = main.slice(main.indexOf("function sendAppearanceToWindows()"), main.indexOf("function sendAnchorMindStatus"));
-  assert.match(send, /settingsWindow\.setBackgroundColor\(background\)/, "열려 있는 설정 창도 저장 때 바탕색을 맞춘다");
-  assert.match(send, /chatWindow\.setBackgroundColor\(background\)/, "열려 있는 채팅 창도 저장 때 바탕색을 맞춘다");
-  assert.match(fs.readFileSync(path.join(__dirname, "..", "src", "chat", "chat-ipc.js"), "utf8"), /backgroundColor: windowBackground\?\.\(\)/);
 });

@@ -86,6 +86,16 @@ test("문서가 다 실리기 전에 최대화해도 제목 줄에는 다 실린
   assert.deepEqual(win.sent, [["chat:maximized-state", true]]);
 });
 
+test("문서가 실리는 사이에 최대화를 풀었으면 다 실린 뒤에는 푼 상태를 알린다", () => {
+  const { win } = open({ ...SAVED, maximized: true });
+  win.loading = true;
+  win.emit("ready-to-show");
+  win.maximized = false;
+  win.loading = false;
+  win.webContents.emit("did-finish-load");
+  assert.deepEqual(win.sent, [["chat:maximized-state", false]]);
+});
+
 test("저장된 것이 없으면 기본 크기로 열고, 화면이 둘이면 두 번째 화면의 자리도 되살린다", () => {
   for (const saved of [undefined, null]) {
     const { win } = open(saved);

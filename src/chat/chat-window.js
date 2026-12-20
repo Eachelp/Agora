@@ -83,7 +83,7 @@ function createChatWindow({ BrowserWindow, onReady, onClosed, windowState, backg
     // 최대화는 그릴 준비가 된 뒤에 한다(그 전에 하면 빈 창이 먼저 보인다). ready-to-show는 문서가 실리기 전에 올 수 있어 제목 줄 단추 모양은 실린 뒤에 알린다.
     if (restored?.maximized) {
       win.maximize();
-      sendWhenLoaded(win.webContents, "chat:maximized-state", () => true);
+      sendWhenLoaded(win.webContents, "chat:maximized-state", () => win.isMaximized());
     }
     win.show();
     win.focus();

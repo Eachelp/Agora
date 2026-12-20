@@ -656,13 +656,7 @@ async function getSettingsData({ forceUsage = false, refreshGeminiKey = false } 
   const codexAccounts = await codexAccountRows();
 
   return {
-    appearance: {
-      fontFamily: settings.fontFamily || "",
-      fontSize: normalizeFontSize(settings.fontSize),
-      uiTheme: normalizeUiTheme(settings.uiTheme),
-      colorScheme: normalizeColorScheme(settings.colorScheme),
-      showAwaiting: settings.showAwaiting !== false,
-    },
+    appearance: getAppearancePayload(),
     autoStart: isAutoLaunchEnabled(),
     // 진행 중인 앱 안 로그인. 설정 창을 닫았다 다시 열어도 패널(취소·코드 입력)을 되살린다.
     logins: getProviderLoginSnapshots(),
