@@ -677,6 +677,7 @@ module.exports = {
   DEFAULT_SESSION_TITLE,
   defaultRoot,
   writeJsonAtomic,
+  readJsonSafe,
   readJsonlTolerant,
   appendJsonlLine,
   previewFrom,

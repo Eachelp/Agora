@@ -51,7 +51,7 @@ function memoryConsolidateTools({ project, scope, refresh }) {
     status.textContent = !result ? "정리하지 못했습니다."
       : result.cancelled ? "정리를 중지했습니다."
         : result.groups === 0 ? "정리할 것이 없습니다."
-          : found.length === 0 ? "합치거나 고칠 기억이 없다고 봤습니다."
+          : found.length === 0 ? (result.rejected ? `제안 ${result.rejected}건은 검증을 통과하지 못했습니다.` : "합치거나 고칠 기억이 없다고 봤습니다.")
             : `제안 ${found.length}건 · 적용한 것만 반영됩니다`;
     offered = found.length > 0;
     proposals.append(...found.map((proposal) => memoryConsolidateCard(proposal, { onApply: apply, onDiscard: discard })));

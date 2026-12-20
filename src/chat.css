@@ -3520,7 +3520,8 @@ textarea:focus-visible {
 }
 
 .memory-list,
-.memory-dormant-list {
+.memory-dormant-list,
+.memory-consolidate {
   display: grid;
   gap: 6px;
 }
@@ -3789,8 +3790,9 @@ h6.md-heading { font-size: var(--fs-13); }
   }
 }
 
-/* 선택 기능(6-1b AI 기억 정리): 기억 탭의 [지금 정리] 줄과 제안 목록. 카드는 .workflow-card를 쓴다. */
-.memory-consolidate {
-  display: grid;
-  gap: 6px;
+/* 선택 기능(6-1b AI 기억 정리): 기억 탭의 [지금 정리] 줄(.memory-consolidate는 위 목록 규칙과 함께)과 제안 카드(.workflow-card).
+   제안이 있으면 그 아래 선으로 기억 목록과 나눈다. */
+.memory-consolidate > .memory-list:not(:empty) {
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line-strong);
 }

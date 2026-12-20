@@ -174,4 +174,4 @@ function renderMemoryBlock(picked) {
   return lines.join("\n");
 }
 
-module.exports = { selectForTurn, renderMemoryBlock, QUERY_CHARS };
+module.exports = { selectForTurn, renderMemoryBlock, bigrams, QUERY_CHARS };

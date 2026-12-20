@@ -4,9 +4,9 @@
 // 묶음 크기(12)를 Agora의 값으로 하고, 요약 조각을 같은 발언 규칙에서 뺐다.
 // AI 기억 정리(6-1b)의 코어: 겹치는 기억 묶기, 정리 담당 AI에게 줄 안내문, 돌아온 JSON 줄의 검증, 적용.
 // 꺼져 있으면 아무도 이 파일을 부르지 않는다(channels-consolidate.js가 켜졌을 때만 require한다). 방도 CLI도 모르는 코드다.
-const { TEXT_LIMIT, textKey } = require("./store");
+const { cleanText, squeeze, textKey } = require("./store");
+const { bigrams } = require("./select");
 const { queryTerms } = require("./terms");
-const { redactSensitiveText } = require("../../chat/redact");
 
 const MIN_OVERLAP = 0.4;
 const MAX_GROUPS = 3;
@@ -17,13 +17,6 @@ const MAX_PROPOSALS = 3;
 // 사람이 [적용]해야 반영한다. 시작값이며, 실제 정리를 써 보며 맞춘다(많이 걸러 내거나 새 사실이 통과하면 이 값을 고친다).
 const GROUNDED_RATIO = 0.8;
 const TRUST_ORDER = ["agent", "grounded", "user"];
-
-function bigrams(value) {
-  const text = String(value || "").normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
-  const grams = new Set();
-  for (let index = 0; index < text.length - 1; index += 1) grams.add(text.slice(index, index + 2));
-  return grams;
-}
 
 // 같은 대화의 같은 메시지에서 나온 기억. 요약은 한 글이 300자씩 잘린 조각이라 서로 중복이 아니므로 뺀다(겹침 규칙은 그대로 본다).
 function sameMessage(a, b) {
@@ -43,7 +36,7 @@ function overlap(a, b) {
 // 한 범위의 활성 기억(오래된 순)에서 정리 후보 묶음을 고른다. 묶음은 둘 이상이고 최대 12건, 한 번에 최대 3묶음이다.
 // ponytail: 모든 쌍을 비교하는 O(n²)다. 한 범위에 수천 건이 쌓이면 후보를 최근 몇백 건으로 줄인다.
 function findGroups(records) {
-  const items = records.map((record) => ({ record, grams: bigrams(record.text) }));
+  const items = records.map((record) => ({ record, grams: new Set(bigrams(textKey(record.text))) }));
   const parent = items.map((_, index) => index);
   const root = (index) => (parent[index] === index ? index : (parent[index] = root(parent[index])));
   for (let i = 0; i < items.length; i += 1) {
@@ -76,11 +69,15 @@ function buildPrompt(groups) {
   return [GUIDE, ...blocks].join("\n\n");
 }
 
-// 새 본문의 낱말이 원래 기억들의 글에 들어 있어야 한다(근거 없는 새 사실 금지).
+// 새 본문의 낱말이 원래 기억들의 글에 들어 있어야 한다(근거 없는 새 사실 금지). 숫자가 든 낱말은 부분 문자열로 맞추지 않고
+// 원래 기억의 낱말과 똑같아야 하며 하나라도 없으면 거절한다('3번'이 '13번'에 들어 있다고 받으면 바뀐 숫자·날짜가 통과한다).
 function isGrounded(text, sources) {
-  const haystack = sources.map((record) => record.text).join(" ").normalize("NFKC").toLowerCase();
+  const joined = sources.map((record) => record.text).join(" ");
+  const known = new Set(queryTerms(joined, Infinity));
+  const haystack = joined.normalize("NFKC").toLowerCase();
   const terms = queryTerms(text, Infinity);
-  return terms.length > 0 && terms.filter((term) => haystack.includes(term)).length / terms.length >= GROUNDED_RATIO;
+  if (terms.some((term) => /\p{N}/u.test(term) && !known.has(term))) return false;
+  return terms.length > 0 && terms.filter((term) => known.has(term) || haystack.includes(term)).length / terms.length >= GROUNDED_RATIO;
 }
 
 // JSON 한 줄을 다시 본다. 통과하지 못하면 null이다. 안내문에 실은 기억(shown)의 지금도 활성인 id만, 다른 제안이 쓴 id는 빼고 받는다.
@@ -96,9 +93,9 @@ function checkLine(line, store, scope, shown, used) {
   if (!Array.isArray(ids) || typeof item.text !== "string" || (merge && (ids.length < 2 || ids.length > MAX_GROUP))) return null;
   if (new Set(ids).size !== ids.length || ids.some((id) => typeof id !== "string" || used.has(id) || !shown.has(id) || store.get(scope, id)?.status !== "active")) return null;
   const sources = ids.map((id) => store.get(scope, id));
-  const text = item.text.replace(/[\s\p{Cc}]+/gu, " ").trim();
+  const text = squeeze(item.text);
   // 저장소가 길이를 자르거나 비밀값을 가려 저장하면 사용자가 본 글과 저장된 글이 달라지므로, 고치지 않고 거절한다.
-  if (!text || text.length > TEXT_LIMIT || redactSensitiveText(text) !== text || !isGrounded(text, sources)) return null;
+  if (!text || cleanText(text) !== text || !isGrounded(text, sources)) return null;
   if (!merge && textKey(text) === textKey(sources[0].text)) return null;
   return { op: item.op, ids, text };
 }

@@ -177,8 +177,20 @@ test("검증: 비밀값·길이 초과·근거 없는 새 사실·바뀐 것 없
   assert.deepEqual(review(...bad), { proposals: [], rejected: 4 });
 });
 
+test("검증: 숫자가 든 낱말은 부분 문자열이 아니라 똑같아야 한다(13번→3번, 15일→5일은 거절하고 그대로 옮기면 통과한다)", (t) => {
+  const { store } = makeStore(t);
+  const a = put(store, "서버 13번에서 배포를 15일에 진행하고 결과를 승인자에게 공유한다");
+  const b = put(store, "서버 13번에서 15일에 배포한다");
+  const groups = [[a, b]];
+  const review = (op, text) => reviewProposals(store, SCOPE, groups, JSON.stringify({ op, id: a.id, text }));
+  assert.equal(review("correct", "서버 13번에서 배포를 15일에 진행하고 결과를 승인자에게 알린다").rejected, 0, "숫자 낱말을 그대로 옮기고 다른 낱말만 바꾼 것은 받는다");
+  assert.equal(review("correct", "서버 3번에서 배포를 15일에 진행하고 결과를 승인자에게 알린다").rejected, 1, "13번→3번");
+  assert.equal(review("correct", "서버 13번에서 배포를 5일에 진행하고 결과를 승인자에게 알린다").rejected, 1, "15일→5일: 낱말 하나만 달라 80% 비율은 넘지만 숫자라서 거절한다");
+  assert.equal(review("correct", "서버 13번에서 배포를 15일에 진행하고 결과를 승인자에게 알린다 2번 확인한다").rejected, 1, "원래 기억에 없던 숫자를 더한 것");
+});
+
 test("적용: 등급은 원래 기억 가운데 가장 높은 것을 잇고, 합친 기억의 출처는 AI 정리이며 고친 기억은 원래 출처를 둔다", (t) => {
-  const { store, a, b } = setup(t);
+  const { store, dir, a, b } = setup(t);
   const grounded = put(store, "긴급 수정은 승인을 받는다", { trust: "grounded", pinned: true, source: { sessionId: "s", messageId: "m", author: "user", quote: "긴급 수정은 승인을 받는다" } });
   const text = "긴급 수정은 승인을 받은 뒤, 배포는 금요일 오후에만 한다";
   const merged = applyProposal(store, SCOPE, { op: "merge", ids: [a.id, grounded.id], text });
@@ -188,8 +200,8 @@ test("적용: 등급은 원래 기억 가운데 가장 높은 것을 잇고, 합
   const fixed = applyProposal(store, SCOPE, { op: "correct", ids: [b.id], text: "배포는 금요일 오후에만 진행한다고 한다" });
   assert.deepEqual([fixed.record.trust, fixed.record.source.author], ["agent", "claude"], "고친 기억은 원래 출처 그대로");
   // 그 사이 바뀐 기억은 저장소가 거절한다(아무것도 쓰지 않는다).
-  const lines = fs.readFileSync(path.join(store.dir, `${SCOPE}.jsonl`), "utf8").length;
+  const lines = fs.readFileSync(path.join(dir, `${SCOPE}.jsonl`), "utf8").length;
   assert.deepEqual(applyProposal(store, SCOPE, { op: "correct", ids: [a.id], text: "이미 대체된 기억이다 이 글" }), { action: "refused", code: "not_active" });
   assert.deepEqual(applyProposal(store, SCOPE, { op: "correct", ids: ["없다"], text: "없는 기억이다 이 글" }), { action: "refused", code: "not_found" });
-  assert.equal(fs.readFileSync(path.join(store.dir, `${SCOPE}.jsonl`), "utf8").length, lines);
+  assert.equal(fs.readFileSync(path.join(dir, `${SCOPE}.jsonl`), "utf8").length, lines);
 });

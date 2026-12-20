@@ -132,6 +132,17 @@ test("켬: [지금 정리]는 도는 동안 [중지]를 보이고, 제안마다 
   assert.deepEqual(labels(merge), ["버림", "적용"]);
 });
 
+test("켬: 정리가 도는 중에 범위를 바꾸면 [중지]가 사라지는 줄에서 도는 정리를 끊는다", async () => {
+  const tab = openTab({ consolidate: { reply: () => new Promise(() => {}) } });
+  await settle();
+  press(button(tab.panel, "지금 정리"));
+  assert.equal(plain(tab.calls).some((call) => call[0] === "stop"), false);
+  press(button(tab.panel, "내 기억"));
+  await settle();
+  assert.equal(plain(tab.calls).filter((call) => call[0] === "stop").length, 1);
+  assert.equal(button(tab.panel, "중지").hidden, true, "새 범위의 줄은 처음 상태다");
+});
+
 test("켬: [적용]은 제안 id만 보내고 성공하면 카드를 지우며 목록을 다시 읽는다. 실패하면 카드가 남고, [버림]은 아무것도 보내지 않는다", async () => {
   let fail = true;
   const tab = openTab({ consolidate: { apply: () => (fail ? { ok: false, error: "그 사이 기억이 바뀌어 적용하지 못했습니다." } : { ok: true }) } });
@@ -162,7 +173,8 @@ test("켬: [적용]은 제안 id만 보내고 성공하면 카드를 지우며 �
 test("켬: 후보가 없거나 제안이 없거나 중지했거나 실패했을 때 그 사실을 알리고 카드는 만들지 않는다", async () => {
   const cases = [
     [{ ok: true, groups: 0, rejected: 0, proposals: [] }, "정리할 것이 없습니다."],
-    [{ ok: true, groups: 1, rejected: 2, proposals: [] }, "합치거나 고칠 기억이 없다고 봤습니다."],
+    [{ ok: true, groups: 1, rejected: 0, proposals: [] }, "합치거나 고칠 기억이 없다고 봤습니다."],
+    [{ ok: true, groups: 1, rejected: 2, proposals: [] }, "제안 2건은 검증을 통과하지 못했습니다."],
     [{ ok: true, cancelled: true, groups: 1, rejected: 0, proposals: [] }, "정리를 중지했습니다."],
     [{ ok: false, error: "시간 초과" }, "정리하지 못했습니다."],
   ];

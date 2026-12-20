@@ -37,10 +37,10 @@ test("기본값: 끔, 로컬 Ollama 주소, 빈 모델. 모양이 다른 칸은 
 });
 
 test("저장 검사: 주소는 localhost·127.0.0.1·[::1]만 받고, 켜려면 모델이 있어야 하며, 끄는 저장은 막지 않는다", () => {
-  for (const url of ["http://127.0.0.1:11434/v1/embeddings", "http://localhost:8080/v1/embeddings", "http://[::1]:11434/x", "https://127.0.0.1/x"]) {
+  for (const url of ["http://127.0.0.1:11434/v1/embeddings", "http://localhost:8080/v1/embeddings", "http://[::1]:11434/x", "https://127.0.0.1/x", "http://LOCALHOST:11434/x"]) {
     assert.deepEqual(optionalPatch({ memoryEmbedUrl: ` ${url} ` }, {}), { patch: { memoryEmbedUrl: url } }, url);
   }
-  for (const url of ["https://api.example.com/v1/embeddings", "http://192.168.0.5:11434/x", "http://127.0.0.1.evil.com/x", "http://user:pw@127.0.0.1/x", "ftp://127.0.0.1/x", "127.0.0.1:11434", "", "http://0.0.0.0:11434/x"]) {
+  for (const url of ["https://api.example.com/v1/embeddings", "http://192.168.0.5:11434/x", "http://127.0.0.1.evil.com/x", "http://user:pw@127.0.0.1/x", "ftp://127.0.0.1/x", "127.0.0.1:11434", "", "http://0.0.0.0:11434/x", "http://[::ffff:127.0.0.1]/x", "http://127.0.0.1:80@evil.com/x", "http://evil.com#@127.0.0.1/x"]) {
     assert.match(optionalPatch({ memoryEmbedUrl: url }, {}).error, /localhost, 127\.0\.0\.1, \[::1\]만/, url);
   }
   assert.match(optionalPatch({ memoryEmbed: true }, {}).error, /모델 이름/);

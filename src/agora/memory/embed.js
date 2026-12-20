@@ -5,7 +5,7 @@
 // 기억 레코드 id + 본문 해시 → 벡터는 범위마다 기억 폴더 안 embed-<범위>.json에 캐시하고, 바뀐 레코드만 다시 묻는다.
 const crypto = require("node:crypto");
 const fs = require("node:fs");
-const path = require("node:path");
+const { readJsonSafe } = require("../../chat/chat-store");
 const { QUERY_CHARS } = require("./select");
 
 // 문턱은 설정 화면에 두지 않는다. 모델마다 점수 범위가 달라 시작값이며, 모델을 정한 뒤 써 보며 맞춘다.
@@ -70,17 +70,8 @@ function createEmbedSearch({ waitMs = WAIT_MS } = {}) {
   let busy = false;
   let warned = false;
 
-  const fileOf = (store, scope) => path.join(store.dir, `embed-${scope}.json`);
-
   function cacheOf(store, scope, model) {
-    let cache = caches.get(scope);
-    if (!cache) {
-      try {
-        cache = JSON.parse(fs.readFileSync(fileOf(store, scope), "utf8"));
-      } catch {
-        cache = null;
-      }
-    }
+    let cache = caches.get(scope) || readJsonSafe(store.embedFile(scope));
     // 모델이 바뀌었거나 파일이 깨졌으면 버리고 새로 시작한다.
     if (cache?.model !== model || !cache.entries || typeof cache.entries !== "object") cache = { model, entries: {} };
     caches.set(scope, cache);
@@ -88,7 +79,7 @@ function createEmbedSearch({ waitMs = WAIT_MS } = {}) {
   }
 
   function saveCache(store, scope, cache) {
-    const file = fileOf(store, scope);
+    const file = store.embedFile(scope);
     const tmp = `${file}.${process.pid}.tmp`;
     try {
       // 벡터가 수백~수천 개라 들여쓰기 없이 쓴다. 캐시를 못 써도 이번 계산은 쓴다.

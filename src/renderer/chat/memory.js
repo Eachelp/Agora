@@ -171,6 +171,7 @@ function loadMemoryPanel(panel, project) {
       return;
     }
     if (mine !== latest) return;
+    if (tools) call(window.chatApi.memoriesConsolidateStop()); // 이전 범위의 줄이 사라지므로 그 줄에서 도는 정리를 끊는다([중지]를 더는 누를 수 없다)
     tools?.remove();
     tools = memoryConsolidateTools({ project, scope, refresh });
     tools.dataset.scope = scope;

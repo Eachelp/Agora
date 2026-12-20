@@ -273,3 +273,15 @@ test("프로젝트를 지우면(removeScope) 그 범위의 벡터 캐시 파일�
   store.removeScope(SCOPE);
   assert.ok(!fs.existsSync(file));
 });
+
+test("지운 기억 완전히 지우기(purge)는 그 범위의 벡터 캐시 파일도 지운다. 지울 것이 없으면 건드리지 않는다", async (t) => {
+  const server = await startServer(t);
+  const { store, records, dir } = makeStore(t, TEXTS);
+  await pickIds(patient(), store, "릴리스", server.config());
+  const file = path.join(dir, `embed-${SCOPE}.json`);
+  assert.equal(store.purge(SCOPE), 0);
+  assert.ok(fs.existsSync(file), "지운 기억이 없으면 그대로");
+  store.markDeleted(SCOPE, records[0].id);
+  assert.equal(store.purge(SCOPE), 1);
+  assert.ok(!fs.existsSync(file));
+});

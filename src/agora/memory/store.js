@@ -192,8 +192,8 @@ function createMemoryStore({ dir, now = Date.now }) {
   }
 
   const store = {
-    // 뜻으로 기억 찾기(embed.js)가 벡터 캐시를 이 폴더에 둔다.
-    dir,
+    // 뜻으로 기억 찾기(embed.js)의 벡터 캐시 파일. 이름을 한 곳에 두어 removeScope·purge가 같은 파일을 지운다.
+    embedFile: (scope) => path.join(dir, `embed-${scope}.json`),
     list: (scope) => [...load(scope).records.values()].sort((a, b) => a.createdAt - b.createdAt),
     get: (scope, id) => load(scope).records.get(id) || null,
     find: (scope, prefix) => (prefix ? store.list(scope).filter((r) => r.status === "active" && r.id.startsWith(prefix)) : []),
@@ -282,6 +282,7 @@ function createMemoryStore({ dir, now = Date.now }) {
       const tmp = path.join(dir, `.${scope}.jsonl.${process.pid}.tmp`);
       fs.writeFileSync(tmp, kept.map((e) => `${JSON.stringify(e)}\n`).join(""), "utf8");
       fs.renameSync(tmp, logFile(scope));
+      fs.rmSync(store.embedFile(scope), { force: true }); // 지운 기억의 벡터가 캐시에 남지 않게 한다. 캐시라 필요할 때 다시 만든다.
       let usesChanged = false;
       for (const id of doomed) usesChanged = state.uses.delete(id) || usesChanged;
       if (usesChanged) writeUses(scope, state);
@@ -309,11 +310,11 @@ function createMemoryStore({ dir, now = Date.now }) {
     removeScope(scope) {
       fs.rmSync(logFile(scope), { force: true });
       fs.rmSync(usageFile(scope), { force: true });
-      fs.rmSync(path.join(dir, `embed-${scope}.json`), { force: true });
+      fs.rmSync(store.embedFile(scope), { force: true });
       scopes.delete(scope);
     },
   };
   return store;
 }
 
-module.exports = { createMemoryStore, cleanText, chunkText, scopeOf, textKey, TEXT_LIMIT };
+module.exports = { createMemoryStore, cleanText, chunkText, scopeOf, squeeze, textKey, TEXT_LIMIT };
