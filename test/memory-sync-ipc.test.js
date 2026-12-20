@@ -13,6 +13,7 @@ const { createChatFeature } = require("../src/chat/chat-ipc");
 
 const DEVICE = "0a1b2c3d";
 const loadedCore = () => Object.keys(require.cache).filter((file) => /agora[\\/]memory[\\/]sync\.js$/.test(file));
+const loadedGit = () => Object.keys(require.cache).filter((file) => /agora[\\/]memory[\\/]sync-git\.js$/.test(file));
 const keyOf = (name) => crypto.createHash("sha256").update(name.normalize("NFKC").trim().toLowerCase()).digest("hex").slice(0, 16);
 const pause = (ms = 15) => new Promise((resolve) => setTimeout(resolve, ms));
 async function until(check, label) {
@@ -85,6 +86,7 @@ test("꺼짐: 동기화 코어를 불러오지 않고, 타이머를 예약하지
   t.mock.timers.reset();
   await pause(30);
   assert.deepEqual(loadedCore(), []);
+  assert.deepEqual(loadedGit(), []);
   assert.deepEqual(fs.readdirSync(app.folder), []);
   // 옵션이 아예 없는 앱(시험·옛 배선)도 같다.
   const bare = await makeApp(t).setup();
@@ -104,6 +106,7 @@ test("켬: [지금 동기화]는 읽고 쓴 뒤 상태 줄을 돌려주고, 기�
   const snapshot = JSON.parse(fs.readFileSync(app.file(), "utf8"));
   assert.deepEqual(snapshot.records.map((r) => r.text), ["배포는 금요일 오후에만 한다"]);
   assert.equal(loadedCore().length, 1, "켜진 뒤 처음 동기화한 순간에 불러온다");
+  assert.deepEqual(loadedGit(), [], "원격 git 설정이 꺼져 있으면 동기화가 돌아도 git 모듈은 불러오지 않는다");
   // 처음 합치기 전의 백업이 이 앱의 기억 폴더 옆에 생겼다.
   assert.ok(fs.readdirSync(path.join(app.root, "home", "memory")).some((name) => name.startsWith("builtin-backup-")));
 });
@@ -225,4 +228,25 @@ test("배선: 채널·preload·저장소 손잡이·종료 정리가 이어져 �
   assert.match(main, /chatFeature\.memorySyncChanged\(\);/);
   assert.doesNotMatch(main, /agora\/memory\/sync/, "main.js는 동기화 코어를 직접 불러오지 않는다");
   assert.match(readSource("src/chat/ipc/channels-memory-sync.js"), /require\("\.\.\/\.\.\/agora\/memory\/sync"\)/);
+  assert.match(readSource("src/chat/ipc/channels-memory-sync.js"), /on\.git \? require\("\.\.\/\.\.\/agora\/memory\/sync-git"\)\.createSyncGit\(\) : undefined/);
+  assert.doesNotMatch(host, /memory\/sync-git/);
+  assert.doesNotMatch(main, /memory\/sync-git/);
+});
+
+test("원격 git을 켬: 그 순간 처음 git 모듈을 불러오고, 저장소가 아닌 폴더는 상태 줄에 한 줄로 알리되 폴더 동기화는 끝난다(대화·기억은 막지 않는다)", async (t) => {
+  const app = await makeApp(t, { config: (folder) => ({ ...on(folder), git: false }) }).setup();
+  assert.deepEqual(loadedGit(), []);
+  // 스위치만 켜도(폴더·기기 id는 그대로) 한 번 동기화한다.
+  app.config = { ...app.config, git: true };
+  app.feature.memorySyncChanged();
+  await until(async () => /원격 git: /.test((await app.list()).sync.status), "원격 git을 켠 뒤의 동기화");
+  assert.equal(loadedGit().length, 1);
+  await app.add("저장소가 아니어도 기억은 된다");
+  const done = await app.invoke("chat:memories:sync");
+  assert.equal(done.ok, true);
+  assert.match(done.status, /^동기화함 \d\d:\d\d · 가져옴 0건 · 쓴 파일 1개 · 원격 git: (동기화 폴더가 git 저장소가 아닙니다\.|git을 찾을 수 없습니다\. git을 설치하거나 PATH를 확인해 주세요\.)$/);
+  assert.equal(fs.existsSync(app.file()), true, "git이 실패해도 폴더에는 썼다");
+  assert.deepEqual((await app.list()).sync, { status: done.status });
+  await app.add("그 뒤에도 기억은 된다");
+  assert.equal((await app.list()).records.length, 2);
 });

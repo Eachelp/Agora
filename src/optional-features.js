@@ -20,6 +20,7 @@ const DEFAULTS = Object.freeze({
   memorySync: false,
   memorySyncFolder: "",
   memorySyncDevice: "",
+  memorySyncGit: false,
 });
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 const MODEL_CHARS = 200;
@@ -30,6 +31,7 @@ const CONSOLIDATE_AGENTS = ["claude", "codex"];
 const NEED_AGENT = "AI 기억 정리를 쓰려면 정리 담당(Claude 또는 Codex)을 고르세요.";
 // 기기 id는 동기화 파일의 이름이 된다. 앱이 정하고(처음 켤 때) 이 모양이 아니면 settings.json을 직접 고친 것으로 보고 쓰지 않는다.
 const DEVICE_ID = /^[0-9a-f]{8}$/;
+const NEED_SYNC_FOR_GIT = "원격 git은 기억 동기화 폴더를 켠 뒤에 켤 수 있습니다.";
 const NEED_SYNC_FOLDER = "기억 동기화를 쓰려면 동기화 폴더를 [폴더 고르기]로 고르세요(전체 경로).";
 
 // 원격 서버는 이번 범위 밖이다. 저장할 때, 읽을 때, 연결 확인 때 모두 이 한 곳을 지난다.
@@ -61,6 +63,9 @@ function optionalPatch(next, current) {
   if (typeof next.browserPanel === "boolean") patch.browserPanel = next.browserPanel;
   if (typeof next.memorySync === "boolean") patch.memorySync = next.memorySync;
   if (typeof next.memorySyncFolder === "string") patch.memorySyncFolder = next.memorySyncFolder.trim();
+  if (typeof next.memorySyncGit === "boolean") patch.memorySyncGit = next.memorySyncGit;
+  // 동기화 폴더를 끄는 저장은 원격 git도 함께 끈다(끄는 저장은 막지 않는다).
+  if (patch.memorySync === false) patch.memorySyncGit = false;
   if (patch.memoryEmbedUrl !== undefined && !isLocalEmbedUrl(patch.memoryEmbedUrl)) return { error: LOCAL_ONLY };
   if (patch.memoryConsolidateAgent && !CONSOLIDATE_AGENTS.includes(patch.memoryConsolidateAgent)) return { error: NEED_AGENT };
   const after = optionalState({ ...current, ...patch });
@@ -75,6 +80,7 @@ function optionalPatch(next, current) {
     // 화면이 보낸 기기 id는 받지 않는다. 처음 켤 때 무작위로 정하고, 껐다 켜도 그대로 쓴다.
     if (!DEVICE_ID.test(after.memorySyncDevice)) patch.memorySyncDevice = crypto.randomBytes(4).toString("hex");
   }
+  if (patch.memorySyncGit && !optionalState(current).memorySyncGit && !after.memorySync) return { error: NEED_SYNC_FOR_GIT };
   return { patch };
 }
 
@@ -90,10 +96,10 @@ function memoryConsolidateConfig(settings) {
   return memoryConsolidate && CONSOLIDATE_AGENTS.includes(agent) ? { agent } : null;
 }
 
-// 기억 동기화 폴더를 쓸 설정({ folder, device }). 꺼져 있거나 폴더가 전체 경로가 아니거나 기기 id가 모양에 맞지 않으면(settings.json을 직접 고친 경우) null이다.
+// 기억 동기화 폴더를 쓸 설정({ folder, device, git }). git은 원격 git(6-4b)을 쓸지다. 꺼져 있거나 폴더가 전체 경로가 아니거나 기기 id가 모양에 맞지 않으면(settings.json을 직접 고친 경우) null이다.
 function memorySyncConfig(settings) {
-  const { memorySync, memorySyncFolder: folder, memorySyncDevice: device } = optionalState(settings);
-  return memorySync && path.isAbsolute(folder) && DEVICE_ID.test(device) ? { folder, device } : null;
+  const { memorySync, memorySyncFolder: folder, memorySyncDevice: device, memorySyncGit: git } = optionalState(settings);
+  return memorySync && path.isAbsolute(folder) && DEVICE_ID.test(device) ? { folder, device, git } : null;
 }
 
 // chooseFolder(제목)는 폴더 선택 대화 상자를 열어 고른 전체 경로(취소하면 null)를 돌려준다.

@@ -1,7 +1,8 @@
 "use strict";
 
 // 기억 동기화 폴더(6-4a, 선택 기능)의 시점과 채널: 켤 때, 앱을 켤 때(읽고 쓰기), 기억이 바뀐 30초 뒤(쓰기만), 기억 탭의 [지금 동기화](읽고 쓰기).
-// 주기 타이머와 파일 감시는 없다. 합치기 코어(agora/memory/sync.js)는 켜져 있을 때 처음 동기화하는 순간에만 불러온다.
+// 주기 타이머와 파일 감시는 없다. 합치기 코어(agora/memory/sync.js)는 켜져 있을 때 처음 동기화하는 순간에만 불러온다. 원격 git(sync-git.js)도 그 설정이
+// 켜져 있을 때만 불러온다.
 // 실패는 상태 줄 한 줄로만 알리고 기억과 대화를 막지 않는다.
 // ctx는 createChatFeature(chat-ipc.js)가 넘기는 공용 상태와 함수다. 팩토리는 만들어지는 동안 ctx를 읽지 않는다.
 
@@ -33,7 +34,9 @@ function createMemorySync(ctx) {
       if (ctx.store?.readOnly) throw new Error("이 저장소는 더 새로운 버전에서 만들어져 읽기 전용입니다.");
       const projects = ctx.ensureProjectStore()?.listProjects().filter((project) => project.id !== UNCATEGORIZED_PROJECT_ID && !project.readOnly) || [];
       const core = require("../../agora/memory/sync");
-      status = core.describeSync(await core.syncMemory({ store, projects, folder: on.folder, device: on.device, mode }), mode, Date.now());
+      // 원격 git(6-4b)은 그 설정이 켜져 있을 때만 불러온다.
+      const git = on.git ? require("../../agora/memory/sync-git").createSyncGit() : undefined;
+      status = core.describeSync(await core.syncMemory({ store, projects, folder: on.folder, device: on.device, mode, git }), mode, Date.now());
     } catch (error) {
       status = `동기화하지 못했습니다: ${REASONS[error.code] || error.message}`;
     }

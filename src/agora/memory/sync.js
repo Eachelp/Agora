@@ -95,7 +95,8 @@ async function writeScopes(store, scopes, root, device, result) {
     const dir = path.join(root, key);
     const file = path.join(dir, `${device}.json`);
     const text = JSON.stringify({ v: 1, records }, null, 2);
-    if ((await fsp.readFile(file, "utf8").catch(() => null)) === text) continue;
+    // 폴더가 git이면 Windows의 줄바꿈 변환(core.autocrlf)이 받은 파일을 CRLF로 바꿔 둘 수 있어, 그것만 다른 것은 바뀐 것으로 보지 않는다.
+    if ((await fsp.readFile(file, "utf8").catch(() => null))?.replaceAll("\r\n", "\n") === text) continue;
     await fsp.mkdir(dir, { recursive: true });
     const tmp = path.join(dir, `.${device}.${process.pid}.tmp`);
     try {
@@ -109,18 +110,40 @@ async function writeScopes(store, scopes, root, device, result) {
   }
 }
 
+// 폴더에 있는 자기 기기 파일(git에 넘기는 경로, 항상 /). 이번에 쓴 것만이 아니라 있는 것 전부라서, 전에 커밋하지 못한 것도 나간다.
+async function ownFiles(scopes, folder, device) {
+  const found = [];
+  for (const { key } of scopes) {
+    const file = `${DIR}/${key}/${device}.json`;
+    if (await fsp.stat(path.join(folder, file)).catch(() => null)) found.push(file);
+  }
+  return found;
+}
+
 // mode "all"은 읽어서 합친 뒤 쓰고(켤 때·앱을 켤 때·[지금 동기화]), "write"는 쓰기만 한다(기억이 바뀐 뒤 30초).
 // projects는 { id, name }들(분류되지 않음 제외). 던지는 것은 폴더가 없거나 접근할 수 없는 경우, 백업을 못 한 경우다.
-async function syncMemory({ store, projects, folder, device, mode = "all", now = Date.now }) {
+// git(6-4b)은 있을 때만 쓴다(sync-git.js의 createSyncGit()): 읽기 전에 받고 쓴 뒤에 올린다. 그 실패는 던지지 않고 result.git(실패한 이유 한 줄)에 담아
+// 폴더 동기화는 그대로 끝낸다. 첫 실패 뒤의 git 단계는 건너뛴다.
+async function syncMemory({ store, projects, folder, device, mode = "all", now = Date.now, git }) {
   if (!(await fsp.stat(folder).catch(() => null))?.isDirectory()) throw Object.assign(new Error("동기화 폴더를 찾을 수 없습니다."), { code: "ENOENT" });
   const root = path.join(folder, DIR);
   const { scopes, duplicated } = localScopes(projects);
-  const result = { merged: 0, rejected: 0, skipped: 0, written: 0, duplicated };
+  const result = { merged: 0, rejected: 0, skipped: 0, written: 0, duplicated, ...(git ? { git: "" } : {}) };
+  const viaGit = async (step) => {
+    if (result.git !== "") return;
+    try {
+      await git[step](folder, device, await ownFiles(scopes, folder, device));
+    } catch (error) {
+      result.git = error.message;
+    }
+  };
   if (mode === "all") {
+    if (git) await viaGit("pull");
     backupOnce(store, now());
     for (const scope of scopes) await mergeScope(store, scope, root, device, result);
   }
   await writeScopes(store, scopes, root, device, result);
+  if (git) await viaGit("push");
   return result;
 }
 
@@ -132,6 +155,8 @@ function describeSync(result, mode, at) {
     ...(result.skipped ? [`건너뛴 파일 ${result.skipped}개(깨졌거나 8MB 초과)`] : []),
     ...(result.rejected ? [`받지 않은 기억 ${result.rejected}건`] : []),
     ...(result.duplicated.length ? [`이름이 같아 건너뛴 프로젝트: ${result.duplicated.join(", ")}`] : []),
+    // result.git: 없으면 원격 git을 쓰지 않은 것, ""이면 성공, 그 밖은 실패한 이유다.
+    ...(result.git === undefined ? [] : [result.git ? `원격 git: ${result.git}` : "원격 git 반영함"]),
   ].join(" · ");
 }
 

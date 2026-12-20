@@ -294,3 +294,58 @@ test("상태 줄: 읽고 쓴 것과 쓰기만 한 것을 따로 말하고, 건�
   assert.equal(describeSync({ merged: 3, rejected: 0, skipped: 0, written: 2, duplicated: [] }, "all", at), "동기화함 15:07 · 가져옴 3건 · 쓴 파일 2개");
   assert.equal(describeSync({ merged: 0, rejected: 0, skipped: 0, written: 1, duplicated: [] }, "write", at), "폴더에 씀 15:07 · 쓴 파일 1개");
 });
+
+test("원격 git 고리(6-4b): 읽기 전에 받고 쓴 뒤에 올리며(쓰기만 하는 동기화는 올리기만), 자기 파일 경로만 넘기고, git이 실패해도 폴더 동기화는 끝나며 첫 실패 뒤 단계는 건너뛴다", async (t) => {
+  const { a, b, folder, file } = setup(t);
+  a.at(1000);
+  a.store.add(P, input("배포는 금요일 오후에만 한다"));
+  a.store.add("user", input("답은 한국어로 한다", { type: "preference", trust: "user" }));
+  const calls = [];
+  const git = (fail) => Object.fromEntries(["pull", "push"].map((step) => [step, async (dir, device, files) => {
+    calls.push([step, dir, device, files, fs.existsSync(file("user", A))]);
+    if (fail === step) throw new Error(`${step} 실패`);
+  }]));
+
+  const done = await syncMemory({ store: a.store, projects: a.projects, folder, device: A, mode: "all", now: () => DAY, git: git() });
+  assert.deepEqual([done.git, done.written], ["", 2]);
+  // 받기 때는 자기 파일이 아직 없고(첫 동기화), 올리기 때는 둘 다 있다. 경로는 폴더 기준 / 구분이고 자기 기기 id 파일뿐이다.
+  assert.deepEqual(calls.map(([step, , , files, written]) => [step, files.length, written]), [["pull", 0, false], ["push", 2, true]]);
+  assert.deepEqual(calls[1].slice(1, 3), [folder, A]);
+  assert.deepEqual(calls[1][3].sort(), [`agora-memory/user/${A}.json`, `agora-memory/${keyOf("배포")}/${A}.json`].sort());
+  assert.match(describeSync(done, "all", DAY), / · 원격 git 반영함$/);
+
+  // 쓰기만: 받지 않고 올리기만 한다. 바뀐 것이 없어도 올리기는 부른다(전에 못 올린 커밋이 있을 수 있다).
+  calls.length = 0;
+  assert.equal((await syncMemory({ store: a.store, projects: a.projects, folder, device: A, mode: "write", now: () => DAY, git: git() })).written, 0);
+  assert.deepEqual(calls.map(([step]) => step), ["push"]);
+
+  // 받기 실패: 던지지 않고 이유를 담는다. 다른 기기 파일은 그대로 합치고 자기 파일도 쓰며, 올리기는 건너뛴다.
+  b.at(2000);
+  b.store.add(P, input("릴리스 노트는 영어로 쓴다"));
+  await b.sync();
+  calls.length = 0;
+  const failed = await syncMemory({ store: a.store, projects: a.projects, folder, device: A, mode: "all", now: () => DAY, git: git("pull") });
+  assert.deepEqual([failed.git, failed.merged], ["pull 실패", 1], "git이 실패해도 폴더의 다른 기기 파일은 합쳤다");
+  assert.deepEqual(calls.map(([step]) => step), ["pull"], "첫 실패 뒤 올리기는 건너뛴다");
+  assert.match(describeSync(failed, "all", DAY), / · 원격 git: pull 실패$/);
+  const pushFailed = await syncMemory({ store: a.store, projects: a.projects, folder, device: A, mode: "write", now: () => DAY, git: git("push") });
+  assert.equal(pushFailed.git, "push 실패");
+
+  // git을 쓰지 않으면 결과에 git 칸이 없고 상태 줄에도 없다.
+  const plain = await a.sync();
+  assert.equal("git" in plain, false);
+  assert.doesNotMatch(describeSync(plain, "all", DAY), /원격 git/);
+});
+
+test("폴더가 git이라 받은 파일이 CRLF로 바뀌어 있어도(core.autocrlf) 내용이 같으면 다시 쓰지 않는다", async (t) => {
+  const { a, file } = setup(t);
+  a.at(1000);
+  a.store.add(P, input("배포는 금요일 오후에만 한다"));
+  assert.equal((await a.sync()).written, 1);
+  const own = file(keyOf("배포"), A);
+  fs.writeFileSync(own, fs.readFileSync(own, "utf8").replaceAll("\n", "\r\n"));
+  assert.equal((await a.sync()).written, 0);
+  a.at(2000);
+  a.store.add(P, input("바뀐 기억"));
+  assert.equal((await a.sync()).written, 1, "내용이 바뀌면 쓴다");
+});
