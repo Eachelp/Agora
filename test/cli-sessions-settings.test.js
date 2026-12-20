@@ -27,7 +27,8 @@ test("스위치: 설정 창 일반 탭 채팅 구역의 알림 아래 한 줄, s
   const chatSection = section.slice(0, section.indexOf("</section>"));
   assert.ok(chatSection.indexOf('id="chat-cli-sessions"') > chatSection.indexOf('id="chat-attention"'), "알림 아래, 구역 끝에 놓는다");
   const row = chatSection.slice(chatSection.indexOf('for="chat-cli-sessions"'));
-  assert.match(row, /Claude/, "설명에 어느 CLI인지 적는다");
+  assert.match(row, /Claude·Codex/, "설명에 어느 CLI인지 적는다");
+  assert.match(row, /~\/\.codex\/sessions/, "Codex 기록이 남는 곳도 적는다");
   assert.match(row, /기록/, "사용자의 CLI 기록에 남고 Agora는 지우지 않는다는 것을 설정 설명에 적는다");
 });
 
