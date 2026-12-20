@@ -57,6 +57,8 @@ const INVOKE = Object.freeze({
   SESSIONS_REORDER: "chat:sessions:reorder",
   GIT_STATUS: "chat:git:status",
   GIT_DIFF: "chat:git:diff",
+  COMMAND_RUN: "chat:command:run",
+  COMMAND_STOP: "chat:command:stop",
   SEND: "chat:send",
   SKILLS_LIST: "chat:skills:list",
   STOP: "chat:stop",
@@ -175,6 +177,10 @@ contextBridge.exposeInMainWorld("chatApi", {
   gitStatus: (sessionId) => ipcRenderer.invoke(INVOKE.GIT_STATUS, { sessionId }),
   gitDiff: (sessionId, path) => ipcRenderer.invoke(INVOKE.GIT_DIFF, { sessionId, path }),
 
+  // 명령 실행기(선택 기능): 패널의 입력 칸에서 [실행]한 명령 한 줄을 이 방 작업 폴더에서 실행하고, 중지한다. 출력과 종료 코드는 onCommandUpdate로 온다.
+  commandRun: (sessionId, command) => ipcRenderer.invoke(INVOKE.COMMAND_RUN, { sessionId, command }),
+  commandStop: () => ipcRenderer.invoke(INVOKE.COMMAND_STOP, {}),
+
   send: (sessionId, text, attachmentIds, independent = false) =>
     ipcRenderer.invoke(INVOKE.SEND, { sessionId, text, attachmentIds, independent }),
   listSkills: (sessionId) => ipcRenderer.invoke(INVOKE.SKILLS_LIST, { sessionId }),
@@ -244,6 +250,7 @@ contextBridge.exposeInMainWorld("chatApi", {
   onMessage: (handler) => subscribe("chat:message", handler),
   onTyping: (handler) => subscribe("chat:typing", handler),
   onTurnState: (handler) => subscribe("chat:turn-state", handler),
+  onCommandUpdate: (handler) => subscribe("chat:command:update", handler),
   onReset: (handler) => subscribe("chat:reset", handler),
   onRunEvent: (handler) => subscribe("chat:run-event", handler),
   onSessionsChanged: (handler) => subscribe("chat:sessions-changed", handler),

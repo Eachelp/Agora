@@ -4055,6 +4055,76 @@ h6.md-heading { font-size: var(--fs-13); }
   color: var(--muted);
 }
 
+/* --- 명령 탭(6-3a) ---
+   src/renderer/command-panel.js: 입력 줄(.command-form), 출력(.command-output), 끝 줄(.command-exit: 종료 코드·걸린 시간). 출력은 좁은 패널에서 줄을 바꿔 보인다. */
+.command-form {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.command-form .button-small:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.command-input {
+  flex: 1;
+  min-width: 0;
+  box-sizing: border-box;
+  height: var(--control-h-sm);
+  padding: 0 9px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--ink);
+  font-family: Consolas, "D2Coding", monospace;
+  font-size: var(--fs-12-5);
+}
+
+.command-input::placeholder {
+  color: var(--muted);
+}
+
+.command-input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.command-output {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 8px 12px;
+  overflow: auto;
+  color: var(--ink);
+  font-family: Consolas, "D2Coding", monospace;
+  font-size: var(--fs-11-5);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.command-exit {
+  flex: none;
+  margin: 0;
+  padding: 8px 12px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: var(--fs-12);
+}
+
+.command-exit:empty {
+  display: none;
+}
+
+.command-exit.is-error {
+  color: var(--danger-ink);
+}
+
 /* 운영체제에서 "애니메이션 줄이기"를 켠 사용자에게는 깜빡임·회전·밀림을 멈춘다.
    실행 중·재탐지 중 같은 상태는 색과 문구로 여전히 드러난다. (설정 창과 같은 규칙) */
 @media (prefers-reduced-motion: reduce) {

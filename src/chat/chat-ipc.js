@@ -54,6 +54,7 @@ const { registerRoomSettingsChannels } = require("./ipc/channels-room-settings")
 const { registerSearchChannels } = require("./ipc/channels-search");
 const { registerLayoutChannels } = require("./ipc/channels-layout");
 const { registerGitChannels } = require("./ipc/channels-git");
+const { registerCommandChannels, stopCommand } = require("./ipc/channels-command");
 const { createProviderUpdates } = require("./ipc/providers");
 const { createSessionList } = require("./ipc/sessions");
 const { createWorkspacePicker } = require("./ipc/workspace-picker");
@@ -351,6 +352,7 @@ function createChatFeature(options) {
     registerSearchChannels(ctx);
     registerLayoutChannels(ctx);
     registerGitChannels(ctx);
+    registerCommandChannels(ctx);
   }
 
   function openWindow() {
@@ -368,6 +370,8 @@ function createChatFeature(options) {
       },
       onClosed: () => {
         chatWindow = null;
+        // 도는 명령의 출력을 받을 창이 없다. 명령도 함께 끝낸다.
+        stopCommand();
       },
     });
     // 창이 뒤에 있는 동안 끝난 방을 보고 있었다면, 다시 앞으로 올 때 그 표시를 걷는다(방을 새로 고르지 않으니 select를 지나지 않는다).
@@ -384,8 +388,9 @@ function createChatFeature(options) {
     shuttingDown = true;
     // 여러 CLI를 동시에 돌리다 종료해도 하나도 남지 않게, 아래 중지는 taskkill이 끝나기를 기다린다.
     useSynchronousTreeKill();
-    // 방 없이 도는 AI 기억 정리도 앱과 함께 끊는다.
+    // 방 없이 도는 AI 기억 정리와 패널의 명령도 앱과 함께 끊는다.
     stopConsolidation();
+    stopCommand();
     if (providerRecheckTimer) {
       clearInterval(providerRecheckTimer);
       providerRecheckTimer = null;

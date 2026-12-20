@@ -1,12 +1,11 @@
 "use strict";
 
-// 6-2a 변경 파일 패널의 화면: 켜진 동안에만 스크립트를 싣는 것(shell.js의 syncPanelFeatures), 패널 파일(src/renderer/git-panel.js)의 배치 규칙과 diff 줄 나누기,
-// 가짜 DOM에서 단추·패널이 만들어지고 걷히는 것과 상태별 안내, main·preload·html·CSS 배선. 실제 그림은 scripts/smoke.js가 본다.
+// 6-2a 변경 파일 패널의 화면: 변경 탭(src/renderer/git-panel.js)의 diff 줄 나누기와 상태별 안내, 패널 틀(side-panel.js)의 배치 규칙·너비·닫기,
+// 가짜 DOM에서 단추·패널이 만들어지고 걷히는 것, main·preload·html·CSS 배선. 틀의 탭 줄과 스크립트 싣기는 side-panel-ui.test.js, 실제 그림은 scripts/smoke.js가 본다.
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const vm = require("node:vm");
 const { readSource } = require("./source-helpers.cjs");
-const { FakeElement, loadSidePanel } = require("./fake-dom.cjs");
+const { loadSidePanel } = require("./fake-dom.cjs");
 
 function loadPanel({ status, diff, ...options } = {}) {
   const turnHandlers = [];
@@ -60,45 +59,6 @@ test("꺼짐: 켜지 않으면 단추도 패널도 만들지 않고, 스크립�
   assert.equal(button(), undefined);
   assert.deepEqual(Object.keys(api).sort(), ["diffRows", "setEnabled"], "싣는 순간 하는 일은 window.gitPanel을 두는 것뿐이다");
   assert.deepEqual(Object.keys(side).sort(), ["addTab", "head", "isShown", "layoutFor", "make", "removeTab", "sync"], "틀도 싣는 순간에는 단추·패널을 만들지 않는다");
-});
-
-test("싣기(shell.js): 꺼져 있으면 아무것도 싣지 않고, 켜지면 틀과 기능 스크립트를 차례로 한 번만 넣고 마지막 값으로 켠다. 이미 실렸으면 setEnabled로 켜고 끈다", async () => {
-  const head = new FakeElement("head");
-  const created = [];
-  const calls = [];
-  const context = {
-    document: {
-      head,
-      getElementById: (id) => head.children.find((child) => child.id === id) || null,
-      createElement: (tag) => { const node = new FakeElement(tag); created.push(node); return node; },
-    },
-  };
-  vm.createContext(context);
-  vm.runInContext(readSource("src/renderer/chat/shell.js"), context);
-  context.syncPanelFeatures({});
-  context.syncPanelFeatures({ gitPanel: false });
-  assert.equal(created.length, 0, "꺼진 채로는 <script>를 만들지 않는다");
-
-  context.syncPanelFeatures({ gitPanel: true });
-  context.syncPanelFeatures({ gitPanel: false });
-  context.syncPanelFeatures({ gitPanel: true });
-  assert.deepEqual(created.map((script) => [script.tag, script.id, script.src]), [["script", "side-panel-script", "./renderer/side-panel.js"]], "틀부터 한 번만 싣는다");
-  created[0].listeners.load[0]();
-  await tick();
-  assert.deepEqual(created.map((script) => script.id), ["side-panel-script", "git-panel-script"], "틀이 실린 뒤에 기능 파일을 싣는다");
-  assert.equal(created[1].src, "./renderer/git-panel.js");
-  context.gitPanel = { setEnabled: (on) => calls.push(on) };
-  created[1].listeners.load[0]();
-  await tick();
-  assert.equal(calls.at(-1), true, "싣는 사이 바뀌면 마지막 값을 쓴다");
-  context.syncPanelFeatures({ gitPanel: false });
-  context.syncPanelFeatures({ gitPanel: true });
-  assert.deepEqual(calls.slice(-2), [false, true]);
-  assert.equal(created.length, 2, "다시 싣지 않는다");
-  // 호출하는 곳: 화면 설정을 받을 때마다 신호를 따르고, 방을 옮기면 패널 틀에 알린다.
-  const shell = readSource("src/renderer/chat/shell.js");
-  assert.match(shell, /syncPanelFeatures\(appearance\);/);
-  assert.match(shell, /activeSessionId = nextId;\n\s+globalThis\.sidePanel\?\.sync\(\);/);
 });
 
 test("켬: 머리줄 ⋯ 앞에 단추, 채팅 옆에 닫힌 패널이 서고, 끄면 둘 다 걷히며 관찰·구독도 끝난다", () => {

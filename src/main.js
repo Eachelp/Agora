@@ -166,6 +166,8 @@ const chatFeature = createChatFeature({
   memoryConsolidateConfig: () => memoryConsolidateConfig(readSettings()),
   // 변경 파일 패널 스위치(선택 기능). 꺼져 있으면 채팅 쪽이 git 코드를 불러오지 않는다.
   gitPanelOn: () => optionalState(readSettings()).gitPanel,
+  // 명령 실행기 스위치(선택 기능). 꺼져 있으면 채팅 쪽이 실행기 코드를 불러오지 않고 실행을 거절한다.
+  commandRunnerOn: () => optionalState(readSettings()).commandRunner,
   // 기억의 작업 증거 스위치(선택 기능). 꺼져 있으면 기억 쪽이 git 코드를 불러오지 않는다.
   memoryWorkEvidenceOn: () => optionalState(readSettings()).memoryWorkEvidence,
   // 채팅 창 크기·위치·최대화는 settings.json의 chatWindow 칸에 둔다. 설정 저장(settings:save)은 보낸 칸만 합쳐 쓰므로 이 칸을 지우지 않는다.
@@ -647,6 +649,7 @@ function getAppearancePayload() {
     showAwaiting: settings.showAwaiting !== false,
     // 변경 파일 패널(선택 기능): 채팅 화면이 패널 스크립트를 싣고 걷는 신호다.
     gitPanel: optionalState(settings).gitPanel,
+    commandRunner: optionalState(settings).commandRunner,
   };
 }
 
