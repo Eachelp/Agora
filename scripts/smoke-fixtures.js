@@ -304,6 +304,14 @@ async function createFixtures(theme = "default") {
     ["chat:message", { sessionId: ROOM, message: { id: "m10", authorType: "user", author: "user", ts: at(11),
       text: "@claude $review 지금 바꾼 부분을 봐 줘", skills: [skills[0]] } }],
   ];
+  // 한도 넘기기 제안: 이름으로 부른 참가자가 한도에 걸린 방. 요청, 한도 오류 말풍선, 그 뒤의 제안(단추가 달린 알림).
+  const limitEvents = [
+    ["chat:message", { sessionId: ROOM, message: { id: "m-limit-1", authorType: "user", author: "user", ts: at(12), text: "@claude 위 표를 세 줄로 요약해 줘." } }],
+    ["chat:message", { sessionId: ROOM, message: { id: "m-limit-2", authorType: "agent", author: "claude", ts: at(12), error: true, failureKind: "error",
+      text: "사용 한도에 도달했습니다. 약 2시간 후 다시 시도할 수 있습니다. 다른 담당자에게 보내거나 리셋 후 다시 보내 주세요." } }],
+    ["chat:message", { sessionId: ROOM, message: { id: "m-limit-3", authorType: "system", author: "system", ts: at(12),
+      text: "Claude가 한도에 걸렸습니다. @gpt에게 넘길까요?", limitHandoff: { fromAgentId: "claude", toAgentId: "codex", requestId: "m-limit-1" } } }],
+  ];
   const handlers = {
     "chat:skills:list": () => ({ ok: true, skills }),
     "chat:state": () => ({ ok: true, ...state }),
@@ -326,7 +334,7 @@ async function createFixtures(theme = "default") {
   };
   // API 모드를 끈 뒤 main이 밀어 주는 참가자 목록.
   const cliModeEvents = [["chat:agents", { sessionId: ROOM, agents: cliAgents }]];
-  return { handlers, liveEvents, stepEvents, codeEvents, cliModeEvents, skillEvents };
+  return { handlers, liveEvents, stepEvents, codeEvents, cliModeEvents, skillEvents, limitEvents };
 }
 
 module.exports = { CUSTOM_UI_THEME, createFixtures };

@@ -194,7 +194,7 @@ function runFake() {
     // main.js가 시작할 때 하는 일(설정값을 nativeTheme에 둔다). 가짜 IPC 쪽은 main이 없으니 여기서 한다.
     applyColorScheme(nativeTheme, process.env.AGORA_SMOKE_THEME === "dark" ? "dark" : "light");
     const { createFixtures } = require("./smoke-fixtures");
-    const { handlers, liveEvents, stepEvents, codeEvents, cliModeEvents, skillEvents } = await createFixtures(process.env.AGORA_SMOKE_THEME);
+    const { handlers, liveEvents, stepEvents, codeEvents, cliModeEvents, skillEvents, limitEvents } = await createFixtures(process.env.AGORA_SMOKE_THEME);
     // preload에 적힌 채널은 모두 답한다. 고정 자료가 없는 채널은 { ok: true }.
     const channels = new Set();
     for (const file of ["chat-preload.js", "settings-preload.js"]) {
@@ -311,6 +311,10 @@ function runFake() {
       + "const buttons = [...document.querySelectorAll('#message-list .message:not(.is-user):not(.is-system) .message-menu-button')]; const button = buttons[buttons.length - 1];"
       + "button.scrollIntoView({ block: 'center' }); button.parentElement.style.cssText = 'visibility: visible; opacity: 1'; button.click(); await new Promise((resolve) => setTimeout(resolve, 300)); })()", [CHAT_WIDTHS[0]]);
     await js(chat, "closePopover(); document.querySelector('.message-actions[style]').removeAttribute('style')");
+    // 한도 넘기기 제안: 앞 장면이 입력창에 남긴 $rev와 스킬 목록을 비운 뒤, 요청·한도 오류·넘기기 단추가 달린 제안을 맨 아래에 두고 폭 1000만 찍는다.
+    for (const [channel, payload] of limitEvents) chat.webContents.send(channel, payload);
+    await until(() => js(chat, "[...document.querySelectorAll('.discussion-summary-button')].some((button) => button.textContent === '넘기기')"), "한도 넘기기 제안");
+    await shoot(chat, "chat-limit-handoff", "(async () => { composerInput.value = ''; closeMentionPopup(); chatScroll.scrollTop = chatScroll.scrollHeight; })()", [CHAT_WIDTHS[0]]);
     chat.destroy();
 
     // 설정: 일반·계정·한도 탭.
