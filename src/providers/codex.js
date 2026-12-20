@@ -152,25 +152,34 @@ function readCodexAccount(commandPath, needsShell, timeoutMs = 12000, deps = {})
 
 // --- 명령 인자 ---
 
-function codexArgv({ permissionMode, workspace, model, effort, outputFile, imagePaths, autoApprove, extraDirs = [] }) {
-  const argv = ["exec", "-", "--skip-git-repo-check", "--ephemeral", "--color", "never", "--json"];
+// cliSession(chat/cli-sessions.js)은 이어받기 대상인 일반 대화 차례만 싣는다. 없으면 기록을 남기지 않는 새 실행(--ephemeral, 지금과 같다),
+// { resumeId: null }이면 기록을 남기는 새 실행(--ephemeral만 뺀다), { resumeId }면 그 스레드를 이어받는다.
+// codex exec resume에는 --sandbox·--cd·--add-dir·--color가 없다. 권한은 -c sandbox_mode로 매 차례 다시 걸고(codex-cli 0.177.3 Windows에서 이어받을 때 저장된 정책을 양쪽으로 덮는 것을 확인했다),
+// 작업 폴더는 프로세스 cwd가 정한다(buildAgentInvocation이 새 실행과 같은 cwd를 준다). 승인한 폴더(extraDirs)는 이어받기로 열 수 없는데,
+// 그런 차례는 승인 뒤 재실행뿐이고 그것은 늘 새 실행이라 여기까지 오지 않는다(response-turn.js).
+function codexArgv({ permissionMode, workspace, model, effort, outputFile, imagePaths, autoApprove, extraDirs = [], cliSession = null }) {
+  const resumeId = cliSession?.resumeId;
+  const argv = resumeId
+    ? ["exec", "resume", "--skip-git-repo-check", "--json"]
+    : ["exec", "-", "--skip-git-repo-check", ...(cliSession ? [] : ["--ephemeral"]), "--color", "never", "--json"];
   if (outputFile) argv.push("-o", outputFile);
   if (model) argv.push("--model", model);
   if (effort) argv.push("-c", `model_reasoning_effort=${effort}`);
   for (const imagePath of imagePaths) argv.push("--image", imagePath);
 
-  if (permissionMode === "chat") {
-    argv.push("--sandbox", "read-only");
-    return argv;
+  // 이어받기는 --sandbox·--cd가 없다: 권한은 -c sandbox_mode로, 작업 폴더는 프로세스 cwd로 준다.
+  const sandbox = (mode) => (resumeId ? ["-c", `sandbox_mode="${mode}"`] : ["--sandbox", mode]);
+  const cd = resumeId ? [] : ["--cd", workspace];
+  if (permissionMode === "chat") argv.push(...sandbox("read-only"));
+  else if (permissionMode === "workspace-read") argv.push(...sandbox("read-only"), ...cd);
+  else {
+    if (autoApprove) argv.push("--dangerously-bypass-approvals-and-sandbox", ...cd);
+    else argv.push(...sandbox("workspace-write"), ...cd);
+    // 승인한 폴더는 샌드박스 안에서 쓰기를 더 연다(codex exec --add-dir). 이어받기는 열 수 없어 싣지 않는다.
+    if (!resumeId) for (const dir of extraDirs) argv.push("--add-dir", dir);
   }
-  if (permissionMode === "workspace-read") {
-    argv.push("--sandbox", "read-only", "--cd", workspace);
-    return argv;
-  }
-  if (autoApprove) argv.push("--dangerously-bypass-approvals-and-sandbox", "--cd", workspace);
-  else argv.push("--sandbox", "workspace-write", "--cd", workspace);
-  // 승인한 폴더는 샌드박스 안에서 쓰기를 더 연다(codex exec --add-dir).
-  for (const dir of extraDirs) argv.push("--add-dir", dir);
+  // 위치 인자는 --image(값을 여럿 받는다)와 떨어지도록 권한 인자 뒤에 둔다. 프롬프트 `-`는 표준 입력에서 읽는다.
+  if (resumeId) argv.push(resumeId, "-");
   return argv;
 }
 

@@ -51,11 +51,12 @@ test("이어받을 세션 id는 UUID 모양만 인자로 간다", () => {
     const built = build({ resumeId: bad });
     assert.equal(built.ok, false, String(bad));
   }
-  // 다른 공급자는 세션 인자를 모르므로 늘 지금과 같다.
-  const codex = { ...record, id: "codex", name: "Codex", permissions: { chat: { supported: true, enforcement: "sandbox" } } };
-  const codexArgv = buildAgentInvocation({ provider: codex, permissionMode: "chat", chatCwd: "C:/chat", cliSession: { resumeId: SESSION } }).argv;
-  assert.ok(codexArgv.includes("--ephemeral"));
-  assert.ok(!codexArgv.includes("--resume"));
+  // 세션 인자를 모르는 공급자(AGY)는 계획이 와도 늘 지금과 같다. Codex는 test/cli-sessions-codex.test.js가 맡는다.
+  const agy = { ...record, id: "agy", name: "AGY", permissions: { "workspace-read": { supported: true, enforcement: "sandbox" } } };
+  const plain = buildAgentInvocation({ provider: agy, permissionMode: "workspace-read", workspace: "C:/work", chatCwd: "C:/chat" }).argv;
+  const withPlan = buildAgentInvocation({ provider: agy, permissionMode: "workspace-read", workspace: "C:/work", chatCwd: "C:/chat", cliSession: { resumeId: SESSION } }).argv;
+  assert.deepEqual(withPlan, plain);
+  assert.ok(!withPlan.includes("--resume") && !withPlan.includes(SESSION));
 });
 
 function runAgentWith({ root, lines, runResult = { ok: true, text: "완료" } }) {
