@@ -9,7 +9,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 
-const { definition, extractCodexThreadId } = require("../src/providers/codex");
+const { definition, extractCodexThreadId, parseCodexLine } = require("../src/providers/codex");
 const { createLineParser } = require("../src/chat/chat-events");
 const { runAgentProcess } = require("../src/chat/chat-agent-runner");
 const { ChatStore } = require("../src/chat/chat-store");
@@ -118,12 +118,35 @@ test("실행기: UUID 모양이 아닌 thread_id는 세션 id로 싣지 않는�
   assert.equal(result.cliSession, undefined);
 });
 
-test("실행기: 이어받은 실행이 다른 thread_id를 내면(새 스레드가 열렸다) 세션으로 저장하지 않는다", async (t) => {
-  const { request } = codexFlow(t, [ok(NEW_SESSION)]);
+// 없는 스레드를 이어받으라 해도 codex exec resume이 오류 없이 새 스레드를 열 수 있다(그러면 thread.started가 다른 id를 낸다).
+// 그 스레드는 차이 프롬프트만 받아 참가자·규칙·프로젝트 맥락이 없으므로 그 답을 쓰지 않고 이어받기 실패로 본다.
+test("실행기: 이어받은 실행이 다른 thread_id를 내면(새 스레드가 열렸다) 이어받기 실패로 보고 전체 프롬프트로 새 세션을 한 번 더 만든다", async (t) => {
+  const OTHER_SESSION = "22222222-3333-4444-5555-666666666666";
+  const { seen, request } = codexFlow(t, [ok(NEW_SESSION, "차이만 본 답"), ok(OTHER_SESSION, "전체로 다시 한 답")]);
   const result = await request(plan({ sessionId: SESSION, prompt: "차이" })).promise;
+  assert.equal(seen.length, 2);
+  assert.ok(seen[0].argv.includes("resume"));
+  assert.ok(!seen[1].argv.includes("resume") && seen[1].prompt.startsWith("전체"));
   assert.equal(result.ok, true);
-  assert.equal(result.cliSessionId, undefined);
-  assert.equal(result.cliSession, undefined, "다음 차례는 전체 프롬프트로 새로 시작한다");
+  assert.equal(result.text, "전체로 다시 한 답");
+  assert.deepEqual(result.cliSession, { sessionId: OTHER_SESSION, lastMessageId: "m3", fingerprint: "fp" });
+});
+
+test("실행기: 다른 thread_id로 새 스레드가 열린 실행이 이미 일을 했으면 다시 돌리지 않고 실패로 돌려준다(그 답도 저장하지 않는다)", async (t) => {
+  const command = JSON.stringify({ type: "item.completed", item: { type: "command_execution", command: "ls", exit_code: 0, aggregated_output: "" } });
+  const { seen, request } = codexFlow(t, [`${lines(threadStarted(NEW_SESSION), command, finalMessage("답"))}`]);
+  const result = await request(plan({ sessionId: SESSION, prompt: "차이" })).promise;
+  assert.equal(seen.length, 1);
+  assert.equal(result.ok, false);
+  assert.equal(result.cliSession, undefined);
+});
+
+test("실행기: 같은 thread_id를 낸 이어받기는 그대로 성공이다(다른 id만 실패로 본다)", async (t) => {
+  const { seen, request } = codexFlow(t, [ok(SESSION)]);
+  const result = await request(plan({ sessionId: SESSION, prompt: "차이" })).promise;
+  assert.equal(seen.length, 1);
+  assert.equal(result.ok, true);
+  assert.equal(result.cliSession.sessionId, SESSION);
 });
 
 test("실행기: 세션이 없어 이어받기가 실패하면(표준 오류 글, JSON 오류 이벤트 두 모양) 전체 프롬프트로 새 세션을 한 번 더 만든다", async (t) => {
@@ -153,6 +176,28 @@ test("실행기: 이어받기 실패가 두 번 겹치면 더 하지 않고, 일
   const failed = await worked.request(plan({ sessionId: SESSION, prompt: "차이" })).promise;
   assert.equal(worked.seen.length, 1, "명령을 돌린 뒤 실패했으면 같은 일을 되풀이하지 않는다");
   assert.equal(failed.ok, false);
+});
+
+// Codex는 파일 고치기(file_change, 끝났을 때 한 번)와 MCP 도구(mcp_tool_call, 질문 도구 포함, 시작할 때)도 명령처럼 일을 한 것으로 세야 한다.
+test("실행기: 파일을 고친 뒤나 MCP 도구를 돌린 뒤 실패해도 이어받기를 전체 프롬프트로 되풀이하지 않는다", async (t) => {
+  const fileChange = JSON.stringify({ type: "item.completed", item: { id: "item_1", type: "file_change", changes: [{ path: "a.txt", kind: "update" }], status: "completed" } });
+  const mcpStarted = JSON.stringify({ type: "item.started", item: { id: "item_2", type: "mcp_tool_call", server: "agora_ask", tool: "ask_user", status: "in_progress" } });
+  const failed = JSON.stringify({ type: "turn.failed", error: { message: "stream disconnected before completion" } });
+  for (const [label, work] of [["file_change", fileChange], ["mcp_tool_call", mcpStarted]]) {
+    const flow = codexFlow(t, [`${lines(threadStarted(SESSION), work, failed)} process.exit(1);`, ok(NEW_SESSION)], { permissionMode: "workspace-write" });
+    const result = await flow.request(plan({ sessionId: SESSION, prompt: "차이" })).promise;
+    assert.equal(flow.seen.length, 1, `${label}: 일을 한 뒤 실패했으면 같은 일을 되풀이하지 않는다`);
+    assert.equal(result.ok, false, label);
+  }
+});
+
+test("Codex 출력: file_change는 끝났을 때, mcp_tool_call은 시작할 때 한 번씩만 도구 시작으로 읽고, 그 밖의 항목은 지금처럼 무시한다", () => {
+  const item = (type, extra) => JSON.stringify({ type: extra, item: { id: "item_1", type } });
+  const kinds = (...rows) => rows.map((line) => parseCodexLine(line)?.kind ?? null);
+  assert.deepEqual(kinds(item("file_change", "item.started"), item("file_change", "item.completed")), [null, "tool-started"]);
+  assert.deepEqual(kinds(item("mcp_tool_call", "item.started"), item("mcp_tool_call", "item.completed")), ["tool-started", null]);
+  assert.equal(parseCodexLine(item("file_change", "item.completed")).tool, "file_change");
+  assert.deepEqual(kinds(item("todo_list", "item.completed"), item("web_search", "item.completed")), [null, null]);
 });
 
 test("실행기: 처음 실행과 이어받는 실행은 같은 프로세스 cwd를 쓴다(chat은 채팅 폴더, 쓰기는 프로젝트 작업 폴더)", async (t) => {

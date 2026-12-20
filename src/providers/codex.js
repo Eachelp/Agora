@@ -5,7 +5,7 @@
 
 const path = require("node:path");
 const { spawn } = require("node:child_process");
-const { parseJsonLine, truncateLabel, commandStarted, commandFinished } = require("./output-events");
+const { parseJsonLine, truncateLabel, commandStarted, commandFinished, toolStarted } = require("./output-events");
 
 // --- 공급자 정의 ---
 
@@ -222,6 +222,10 @@ const invocation = Object.freeze({
 
 // --- 출력 해석 ---
 
+// 명령 말고 일을 한 것으로 세는 항목과 그것을 알리는 이벤트: 파일 고치기(file_change)는 끝났을 때 한 번, MCP 도구(mcp_tool_call, 질문 도구 포함)는 시작할 때 나온다.
+// 이어받기가 실패해도 이미 일을 했으면 같은 일을 소리 없이 되풀이하지 않는다(chat/cli-sessions.js didWork).
+const WORK_ITEM_EVENT = { file_change: "item.completed", mcp_tool_call: "item.started" };
+
 function parseCodexLine(line) {
   const event = parseJsonLine(line);
   if (!event || typeof event !== "object") return null;
@@ -248,6 +252,7 @@ function parseCodexLine(line) {
     if (item.type === "error") {
       return { kind: "error", message: truncateLabel(item.message || "실행 오류", 200) };
     }
+    if (WORK_ITEM_EVENT[item.type] === event.type) return toolStarted({ tool: item.type });
     return null;
   }
   if (event.type === "error" && event.message) {

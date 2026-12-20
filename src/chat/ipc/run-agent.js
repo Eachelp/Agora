@@ -154,10 +154,15 @@ function createRunAgent(ctx) {
 
       const hardOutputLimitBytes = ctx.resolveHardOutputLimit();
 
-      // 출력에서 읽은 CLI 세션 id(UUID 모양만). 방이 답을 기록한 뒤 저장한다. Codex는 이어받은 실행도 같은 thread_id를 내므로,
-      // 다른 id가 오면 이어받지 못하고 새 스레드가 열린 것이라 저장하지 않는다(다음 차례가 전체 프롬프트로 새로 시작한다).
+      // 출력에서 읽은 CLI 세션 id(UUID 모양만). 방이 답을 기록한 뒤 저장한다. Codex는 이어받은 실행도 같은 thread_id를 내는데,
+      // 없는 스레드를 이어받으라 해도 오류 없이 새 스레드가 열릴 수 있다(다른 id). 그 스레드는 차이 프롬프트만 받아 머리(참가자·규칙·맥락)가 없으므로
+      // 그 답을 쓰지 않고 이어받기 실패로 돌려준다: withResumeFallback이 전체 프롬프트로 새로 돈다.
       let cliSessionId = null;
-      const keepSessionId = (id) => SESSION_ID_PATTERN.test(id) && !(agent.id === "codex" && cliSession?.resumeId && id !== cliSession.resumeId);
+      let lostResume = false;
+      const onSessionId = (id) => {
+        if (agent.id === "codex" && cliSession?.resumeId && id !== cliSession.resumeId) lostResume = true;
+        else if (SESSION_ID_PATTERN.test(id)) cliSessionId = id;
+      };
       const harnessInvocation = {
         commandPath: record.commandPath,
         needsShell: record.needsShell,
@@ -166,7 +171,7 @@ function createRunAgent(ctx) {
         promptTransport: invocation.promptTransport,
         cwd: invocation.cwd,
         outputFile,
-        parseLine: createLineParser(agent.id, cliSession ? { onSessionId: (id) => { if (keepSessionId(id)) cliSessionId = id; } } : {}),
+        parseLine: createLineParser(agent.id, cliSession ? { onSessionId } : {}),
         onEvent: emitEvent,
         timeoutMs: ctx.options.timeoutMs,
         // 출력이 길다는 이유로 실행을 죽이지 않습니다. hard limit은 사용자가
@@ -183,7 +188,8 @@ function createRunAgent(ctx) {
       // 프로세스는 턴마다 새로 띄운다. 이어받기 대상 차례만 CLI 세션을 이어 붙인다(cliSession).
       const run = ctx.harnessAdapter.runTurn({ invocation: harnessInvocation });
       return {
-        promise: run.promise.then((result) => {
+        promise: run.promise.then((ran) => {
+          const result = lostResume && ran.ok ? { ...ran, ok: false, error: "이어받을 Codex 스레드가 없어 새 스레드가 열렸습니다. 같은 요청을 다시 보내 주세요." } : ran;
           const logPath = rawLog.close();
           // renderer에는 파일 시스템 경로를 보내지 않습니다(기존 보안 경계 유지).
           // 진단에는 파일 이름만 노출하고, 실제 경로는 main 프로세스에만 둡니다.
