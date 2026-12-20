@@ -1737,6 +1737,29 @@ textarea:focus-visible {
   white-space: nowrap;
 }
 
+/* 주의 표시(끝남·실패)와 접힌 프로젝트의 활동 점. 승인·질문 대기는 위의 is-waiting·session-wait를 그대로 쓴다. 움직이지 않는다. */
+.session-status.is-done {
+  background: var(--accent);
+}
+
+.session-status.is-failed {
+  background: var(--danger);
+}
+
+.session-wait.is-done {
+  color: var(--accent-strong);
+}
+
+.project-activity {
+  display: inline-block;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+.session-wait.is-failed {
+  color: var(--danger-ink);
+}
+
 /* ⋯은 늘 자리를 차지해 제목을 가리지 않고, hover 전에도 조준할 수 있다. */
 .session-action {
   flex: none;

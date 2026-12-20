@@ -142,7 +142,7 @@ const anchorMind = createAnchorMind({
 });
 // 채팅 기능은 창·세션·IPC·프로세스 실행을 chat/chat-ipc.js가 조립합니다.
 const chatFeature = createChatFeature({
-  electron: { ipcMain, dialog, BrowserWindow, shell },
+  electron: { ipcMain, dialog, BrowserWindow, shell, Notification },
   onWindowReady: () => sendAppearanceToWindows(),
   getAppearance: getAppearancePayload,
   prepareAgent: ({ agent }) => accountSwitching.prepareChatAgent(agent),
@@ -155,6 +155,8 @@ const chatFeature = createChatFeature({
   geminiApi,
   // 내장 기억 전역 스위치(settings.json의 builtinMemory, 없으면 켜짐). 부를 때마다 읽어 설정 저장이 바로 반영된다.
   builtinMemoryOn: () => readSettings().builtinMemory !== false,
+  // 채팅 창이 뒤에 있을 때의 OS 알림·깜박임 스위치(settings.json의 chatAttention, 없으면 켜짐). 사이드바 표시는 이 스위치와 무관하다.
+  chatAttentionOn: () => readSettings().chatAttention !== false,
   // 채팅 창 크기·위치·최대화는 settings.json의 chatWindow 칸에 둔다. 설정 저장(settings:save)은 보낸 칸만 합쳐 쓰므로 이 칸을 지우지 않는다.
   windowState: {
     read: () => readSettings().chatWindow,
@@ -392,6 +394,7 @@ function registerIpcHandlers() {
     }
     if (typeof next.builtinMemory === "boolean") patch.builtinMemory = next.builtinMemory;
     if (typeof next.updateCheck === "boolean") patch.updateCheck = next.updateCheck;
+    if (typeof next.chatAttention === "boolean") patch.chatAttention = next.chatAttention;
     if (typeof next.autoStart === "boolean" && next.autoStart !== isAutoLaunchEnabled()) {
       toggleAutoLaunch();
     }
@@ -687,6 +690,7 @@ async function getSettingsData({ forceUsage = false, refreshGeminiKey = false } 
     geminiKey: await geminiApi.keyStatus({ refresh: refreshGeminiKey }),
     builtinMemory: settings.builtinMemory !== false,
     updateCheck: settings.updateCheck !== false,
+    chatAttention: settings.chatAttention !== false,
     anchorMind: { enabled, folder, startCommand, stopCommand, status: anchorMind.status() },
   };
 }

@@ -94,6 +94,15 @@ function renderProjects() {
     const name = document.createElement("span");
     name.className = "project-name";
     name.textContent = project.name;
+    // 접힌 프로젝트는 안의 방이 보이지 않으니, 끝남·실패·대기·실행 중인 방이 있으면 점 하나로 알린다.
+    // 점은 이름 글자 앞에 둔다: 줄 끝에 두면 긴 이름 뒤에서 둘째 줄로 밀려 가려지고, 이름 안에 두면 이름이 말줄임으로 줄어도 점은 남는다.
+    const activity = open ? null : projectActivity(sessionsByProject[project.id] || []);
+    if (activity) {
+      const dot = document.createElement("i");
+      dot.className = `session-status project-activity ${rowDotClass(activity)}`;
+      dot.title = `이 프로젝트의 채팅: ${attentionLabel(activity) || "실행 중"}`;
+      name.insertBefore(dot, name.firstChild);
+    }
     select.append(name);
     // 연결된 폴더는 이름 옆의 흐린 접미사로만 붙입니다(VS Code/Slack식 한 줄 행).
     // 폴더명이 프로젝트 이름과 같으면 같은 단어를 두 번 보여줄 뿐이라 생략합니다.
@@ -240,13 +249,20 @@ function buildSessionItem(entry) {
 
     const titleLine = document.createElement("span");
     titleLine.className = "session-title-line";
-    if (entry.waitingQuestion) {
+    const attention = attentionOf(entry);
+    if (attention === "question") {
       // 사용자의 답을 기다리는 질문 카드가 있다. 다른 방을 보고 있어도 알 수 있게 '실행 중'과 다르게 보인다.
       const dot = document.createElement("i");
       dot.className = "session-status is-waiting";
       dot.title = "질문에 답을 기다리는 중";
       titleLine.append(dot);
       main.title = "이 대화에서 질문에 답을 기다리고 있습니다. 대화를 열어 답해 주세요.";
+    } else if (attention) {
+      // 끝남·실패·승인 대기. 움직이지 않는 점이라 '실행 중'과 구분된다.
+      const dot = document.createElement("i");
+      dot.className = `session-status ${rowDotClass(attention)}`;
+      dot.title = attentionLabel(attention);
+      titleLine.append(dot);
     } else if (entry.status === "running") {
       const dot = document.createElement("i");
       dot.className = "session-status is-running";
@@ -263,18 +279,18 @@ function buildSessionItem(entry) {
     titleText.dataset.sessionName = entry.id;
     titleText.textContent = entry.title;
     titleLine.append(titleText);
-    if (entry.waitingQuestion) {
+    if (attention) {
       const badge = document.createElement("span");
-      badge.className = "session-wait";
-      badge.textContent = "질문 대기";
+      badge.className = `session-wait is-${attention}`;
+      badge.textContent = attentionLabel(attention);
       titleLine.append(badge);
     }
 
     // 시각도 제목과 같은 줄에 흐리게 붙입니다. 부모(프로젝트)가 한 줄인데
     // 자식이 두 줄이면 위계가 뒤집혀 보입니다.
     // 워크스페이스는 프로젝트 단위 설정이라 채팅마다 다시 알리지 않습니다.
-    // 다만 '질문 대기' 표시가 붙은 방은 시각을 뺍니다. 점·표시·시각·⋯이 한 줄에 다 있으면 제목이 대여섯 글자만 남습니다.
-    if (!entry.waitingQuestion) {
+    // 다만 표시(질문 대기·끝남·실패·승인 대기)가 붙은 방은 시각을 뺍니다. 점·표시·시각·⋯이 한 줄에 다 있으면 제목이 대여섯 글자만 남습니다.
+    if (!attention) {
       const time = document.createElement("span");
       time.className = "session-meta";
       time.textContent = formatRelativeTime(entry.updatedAt);
@@ -311,6 +327,40 @@ function buildSessionItem(entry) {
     item.append(main, moreBtn);
     return item;
   }
+}
+
+// 방 행의 표시. 질문 대기는 방이 들고 있는 값(waitingQuestion)이, 나머지는 방 메타의 attention이 정한다(chat/ipc/attention.js).
+// 이 폴더의 파일은 함수 선언만 둘 수 있어(chat-renderer-bundle 시험) 표는 switch로 쓴다.
+function attentionLabel(kind) {
+  switch (kind) {
+    case "done": return "끝남";
+    case "failed": return "실패";
+    case "approval": return "승인 대기";
+    case "question": return "질문 대기";
+    default: return null;
+  }
+}
+
+// 승인·질문 대기는 같은 호박색 점(is-waiting)이고, 표지 글이 둘을 가른다.
+function rowDotClass(kind) {
+  switch (kind) {
+    case "done": return "is-done";
+    case "failed": return "is-failed";
+    case "running": return "is-running";
+    default: return "is-waiting";
+  }
+}
+
+function attentionOf(entry) {
+  if (entry.waitingQuestion) return "question";
+  return attentionLabel(entry.attention) ? entry.attention : null;
+}
+
+// 접힌 프로젝트 행의 점: 안의 방 가운데 가장 급한 표시(승인·질문 대기 > 실패 > 끝남), 없으면 실행 중, 그것도 없으면 점이 없다.
+function projectActivity(entries) {
+  const kinds = new Set(entries.map(attentionOf));
+  const urgent = ["approval", "question", "failed", "done"].find((kind) => kinds.has(kind));
+  return urgent || (entries.some((entry) => entry.status === "running") ? "running" : null);
 }
 
 function sessionMoreAnchor(sessionId) {

@@ -41,6 +41,7 @@ const {
 } = require("./ipc/run-logs");
 const { createRunAgent } = require("./ipc/run-agent");
 const { createProjectMemory } = require("./ipc/project-memory");
+const { createAttention } = require("./ipc/attention");
 const { createRooms, publicMeta } = require("./ipc/rooms");
 const { registerAppChannels } = require("./ipc/channels-app");
 const { registerProjectChannels } = require("./ipc/channels-projects");
@@ -362,6 +363,8 @@ function createChatFeature(options) {
         chatWindow = null;
       },
     });
+    // 창이 뒤에 있는 동안 끝난 방을 보고 있었다면, 다시 앞으로 올 때 그 표시를 걷는다(방을 새로 고르지 않으니 select를 지나지 않는다).
+    chatWindow.on("focus", clearActiveAttention);
     return chatWindow;
   }
 
@@ -490,6 +493,7 @@ function createChatFeature(options) {
     },
     rooms,
     ensureQuestionBroker,
+    openWindow,
     pendingAttachments,
     harnessAdapter,
     geminiApi,
@@ -514,6 +518,7 @@ function createChatFeature(options) {
   Object.assign(ctx, createAttachmentHelpers(ctx));
   Object.assign(ctx, createWorkflowContext(ctx));
   Object.assign(ctx, createRunAgent(ctx));
+  const { clearActiveAttention } = Object.assign(ctx, createAttention(ctx));
   Object.assign(ctx, createProjectMemory(ctx));
   const { sessionState } = Object.assign(ctx, createRooms(ctx));
   const {

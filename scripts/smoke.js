@@ -281,6 +281,11 @@ function runFake() {
     await until(() => js(chat, "!!document.querySelector('.run-steps-done') && !!document.querySelector('.run-steps-live:not([hidden])')"), "작업 단계");
     await shoot(chat, "chat-steps", "(async () => { const { appearance } = await window.chatApi.appearanceGet();"
       + "applyAppearance(appearance); chatScroll.scrollTop = chatScroll.scrollHeight; })()", [CHAT_WIDTHS[0]]);
+    // 주의 표시: 끝남·실패 행, 접힌 프로젝트의 활동 점(승인 대기·실행 중). 앞 장면의 화소가 달라지지 않게 화면 안의 상태로만 만들고,
+    // 바로 앞 장면의 글자 크기 16은 저장된 화면 설정으로 되돌린다. 폭 1000만 찍는다.
+    await shoot(chat, "chat-attention", "(async () => { const { appearance } = await window.chatApi.appearanceGet(); applyAppearance(appearance); const mark = (id, patch) => Object.assign(Object.values(sessionsByProject).flat().find((entry) => entry.id === id), patch);"
+      + "mark('smoke-room-2', { attention: 'done' }); mark('smoke-room-3', { attention: 'failed' }); mark('smoke-room-4', { attention: 'approval' }); mark('smoke-room-5', { status: 'running' });"
+      + "closedProjects.add('p-report'); closedProjects.add('uncategorized'); renderProjects(); chatScroll.scrollTop = 0; })()", [CHAT_WIDTHS[0]]);
     chat.destroy();
 
     // 설정: 일반·계정·한도 탭.

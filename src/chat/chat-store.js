@@ -8,6 +8,9 @@ const STORE_SCHEMA_VERSION = 3;
 const TRASH_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 const AUTO_TITLE_MAX_LENGTH = 30;
 const DEFAULT_SESSION_TITLE = "새 채팅";
+// 방 메타의 attention(끝남·실패·승인 대기·질문 대기). 승인·질문 대기는 떠 있는 카드를 따르는 상태라 다시 켤 때 걷는다.
+const ATTENTION_KINDS = new Set(["done", "failed", "approval", "question"]);
+const WAITING_ATTENTION = new Set(["approval", "question"]);
 
 let tmpSeq = 0;
 let idSeq = 0;
@@ -326,6 +329,7 @@ class ChatStore {
       workspace: meta.workspace || null,
       permissionMode: meta.permissionMode || "chat",
       status: meta.status || "idle",
+      ...(ATTENTION_KINDS.has(meta.attention) ? { attention: meta.attention } : {}),
     };
   }
 
@@ -464,10 +468,29 @@ class ChatStore {
     return this.updateMeta(id, { status });
   }
 
+  // 사이드바의 주의 표시. updateMeta를 거치지 않는다: 그쪽은 updatedAt을 올려, 표시를 걷으려고 방을 여는 것만으로 목록 순서가 바뀐다.
+  // 바뀐 것이 있으면 true. 모르는 값은 표시 없음으로 본다.
+  setSessionAttention(id, attention) {
+    const value = ATTENTION_KINDS.has(attention) ? attention : null;
+    const meta = this.readMeta(id);
+    if (!meta || this.readOnly || meta.readOnly) return false;
+    if ((meta.attention || null) === value) return false;
+    const next = { ...meta };
+    if (value) next.attention = value;
+    else delete next.attention;
+    writeJsonAtomic(this.metaPath(id), next);
+    const entryIndex = this.index.sessions.findIndex((entry) => entry.id === id);
+    if (entryIndex >= 0) this.index.sessions[entryIndex] = this.indexEntryFrom(next);
+    this.persistIndex();
+    return true;
+  }
+
   // 앱이 실행 중 종료되면 status가 "running"으로 남습니다.
   // 다음 시작 때 중단됨으로 표시하고 시스템 메시지를 남깁니다.
   markInterruptedSessions() {
     if (this.readOnly) return;
+    // 방은 아직 하나도 없으니 승인·질문 카드가 떠 있을 수 없다.
+    for (const entry of this.index.sessions) if (WAITING_ATTENTION.has(entry.attention)) this.setSessionAttention(entry.id, null);
     for (const entry of this.index.sessions) {
       if (entry.status !== "running") continue;
       const meta = this.readMeta(entry.id);

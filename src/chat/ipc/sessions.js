@@ -85,6 +85,8 @@ function createSessionList(ctx) {
     const meta = ctx.store.readMeta(sessionId);
     if (!meta) return;
     const projectId = projectIdForMeta(meta);
+    // 방을 보여 주는 길은 모두 여기를 지난다. 열면 끝남·실패 표시가 사라진다(payload를 만들기 전에 걷는다).
+    ctx.clearAttention(sessionId);
     if (ctx.store.readOnly) {
       browsingReadOnly = { projectId, sessionId };
       return;

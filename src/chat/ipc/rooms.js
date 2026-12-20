@@ -222,6 +222,8 @@ function createRooms(ctx) {
         ctx.broadcast("chat:sessions-changed", ctx.sessionsPayload());
       }
     };
+    // 끝남·실패·승인 대기·질문 대기는 방 메타의 attention으로 남고 OS 알림으로 이어진다(attention.js).
+    ctx.watchAttention(room, sessionId, on);
     on("busy", syncRoomStatus);
     on("approval-wait", syncRoomStatus);
     // 질문이 생기거나 처리되면 사이드바의 '질문 대기' 표시도 맞춘다(승인 대기와 같은 방식).
