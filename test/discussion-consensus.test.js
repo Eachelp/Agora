@@ -88,3 +88,21 @@ test("사용 한도로 빠진 참가자는 합의에서 뺀다: 남은 둘이 �
   assert.equal(result.concluded, true);
   assert.equal(meta.reason, "concluded");
 });
+
+test("한도가 아닌 이유로 연달아 실패하는 참가자가 있으면 새 의견이 없는 것으로 보고 예산 전에 결론 없이 끝낸다", async () => {
+  const broken = { ok: false, error: "auth failed" };
+  const { result, meta } = await discuss(
+    { claude: [`결론 ${CONCLUDE}`, `동의 ${AGREE}`], codex: [`동의 ${AGREE}`], agy: [broken] },
+    { count: 3, turnBudget: 12 },
+  );
+  assert.equal(result.concluded, false);
+  assert.equal(meta.reason, "no-consensus");
+  assert.equal(meta.incomplete, true, "응답 실패가 있으니 미완성으로 알린다");
+  assert.equal(result.completed, 6, "agy가 두 번 연달아 실패한 차례에서 한 바퀴가 돈 것으로 보고 끝난다(예산 12 전)");
+});
+
+test("제안 없이 모두 AGREE해도 전원 동의로 끝난다(CodePet과 같다)", async () => {
+  const { result, meta } = await discuss({ claude: [`동의 ${AGREE}`], codex: [`동의 ${AGREE}`] });
+  assert.equal(result.completed, 2);
+  assert.equal(meta.reason, "concluded");
+});

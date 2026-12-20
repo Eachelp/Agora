@@ -32,7 +32,7 @@ test("자유 토론: 한 참가자가 두 번 동의해도 다른 참가자가 �
     ],
     runAgent: ({ agent }) => {
       calls.push(agent.id);
-      // codex는 계속 실패(한도 아님) — claude만 매번 동의한다.
+      // codex는 계속 실패(한도 아님) — claude만 매번 동의한다. codex가 두 번 연달아 실패하면 새 의견이 없는 것으로 센다.
       const value = agent.id === "claude" ? { ok: true, text: `동의 ${AGREE}` } : { ok: false, error: "일시적 오류" };
       return { promise: Promise.resolve(value), cancel: () => {} };
     },
@@ -43,7 +43,7 @@ test("자유 토론: 한 참가자가 두 번 동의해도 다른 참가자가 �
   const result = await room.startDiscussion({ turnBudget: 6 });
   await room.waitForIdle();
   assert.equal(result.concluded, false);
-  assert.equal(calls.length, 6, "합의가 성립하지 않아 예산까지 진행");
+  assert.equal(calls.length, 4, "합의는 성립하지 않고, codex의 두 번째 연속 실패에서 한 바퀴가 돈 것으로 보고 예산(6) 전에 끝난다");
 });
 
 function makeApp(root) {

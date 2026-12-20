@@ -173,6 +173,7 @@ class DiscussionMethods {
     const agreed = new Set();
     let proposal = false;
     const quiet = new Set();
+    const failStreak = new Map();
     let noConsensus = false;
     let concluded = false;
     let failures = 0;
@@ -237,9 +238,12 @@ class DiscussionMethods {
           }
           continue;
         }
-        // 실패한 턴은 합의 여부를 알려 주지 않으므로 건드리지 않는다. 합의는 사람 집합으로 세어,
-        // 한 명이 두 번 동의해도 다른 참가자가 아직 답하지 않았다면 끝나지 않게 한다.
+        // 실패한 턴은 합의 여부를 알려 주지 않으므로 agreed는 건드리지 않는다. 일시 오류 한 번은 봐주되(F173),
+        // 같은 참가자가 연달아 실패하면 새 의견이 없는 것과 같으니 quiet로 센다. 안 세면 계속 실패하는 한 명 때문에
+        // 한 바퀴가 영영 돌지 않아 나머지가 예산이 다할 때까지 같은 동의만 되풀이한다.
+        // 합의는 사람 집합으로 세어, 한 명이 두 번 동의해도 다른 참가자가 아직 답하지 않았다면 끝나지 않게 한다.
         if (outcome?.ok) {
+          failStreak.delete(agent.id);
           if (signal === "CONTINUE" || signal === "CONCLUDE") {
             proposal = signal === "CONCLUDE";
             agreed.clear();
@@ -249,6 +253,9 @@ class DiscussionMethods {
             if (signal === "AGREE") agreed.add(agent.id);
             quiet.add(agent.id);
           }
+        } else {
+          failStreak.set(agent.id, (failStreak.get(agent.id) || 0) + 1);
+          if (failStreak.get(agent.id) >= 2) quiet.add(agent.id);
         }
         // 한도로 빠진 참가자를 뺀 나머지가 둘 이상일 때만 센다. 그 전원이 동의했으면 끝내고, 새 기여 없이
         // 한 바퀴가 지났는데 동의하지 않았다면 더 이어 가도 결론이 달라지지 않으니 결론 없이 끝낸다.
