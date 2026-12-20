@@ -7,6 +7,8 @@ const assert = require("node:assert/strict");
 
 const { codexArgv, definition } = require("../src/providers/codex");
 const { buildAgentInvocation } = require("../src/chat/chat-argv");
+const { quoteArgForShell } = require("../src/chat/chat-agent-runner");
+const { SERVER_KEY, TOOL_NAME } = require("../src/chat/user-question-run");
 
 const SESSION = "6b33e44c-41a4-4692-a633-2f52c6b99a41";
 
@@ -75,4 +77,21 @@ test("이어받는 실행의 cwd는 처음 실행과 같다(chat은 채팅 작�
     // --cd를 쓰는 처음 실행은 프로세스 cwd와 같은 폴더를 가리킨다. 이어받기는 --cd를 줄 수 없어 프로세스 cwd가 그 일을 한다.
     if (permissionMode !== "chat") assert.equal(first.argv[first.argv.indexOf("--cd") + 1], first.cwd);
   }
+});
+
+test("질문 도구가 붙는 이어받기는 -c mcp_servers 인자가 위치 인자(세션 id, -) 뒤에 온다. 셸 래퍼(.cmd)는 따옴표를 벗겨 sandbox_mode=read-only로 넘긴다", () => {
+  const record = { id: "codex", name: "Codex", status: "cli", commandPath: "codex", needsShell: false, modelOptions: [], permissions: definition.permissions };
+  const question = { server: { command: "node", args: ["q.js"] }, serverKey: SERVER_KEY, toolName: TOOL_NAME };
+  const input = { provider: record, permissionMode: "chat", chatCwd: "C:/chat", cliSession: { resumeId: SESSION } };
+  const plain = buildAgentInvocation(input);
+  const asked = buildAgentInvocation({ ...input, userQuestion: question });
+  assert.equal(asked.questionToolAttached, true);
+  assert.deepEqual(asked.argv.slice(0, plain.argv.length), plain.argv);
+  assert.deepEqual(plain.argv.slice(-2), [SESSION, "-"]);
+  assert.equal(asked.argv[plain.argv.length], "-c", "질문 도구 인자는 위치 인자 뒤에 붙는다");
+  // 셸 래퍼 경로에는 질문 도구가 붙지 않고, 권한 인자는 따옴표가 벗겨진 채 하나의 인자로 간다.
+  const shell = buildAgentInvocation({ ...input, provider: { ...record, needsShell: true }, userQuestion: question });
+  assert.equal(shell.questionToolAttached, false);
+  assert.deepEqual(shell.argv, plain.argv);
+  assert.equal(quoteArgForShell('sandbox_mode="read-only"'), '"sandbox_mode=read-only"');
 });

@@ -154,8 +154,10 @@ function createRunAgent(ctx) {
 
       const hardOutputLimitBytes = ctx.resolveHardOutputLimit();
 
-      // 출력에서 읽은 CLI 세션 id(UUID 모양만). 방이 답을 기록한 뒤 저장한다.
+      // 출력에서 읽은 CLI 세션 id(UUID 모양만). 방이 답을 기록한 뒤 저장한다. Codex는 이어받은 실행도 같은 thread_id를 내므로,
+      // 다른 id가 오면 이어받지 못하고 새 스레드가 열린 것이라 저장하지 않는다(다음 차례가 전체 프롬프트로 새로 시작한다).
       let cliSessionId = null;
+      const keepSessionId = (id) => SESSION_ID_PATTERN.test(id) && !(agent.id === "codex" && cliSession?.resumeId && id !== cliSession.resumeId);
       const harnessInvocation = {
         commandPath: record.commandPath,
         needsShell: record.needsShell,
@@ -164,7 +166,7 @@ function createRunAgent(ctx) {
         promptTransport: invocation.promptTransport,
         cwd: invocation.cwd,
         outputFile,
-        parseLine: createLineParser(agent.id, cliSession ? { onSessionId: (id) => { if (SESSION_ID_PATTERN.test(id)) cliSessionId = id; } } : {}),
+        parseLine: createLineParser(agent.id, cliSession ? { onSessionId: (id) => { if (keepSessionId(id)) cliSessionId = id; } } : {}),
         onEvent: emitEvent,
         timeoutMs: ctx.options.timeoutMs,
         // 출력이 길다는 이유로 실행을 죽이지 않습니다. hard limit은 사용자가

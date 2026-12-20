@@ -118,6 +118,14 @@ test("실행기: UUID 모양이 아닌 thread_id는 세션 id로 싣지 않는�
   assert.equal(result.cliSession, undefined);
 });
 
+test("실행기: 이어받은 실행이 다른 thread_id를 내면(새 스레드가 열렸다) 세션으로 저장하지 않는다", async (t) => {
+  const { request } = codexFlow(t, [ok(NEW_SESSION)]);
+  const result = await request(plan({ sessionId: SESSION, prompt: "차이" })).promise;
+  assert.equal(result.ok, true);
+  assert.equal(result.cliSessionId, undefined);
+  assert.equal(result.cliSession, undefined, "다음 차례는 전체 프롬프트로 새로 시작한다");
+});
+
 test("실행기: 세션이 없어 이어받기가 실패하면(표준 오류 글, JSON 오류 이벤트 두 모양) 전체 프롬프트로 새 세션을 한 번 더 만든다", async (t) => {
   for (const [label, missing] of [["표준 오류", missingStderr], ["JSON 오류", missingJson]]) {
     const { seen, request } = codexFlow(t, [missing, ok(NEW_SESSION, "다시 답")]);
