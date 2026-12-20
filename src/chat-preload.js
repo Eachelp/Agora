@@ -32,6 +32,9 @@ const INVOKE = Object.freeze({
   MEMORIES_UPDATE: "chat:memories:update",
   MEMORIES_DELETE: "chat:memories:delete",
   MEMORIES_PURGE: "chat:memories:purge",
+  MEMORIES_CONSOLIDATE: "chat:memories:consolidate",
+  MEMORIES_CONSOLIDATE_APPLY: "chat:memories:consolidate-apply",
+  MEMORIES_CONSOLIDATE_STOP: "chat:memories:consolidate-stop",
   DECISIONS_CREATE: "chat:decisions:create",
   DECISIONS_UPDATE: "chat:decisions:update",
   DECISIONS_DELETE: "chat:decisions:delete",
@@ -130,6 +133,10 @@ contextBridge.exposeInMainWorld("chatApi", {
   memoriesUpdate: (projectId, scope, id, patch) => ipcRenderer.invoke(INVOKE.MEMORIES_UPDATE, { ...patch, projectId, scope, id }),
   memoriesDelete: (projectId, scope, id) => ipcRenderer.invoke(INVOKE.MEMORIES_DELETE, { projectId, scope, id }),
   memoriesPurge: (projectId, scope) => ipcRenderer.invoke(INVOKE.MEMORIES_PURGE, { projectId, scope }),
+  // AI 기억 정리(선택 기능): 정리 실행 → 제안 목록, 제안 하나 적용(제안 id), 실행 중지.
+  memoriesConsolidate: (projectId, scope) => ipcRenderer.invoke(INVOKE.MEMORIES_CONSOLIDATE, { projectId, scope }),
+  memoriesConsolidateApply: (projectId, scope, proposalId) => ipcRenderer.invoke(INVOKE.MEMORIES_CONSOLIDATE_APPLY, { projectId, scope, proposalId }),
+  memoriesConsolidateStop: () => ipcRenderer.invoke(INVOKE.MEMORIES_CONSOLIDATE_STOP),
 
   decisionsCreate: (input) => ipcRenderer.invoke(INVOKE.DECISIONS_CREATE, input),
   decisionsUpdate: (projectId, decisionId, patch) =>

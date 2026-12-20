@@ -324,6 +324,12 @@ async function createFixtures(theme = "default") {
     "chat:usage": () => ({ ok: true, data: usage }),
     "chat:anchormind:status": () => ({ ok: true, status: settings.anchorMind.status }),
     "chat:memories:list": () => ({ ok: true, ...memories }),
+    // AI 기억 정리(선택 기능): 기본은 꺼짐이고, 켠 장면이 memories.consolidate를 잠시 켠다. 제안은 합치기 하나와 고치기 하나.
+    "chat:memories:consolidate": () => ({ ok: true, groups: 2, rejected: 0, proposals: [
+      { id: "prop-1", op: "merge", text: "배포는 금요일 오후에만 하고, 긴급 수정은 승인을 받은 뒤에 한다.",
+        from: ["배포는 금요일 오후에만 한다.", "긴급 수정은 승인을 받은 뒤에 배포한다."] },
+      { id: "prop-2", op: "correct", text: "릴리스 노트는 매주 월요일에 공유 폴더에 올라온다.", from: ["릴리스 노트는 월요일 공유 폴더에 올라옴"] },
+    ] }),
     // 사이드바 검색 장면: 제목만 맞은 방, 글이 맞은 방, 아주 긴 제목.
     "chat:sessions:search": () => ({ ok: true, results: [
       { sessionId: "smoke-room-3", title: "기억 설계 토론", snippet: "", ts: at(-120) },
@@ -338,7 +344,7 @@ async function createFixtures(theme = "default") {
   };
   // API 모드를 끈 뒤 main이 밀어 주는 참가자 목록.
   const cliModeEvents = [["chat:agents", { sessionId: ROOM, agents: cliAgents }]];
-  return { handlers, liveEvents, stepEvents, codeEvents, cliModeEvents, skillEvents, limitEvents };
+  return { handlers, memories, liveEvents, stepEvents, codeEvents, cliModeEvents, skillEvents, limitEvents };
 }
 
 module.exports = { CUSTOM_UI_THEME, createFixtures };

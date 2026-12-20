@@ -27,7 +27,7 @@ const { createAppUpdates } = require("./app-updates");
 const { registerSessionEndTeardown } = require("./session-end");
 const { sendWhenLoaded } = require("./window-navigation");
 const { defaultAgoraHome } = require("./app-paths");
-const { optionalState, optionalPatch, memoryEmbedConfig, registerOptionalChannels } = require("./optional-features");
+const { optionalState, optionalPatch, memoryEmbedConfig, memoryConsolidateConfig, registerOptionalChannels } = require("./optional-features");
 const {
   isLinuxAutoLaunchEnabled,
   setLinuxAutoLaunchEnabled,
@@ -162,6 +162,8 @@ const chatFeature = createChatFeature({
   cliSessionsOn: () => readSettings().chatCliSessions !== false,
   // 뜻으로 기억 찾기를 쓸 설정(선택 기능, 꺼져 있으면 null). 부를 때마다 읽어 설정 저장이 바로 반영된다.
   memoryEmbedConfig: () => memoryEmbedConfig(readSettings()),
+  // AI 기억 정리를 쓸 설정(선택 기능, 꺼져 있으면 null). 기억 탭이 [지금 정리]를 보일지와 정리 채널이 읽는다.
+  memoryConsolidateConfig: () => memoryConsolidateConfig(readSettings()),
   // 채팅 창 크기·위치·최대화는 settings.json의 chatWindow 칸에 둔다. 설정 저장(settings:save)은 보낸 칸만 합쳐 쓰므로 이 칸을 지우지 않는다.
   windowState: {
     read: () => readSettings().chatWindow,

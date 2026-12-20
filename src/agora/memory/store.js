@@ -72,7 +72,8 @@ function scopeOf(projectId) {
 const validRecord = (r) => typeof r?.id === "string" && r.id !== "" && typeof r.text === "string" && r.text !== "" &&
   Object.hasOwn(TYPE_WEIGHT, r.type) && Object.hasOwn(TRUST_RANK, r.trust) && (r.status === "active" || r.status === "deleted") &&
   Number.isFinite(r.createdAt) && Number.isFinite(r.updatedAt) && typeof r.pinned === "boolean" &&
-  (r.supersedes === null || typeof r.supersedes === "string");
+  (r.supersedes === null || typeof r.supersedes === "string") &&
+  (r.alsoSupersedes === undefined || (Array.isArray(r.alsoSupersedes) && r.alsoSupersedes.every((id) => typeof id === "string")));
 const validEvent = (e) => Number.isInteger(e?.v) && e.v >= 1 && (e.op !== "put" || validRecord(e.record));
 
 function readUses(file) {
@@ -95,10 +96,19 @@ function cleanSource(source) {
 
 const refused = (code) => ({ action: "refused", code });
 
-// 레코드와 그 조상(supersedes 사슬, 새것부터). 깨진 로그의 고리는 한 번만 센다.
+// 레코드가 대체한 레코드 id들. 합친 레코드(merge)는 supersedes 하나에 첫 대상을, alsoSupersedes에 나머지를 둔다.
+// supersedes를 문자열로 두어, 이 칸만 아는 옛 앱은 합친 레코드를 하나를 대체한 레코드로 읽는다.
+const parentsOf = (record) => [record.supersedes, ...(record.alsoSupersedes || [])].filter((id) => id !== null);
+
+// 레코드와 그 조상(대체한 것들, 새것부터). 깨진 로그의 고리는 한 번만 센다.
 function chainOf(state, record) {
   const chain = [];
-  for (let r = record; r && !chain.includes(r); r = state.records.get(r.supersedes)) chain.push(r);
+  const visit = (r) => {
+    if (!r || chain.includes(r)) return;
+    chain.push(r);
+    for (const id of parentsOf(r)) visit(state.records.get(id));
+  };
+  visit(record);
   return chain;
 }
 
@@ -141,7 +151,7 @@ function createMemoryStore({ dir, now = Date.now }) {
       }
     }
     // superseded는 저장하지 않는다. 다른 레코드의 supersedes가 가리키는 active 레코드다(1절).
-    const superseded = new Set([...latest.values()].map((r) => r.supersedes));
+    const superseded = new Set([...latest.values()].flatMap(parentsOf));
     for (const r of latest.values()) remember(state, r, r.status === "active" && superseded.has(r.id) ? "superseded" : r.status);
     scopes.set(scope, state);
     return state;
@@ -220,26 +230,36 @@ function createMemoryStore({ dir, now = Date.now }) {
       return { action: "added", record: putRecord(scope, state, newRecord(input, text)) };
     },
 
-    replace(scope, id, input) {
+    replace: (scope, id, input) => store.merge(scope, [id], input),
+
+    // 대상 하나 이상을 새 레코드 하나로 대체한다(replace는 대상이 하나인 경우). 새 레코드는 첫 대상의 유형·고정을 잇고(대상 중 하나라도
+    // 고정이면 고정), 쓰임은 모두 합쳐 옮긴다. 하나라도 대체할 수 없으면 아무것도 쓰지 않는다.
+    merge(scope, ids, input) {
       const state = load(scope);
       if (state.readOnly) return refused("read_only");
-      const target = state.records.get(id);
-      if (!target) return refused("not_found");
-      if (target.status !== "active") return refused("not_active");
-      // 낮은 등급은 높은 등급을 덮지 못한다. 이 한 곳에서 지킨다.
-      if (TRUST_RANK[input.trust] < TRUST_RANK[target.trust]) return refused("lower_trust");
+      const targets = [...new Set(ids)].map((id) => state.records.get(id));
+      if (!targets.length) return refused("not_found");
+      for (const target of targets) {
+        if (!target) return refused("not_found");
+        if (target.status !== "active") return refused("not_active");
+        // 낮은 등급은 높은 등급을 덮지 못한다. 이 한 곳에서 지킨다.
+        if (TRUST_RANK[input.trust] < TRUST_RANK[target.trust]) return refused("lower_trust");
+      }
+      const [target, ...rest] = targets;
       const text = cleanText(input.text ?? target.text);
       if (!text) return refused("empty");
       // add의 3과 같다. 없으면 4.1의 대체 칸이 사용자가 지운 글을 되살리는 길이 된다.
       if (input.trust !== "user" && state.deletedTexts.has(textKey(text))) return refused("deleted");
       // 한 줄이라 쓰는 도중에 꺼져도 "둘 다 active"가 남지 않는다. 옛 레코드는 다시 쓰지 않는다.
-      const record = putRecord(scope, state, newRecord({ ...input, type: input.type ?? target.type }, text, { pinned: target.pinned, supersedes: target.id }));
-      remember(state, target, "superseded");
-      // 오탈자만 고쳐도 쓰임 횟수와 늘어난 반감기가 사라지지 않게 쓰임을 새 id로 옮긴다.
-      const use = state.uses.get(target.id);
-      if (use) {
-        state.uses.delete(target.id);
-        state.uses.set(record.id, use);
+      const record = putRecord(scope, state, newRecord({ ...input, type: input.type ?? target.type }, text, {
+        pinned: targets.some((t) => t.pinned), supersedes: target.id, ...(rest.length ? { alsoSupersedes: rest.map((t) => t.id) } : {}),
+      }));
+      for (const t of targets) remember(state, t, "superseded");
+      // 오탈자만 고쳐도 쓰임 횟수와 늘어난 반감기가 사라지지 않게 쓰임을 새 id로 옮긴다. 합치면 횟수는 더하고 마지막 쓰임은 늦은 쪽을 쓴다.
+      const uses = targets.map((t) => state.uses.get(t.id)).filter(Boolean);
+      if (uses.length) {
+        for (const t of targets) state.uses.delete(t.id);
+        state.uses.set(record.id, [uses.reduce((sum, [count]) => sum + count, 0), Math.max(...uses.map(([, last]) => last))]);
         writeUses(scope, state);
       }
       return { action: "replaced", record };
@@ -296,4 +316,4 @@ function createMemoryStore({ dir, now = Date.now }) {
   return store;
 }
 
-module.exports = { createMemoryStore, cleanText, chunkText, scopeOf, textKey };
+module.exports = { createMemoryStore, cleanText, chunkText, scopeOf, textKey, TEXT_LIMIT };

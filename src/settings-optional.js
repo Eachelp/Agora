@@ -19,6 +19,15 @@ const OPTIONAL_FEATURES = [
       text: (response) => `연결됨 · ${response.dims}차원`,
     },
   },
+  {
+    key: "memoryConsolidate",
+    title: "AI로 기억 정리",
+    help: "겹치거나 낡은 기억을 AI가 합치고 고치는 제안으로 보여 주고, 제안마다 직접 적용할지 고릅니다.",
+    fields: [
+      { key: "memoryConsolidateAgent", label: "정리 담당", options: [["", "고르세요"], ["claude", "Claude"], ["codex", "Codex"]] },
+    ],
+    note: "정리할 기억 내용이 고른 CLI로 보내지고, 실행마다 그 CLI 한도를 씁니다. 프로젝트 기록의 기억 탭에서 [지금 정리]를 누를 때만 실행하며, 도구 없이 대화만으로 돌고 180초까지 기다립니다. 제안은 직접 [적용]한 것만 반영됩니다.",
+  },
 ];
 
 // 화면에 있는 칸의 값. 스위치가 꺼져 칸이 없으면 서버가 보낸 값 그대로다(바뀐 것으로 치지 않는다).
@@ -34,11 +43,15 @@ function optionalSettings() {
 function createOptionalDetail(feature) {
   const detail = createElement("div");
   const grid = createElement("div", "color-grid optional-fields");
-  for (const { key, label, placeholder } of feature.fields) {
-    const input = createElement("input");
+  for (const { key, label, placeholder, options } of feature.fields) {
+    // options가 있으면 목록에서 고르는 칸이다.
+    const input = createElement(options ? "select" : "input");
     input.id = `optional-${key}`;
-    input.type = "text";
-    input.placeholder = placeholder;
+    if (options) input.append(...options.map(([value, text]) => Object.assign(createElement("option", "", text), { value })));
+    else {
+      input.type = "text";
+      input.placeholder = placeholder;
+    }
     input.value = state?.[key] ?? "";
     const caption = createElement("label", "color-label", label);
     caption.htmlFor = input.id;

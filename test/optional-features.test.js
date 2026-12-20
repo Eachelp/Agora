@@ -7,28 +7,33 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const http = require("node:http");
 const vm = require("node:vm");
-const { optionalState, optionalPatch, memoryEmbedConfig, registerOptionalChannels } = require("../src/optional-features");
+const { optionalState, optionalPatch, memoryEmbedConfig, memoryConsolidateConfig, registerOptionalChannels } = require("../src/optional-features");
 const { readSource } = require("./source-helpers.cjs");
 
 const DEFAULT_URL = "http://127.0.0.1:11434/v1/embeddings";
 const loadedEmbed = () => Object.keys(require.cache).filter((file) => /agora[\\/]memory[\\/]embed\.js$/.test(file));
+const loadedConsolidate = () => Object.keys(require.cache).filter((file) => /agora[\\/]memory[\\/]consolidate\.js$/.test(file));
+const DEFAULTS = { memoryEmbed: false, memoryEmbedUrl: DEFAULT_URL, memoryEmbedModel: "", memoryConsolidate: false, memoryConsolidateAgent: "" };
 
-test("꺼짐: 설정을 처리해도 embed.js를 불러오지 않고, 정적 html에는 그 칸이 없다", () => {
-  assert.equal(optionalPatch({ memoryEmbed: false }, {}).patch.memoryEmbed, false);
+test("꺼짐: 설정을 처리해도 embed.js·consolidate.js를 불러오지 않고, 정적 html에는 그 칸이 없다", () => {
+  assert.equal(optionalPatch({ memoryEmbed: false, memoryConsolidate: false }, {}).patch.memoryEmbed, false);
   assert.equal(memoryEmbedConfig({}), null);
   assert.equal(memoryEmbedConfig({ memoryEmbed: false, memoryEmbedModel: "m" }), null);
+  assert.equal(memoryConsolidateConfig({}), null);
+  assert.equal(memoryConsolidateConfig({ memoryConsolidate: false, memoryConsolidateAgent: "claude" }), null);
   assert.deepEqual(loadedEmbed(), []);
+  assert.deepEqual(loadedConsolidate(), []);
   const html = readSource("src/settings.html");
   assert.match(html, /<h2 id="optional-title">선택 기능<\/h2>/);
-  assert.doesNotMatch(html, /memoryEmbed|optional-memory/);
+  assert.doesNotMatch(html, /memoryEmbed|memoryConsolidate|optional-memory/);
   assert.ok(html.indexOf('src="./settings-optional.js"') > 0 && html.indexOf('src="./settings-optional.js"') < html.indexOf('src="./settings.js"'), "settings.js보다 먼저 싣는다");
 });
 
 test("기본값: 끔, 로컬 Ollama 주소, 빈 모델. 모양이 다른 칸은 기본값이다", () => {
-  assert.deepEqual(optionalState({}), { memoryEmbed: false, memoryEmbedUrl: DEFAULT_URL, memoryEmbedModel: "" });
-  assert.deepEqual(optionalState({ memoryEmbed: "yes", memoryEmbedUrl: 5, memoryEmbedModel: null }), optionalState(undefined));
-  assert.deepEqual(optionalState({ memoryEmbed: true, memoryEmbedUrl: "http://localhost:1/e", memoryEmbedModel: "bge-m3" }),
-    { memoryEmbed: true, memoryEmbedUrl: "http://localhost:1/e", memoryEmbedModel: "bge-m3" });
+  assert.deepEqual(optionalState({}), DEFAULTS);
+  assert.deepEqual(optionalState({ memoryEmbed: "yes", memoryEmbedUrl: 5, memoryEmbedModel: null, memoryConsolidate: 1, memoryConsolidateAgent: false }), optionalState(undefined));
+  assert.deepEqual(optionalState({ memoryEmbed: true, memoryEmbedUrl: "http://localhost:1/e", memoryEmbedModel: "bge-m3", memoryConsolidate: true, memoryConsolidateAgent: "codex" }),
+    { memoryEmbed: true, memoryEmbedUrl: "http://localhost:1/e", memoryEmbedModel: "bge-m3", memoryConsolidate: true, memoryConsolidateAgent: "codex" });
 });
 
 test("저장 검사: 주소는 localhost·127.0.0.1·[::1]만 받고, 켜려면 모델이 있어야 하며, 끄는 저장은 막지 않는다", () => {
@@ -48,6 +53,26 @@ test("저장 검사: 주소는 localhost·127.0.0.1·[::1]만 받고, 켜려면 
   assert.deepEqual(optionalPatch({ fontSize: 14, memoryEmbedFoo: 1 }, handEdited), { patch: {} });
   assert.equal(optionalPatch({ memoryEmbedModel: "x" }, handEdited).error !== undefined, true, "켜진 채 모델만 고칠 때는 나쁜 주소를 알린다");
   assert.equal(optionalPatch({ memoryEmbedModel: "a".repeat(500) }, {}).patch.memoryEmbedModel.length, 200);
+});
+
+test("저장 검사(AI 기억 정리): 켜려면 정리 담당 claude·codex가 있어야 하고 AGY는 받지 않으며, 끄는 저장은 막지 않는다", () => {
+  assert.match(optionalPatch({ memoryConsolidate: true }, {}).error, /정리 담당/);
+  assert.match(optionalPatch({ memoryConsolidate: true, memoryConsolidateAgent: "" }, {}).error, /정리 담당/);
+  for (const agent of ["agy", "gemini", "Claude", "claude --x"]) {
+    assert.match(optionalPatch({ memoryConsolidate: true, memoryConsolidateAgent: agent }, {}).error, /정리 담당/, agent);
+    assert.match(optionalPatch({ memoryConsolidateAgent: agent }, {}).error, /정리 담당/, "끈 채로 고르는 값도 목록 밖이면 받지 않는다: " + agent);
+  }
+  assert.deepEqual(optionalPatch({ memoryConsolidate: true, memoryConsolidateAgent: " codex " }, {}), { patch: { memoryConsolidate: true, memoryConsolidateAgent: "codex" } });
+  assert.deepEqual(optionalPatch({ memoryConsolidate: true }, { memoryConsolidateAgent: "claude" }), { patch: { memoryConsolidate: true } });
+  assert.deepEqual(optionalPatch({ memoryConsolidate: false, memoryConsolidateAgent: "" }, { memoryConsolidate: true, memoryConsolidateAgent: "agy" }), { patch: { memoryConsolidate: false, memoryConsolidateAgent: "" } },
+    "손으로 고친 값이 어떻든 끄는 저장은 막지 않는다");
+});
+
+test("읽기(AI 기억 정리): 켜짐과 claude·codex가 맞을 때만 { agent }를 돌려주고, 손으로 고친 agy는 꺼짐처럼 다룬다", () => {
+  assert.deepEqual(memoryConsolidateConfig({ memoryConsolidate: true, memoryConsolidateAgent: "claude" }), { agent: "claude" });
+  assert.deepEqual(memoryConsolidateConfig({ memoryConsolidate: true, memoryConsolidateAgent: "codex" }), { agent: "codex" });
+  for (const agent of ["agy", "", "gemini", 5, null]) assert.equal(memoryConsolidateConfig({ memoryConsolidate: true, memoryConsolidateAgent: agent }), null, String(agent));
+  assert.deepEqual(loadedConsolidate(), []);
 });
 
 test("읽기: 켜짐·모델·로컬 주소가 모두 맞을 때만 설정을 돌려주고, 손으로 고친 원격 주소는 꺼짐처럼 다룬다", () => {
@@ -147,15 +172,16 @@ function loadSection(state, embedCheck = async () => ({ ok: true, dims: 1024 }))
   return { root, calls, run, setState: (next) => run(`state = ${JSON.stringify(next)}`) };
 }
 
-const OFF = { memoryEmbed: false, memoryEmbedUrl: DEFAULT_URL, memoryEmbedModel: "" };
+const OFF = DEFAULTS;
 
 test("구역(꺼짐): 스위치 줄 하나만 있고 주소·모델 칸·연결 확인은 화면에 없다", () => {
   const ui = loadSection(OFF);
   const ids = ui.root.walk().map((element) => element.id).filter(Boolean);
-  assert.deepEqual(ids, ["optional-features", "optional-memoryEmbed"]);
+  assert.deepEqual(ids, ["optional-features", "optional-memoryEmbed", "optional-memoryConsolidate"]);
   assert.equal(ui.root.find("optional-memoryEmbed").checked, false);
-  const row = ui.root.walk().find((element) => element.className === "switch-row");
-  assert.deepEqual(row.children[0].children.map((child) => child.textContent), ["뜻으로 기억 찾기", "낱말이 달라도 뜻이 가까운 기억을 함께 고릅니다."]);
+  const rows = ui.root.walk().filter((element) => element.className === "switch-row");
+  assert.deepEqual(rows.map((row) => row.children[0].children[0].textContent), ["뜻으로 기억 찾기", "AI로 기억 정리"]);
+  assert.deepEqual(rows[0].children[0].children.map((child) => child.textContent), ["뜻으로 기억 찾기", "낱말이 달라도 뜻이 가까운 기억을 함께 고릅니다."]);
   assert.deepEqual(JSON.parse(JSON.stringify(ui.run("optionalSettings()"))), OFF, "칸이 없으면 서버가 보낸 값 그대로다(바뀐 것으로 치지 않는다)");
 });
 
@@ -171,7 +197,7 @@ test("구역(켬): 스위치를 켜면 주소·모델·연결 확인이 생기�
   assert.match(model.placeholder, /bge-m3/, "안내 예를 보인다");
   assert.ok(ui.root.find("optional-memoryEmbed-check") && ui.root.find("optional-memoryEmbed-status"));
   model.value = "bge-m3";
-  assert.deepEqual(JSON.parse(JSON.stringify(ui.run("optionalSettings()"))), { memoryEmbed: true, memoryEmbedUrl: DEFAULT_URL, memoryEmbedModel: "bge-m3" });
+  assert.deepEqual(JSON.parse(JSON.stringify(ui.run("optionalSettings()"))), { ...DEFAULTS, memoryEmbed: true, memoryEmbedModel: "bge-m3" });
   toggle.checked = false;
   await toggle.fire("change");
   assert.equal(ui.root.find("optional-memoryEmbedUrl"), null);
@@ -194,10 +220,35 @@ test("구역(켬): 서버가 켠 값으로 그려지고, 연결 확인은 화면
   assert.equal(failing.root.find("optional-memoryEmbed-status").textContent, "연결하지 못했습니다");
 });
 
+test("구역(AI 기억 정리): 켜면 정리 담당 목록과 안내가 생기고 AGY는 목록에 없으며, 끄면 사라진다", async () => {
+  const ui = loadSection(OFF);
+  assert.equal(ui.root.find("optional-memoryConsolidateAgent"), null, "꺼져 있으면 칸이 없다");
+  const toggle = ui.root.find("optional-memoryConsolidate");
+  toggle.checked = true;
+  await toggle.fire("change");
+  const agent = ui.root.find("optional-memoryConsolidateAgent");
+  assert.equal(agent.tag, "select");
+  assert.deepEqual(agent.children.map((option) => [option.value, option.textContent]), [["", "고르세요"], ["claude", "Claude"], ["codex", "Codex"]]);
+  assert.equal(agent.value, "");
+  assert.equal(ui.root.find("optional-memoryConsolidate-check"), null, "연결 확인 단추는 이 기능에 없다");
+  const note = ui.root.walk().find((element) => element.className === "inline-note" && /그 CLI 한도/.test(element.textContent));
+  assert.match(note.textContent, /^정리할 기억 내용이 고른 CLI로 보내지고, 실행마다 그 CLI 한도를 씁니다\./);
+  agent.value = "codex";
+  assert.deepEqual(JSON.parse(JSON.stringify(ui.run("optionalSettings()"))), { ...DEFAULTS, memoryConsolidate: true, memoryConsolidateAgent: "codex" });
+  toggle.checked = false;
+  await toggle.fire("change");
+  assert.equal(ui.root.find("optional-memoryConsolidateAgent"), null);
+  assert.equal(ui.run("optionalSettings()").memoryConsolidate, false);
+  const saved = loadSection({ ...OFF, memoryConsolidate: true, memoryConsolidateAgent: "claude" });
+  assert.equal(saved.root.find("optional-memoryConsolidateAgent").value, "claude", "저장된 담당으로 그려진다");
+});
+
 test("배선: main.js는 얇은 호출만 하고, 설정 창·preload는 구역과 채널을 이어 준다", () => {
   const main = readSource("src/main.js");
-  assert.match(main, /const \{ optionalState, optionalPatch, memoryEmbedConfig, registerOptionalChannels \} = require\("\.\/optional-features"\)/);
+  assert.match(main, /const \{ optionalState, optionalPatch, memoryEmbedConfig, memoryConsolidateConfig, registerOptionalChannels \} = require\("\.\/optional-features"\)/);
   assert.match(main, /memoryEmbedConfig: \(\) => memoryEmbedConfig\(readSettings\(\)\)/);
+  assert.match(main, /memoryConsolidateConfig: \(\) => memoryConsolidateConfig\(readSettings\(\)\)/);
+  assert.doesNotMatch(main, /agora\/memory\/consolidate/, "main.js는 consolidate.js를 직접 불러오지 않는다");
   assert.match(main, /const optional = optionalPatch\(next, readSettings\(\)\);\n\s+if \(optional\.error\) return \{ ok: false, error: optional\.error \};\n\s+Object\.assign\(patch, optional\.patch\);/);
   assert.match(main, /\.\.\.optionalState\(settings\),/);
   assert.match(main, /function registerIpcHandlers\(\) \{\n\s+registerOptionalChannels\(ipcMain\);/);

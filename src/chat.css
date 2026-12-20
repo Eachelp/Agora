@@ -3788,3 +3788,9 @@ h6.md-heading { font-size: var(--fs-13); }
     animation-iteration-count: 1 !important;
   }
 }
+
+/* 선택 기능(6-1b AI 기억 정리): 기억 탭의 [지금 정리] 줄과 제안 목록. 카드는 .workflow-card를 쓴다. */
+.memory-consolidate {
+  display: grid;
+  gap: 6px;
+}

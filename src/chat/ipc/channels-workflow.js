@@ -8,6 +8,7 @@ const path = require("node:path");
 const { ROLE_DEFS } = require("../../agora/workflow-store");
 const { TYPE_WEIGHT, isDormant } = require("../../agora/memory/weight");
 const { textKey } = require("../../agora/memory/store");
+const { registerConsolidateChannels } = require("./channels-consolidate");
 
 const MAX_TASK_FILE_BYTES = 256 * 1024;
 // 기억 탭 목록의 상한(설계 11.1). 더 보려면 검색으로 좁힌다.
@@ -341,6 +342,8 @@ function registerWorkflowChannels(ctx) {
       return {
         mode: ctx.memoryModeOf(project.id),
         readOnly: Boolean(ctx.store?.readOnly || project.readOnly || store.isReadOnly(scope)),
+        // AI 기억 정리(선택 기능)가 켜져 있으면 기억 탭이 [지금 정리]를 만든다. 꺼져 있으면 그 화면 코드도 싣지 않는다.
+        consolidate: Boolean(ctx.options.memoryConsolidateConfig?.()),
         records,
         deletedCount: all.filter((record) => record.status === "deleted").length,
         pinnedCount: active.filter((record) => record.pinned).length,
@@ -399,6 +402,8 @@ function registerWorkflowChannels(ctx) {
       return { purged: store.purge(scope) };
     })
   );
+
+  registerConsolidateChannels(ctx, memoryTarget);
 }
 
 module.exports = { registerWorkflowChannels };

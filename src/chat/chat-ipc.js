@@ -46,6 +46,7 @@ const { createRooms, publicMeta } = require("./ipc/rooms");
 const { registerAppChannels } = require("./ipc/channels-app");
 const { registerProjectChannels } = require("./ipc/channels-projects");
 const { registerWorkflowChannels } = require("./ipc/channels-workflow");
+const { stopConsolidation } = require("./ipc/channels-consolidate");
 const { registerAnchorMindChannels } = require("./ipc/channels-anchormind");
 const { registerAttachmentChannels } = require("./ipc/channels-attachments");
 const { registerConversationChannels } = require("./ipc/channels-conversation");
@@ -381,6 +382,8 @@ function createChatFeature(options) {
     shuttingDown = true;
     // 여러 CLI를 동시에 돌리다 종료해도 하나도 남지 않게, 아래 중지는 taskkill이 끝나기를 기다린다.
     useSynchronousTreeKill();
+    // 방 없이 도는 AI 기억 정리도 앱과 함께 끊는다.
+    stopConsolidation();
     if (providerRecheckTimer) {
       clearInterval(providerRecheckTimer);
       providerRecheckTimer = null;

@@ -374,6 +374,7 @@ function makeChannels(t, { projectReadOnly = false, start = Date.parse("2026-12-
   const store = createMemoryStore({ dir: path.join(dir, "builtin"), now: () => clock });
   const handlers = new Map();
   registerWorkflowChannels({
+    options: {},
     ipcMain: { handle: (channel, handler) => handlers.set(channel, handler) },
     wrap: (handler) => async (_event, input) => {
       try { return { ok: true, ...(await handler(input || {})) }; } catch (error) { return { ok: false, error: error.message }; }
@@ -407,7 +408,7 @@ test("chat:memories:add는 개인 범위 선호를 고정으로 넣고, list는 
   const app = makeChannels(t);
   // 읽기는 파일도 폴더도 만들지 않는다.
   const empty = await app.send("chat:memories:list", { scope: "user" });
-  assert.deepEqual(plain(empty), { ok: true, mode: "builtin", readOnly: false, records: [], deletedCount: 0, pinnedCount: 0 });
+  assert.deepEqual(plain(empty), { ok: true, mode: "builtin", readOnly: false, consolidate: false, records: [], deletedCount: 0, pinnedCount: 0 });
   assert.equal(fs.existsSync(app.dir), false);
 
   const preference = (await app.send("chat:memories:add", { scope: "user", type: "preference", text: "답변은 존댓말로 쓴다", sessionId: "room-1", messageId: "m1" })).record;

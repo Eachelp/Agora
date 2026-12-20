@@ -8,11 +8,16 @@ const DEFAULTS = Object.freeze({
   memoryEmbed: false,
   memoryEmbedUrl: "http://127.0.0.1:11434/v1/embeddings",
   memoryEmbedModel: "",
+  memoryConsolidate: false,
+  memoryConsolidateAgent: "",
 });
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 const MODEL_CHARS = 200;
 const LOCAL_ONLY = "임베딩 서버 주소는 localhost, 127.0.0.1, [::1]만 쓸 수 있습니다. 기억 본문이 이 PC 밖으로 나가지 않게 하려는 제한입니다.";
 const NEED_MODEL = "뜻으로 기억 찾기를 쓰려면 임베딩 모델 이름을 입력하세요.";
+// 정리 담당은 이 둘뿐이다. AGY는 목록에 없다(settings.json을 직접 고쳐도 읽을 때 걸러낸다).
+const CONSOLIDATE_AGENTS = ["claude", "codex"];
+const NEED_AGENT = "AI 기억 정리를 쓰려면 정리 담당(Claude 또는 Codex)을 고르세요.";
 
 // 원격 서버는 이번 범위 밖이다. 저장할 때, 읽을 때, 연결 확인 때 모두 이 한 곳을 지난다.
 function isLocalEmbedUrl(value) {
@@ -35,12 +40,16 @@ function optionalPatch(next, current) {
   if (typeof next.memoryEmbed === "boolean") patch.memoryEmbed = next.memoryEmbed;
   if (typeof next.memoryEmbedUrl === "string") patch.memoryEmbedUrl = next.memoryEmbedUrl.trim();
   if (typeof next.memoryEmbedModel === "string") patch.memoryEmbedModel = next.memoryEmbedModel.trim().slice(0, MODEL_CHARS);
+  if (typeof next.memoryConsolidate === "boolean") patch.memoryConsolidate = next.memoryConsolidate;
+  if (typeof next.memoryConsolidateAgent === "string") patch.memoryConsolidateAgent = next.memoryConsolidateAgent.trim();
   if (patch.memoryEmbedUrl !== undefined && !isLocalEmbedUrl(patch.memoryEmbedUrl)) return { error: LOCAL_ONLY };
+  if (patch.memoryConsolidateAgent && !CONSOLIDATE_AGENTS.includes(patch.memoryConsolidateAgent)) return { error: NEED_AGENT };
   const after = optionalState({ ...current, ...patch });
   if (Object.keys(patch).length && after.memoryEmbed) {
     if (!after.memoryEmbedModel) return { error: NEED_MODEL };
     if (!isLocalEmbedUrl(after.memoryEmbedUrl)) return { error: LOCAL_ONLY };
   }
+  if (Object.keys(patch).length && after.memoryConsolidate && !CONSOLIDATE_AGENTS.includes(after.memoryConsolidateAgent)) return { error: NEED_AGENT };
   return { patch };
 }
 
@@ -48,6 +57,12 @@ function optionalPatch(next, current) {
 function memoryEmbedConfig(settings) {
   const { memoryEmbed, memoryEmbedUrl: url, memoryEmbedModel: model } = optionalState(settings);
   return memoryEmbed && model && isLocalEmbedUrl(url) ? { url, model } : null;
+}
+
+// AI 기억 정리를 쓸 설정({ agent }). 꺼져 있거나 담당이 claude·codex가 아니면(settings.json을 직접 고친 경우) null이다.
+function memoryConsolidateConfig(settings) {
+  const { memoryConsolidate, memoryConsolidateAgent: agent } = optionalState(settings);
+  return memoryConsolidate && CONSOLIDATE_AGENTS.includes(agent) ? { agent } : null;
 }
 
 function registerOptionalChannels(ipcMain) {
@@ -65,4 +80,4 @@ function registerOptionalChannels(ipcMain) {
   });
 }
 
-module.exports = { optionalState, optionalPatch, memoryEmbedConfig, registerOptionalChannels };
+module.exports = { optionalState, optionalPatch, memoryEmbedConfig, memoryConsolidateConfig, registerOptionalChannels };

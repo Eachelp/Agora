@@ -1,3 +1,4 @@
+/* global memoryConsolidateTools */
 // 내장 기억 화면(설계 11): 프로젝트 기록의 "기억" 탭, 메시지의 [기억하기] 표시와 내장 팝오버.
 // chat.html이 chat.js보다 먼저 싣는다. 함수 선언만 있어 싣는 순간 실행되는 코드는 없고, chat.js의 상태를 함께 쓴다.
 
@@ -38,7 +39,7 @@ function memoryBadge(label, pinned = false) {
 // 카드의 [자세히]: 출처와 근거, 그 대화의 이름(세션 목록에 있으면), 이전 판을 줄마다 적는다.
 function memoryDetailText(item) {
   const { author, quote, sessionId } = item.source || {}; // store는 source의 모양을 보지 않는다
-  const by = { user: "직접 작성", recorder: "기록 담당", import: "Memory Bank에서 들여옴" }[author] || (author ? `@${author}` : "알 수 없음");
+  const by = { user: "직접 작성", recorder: "기록 담당", import: "Memory Bank에서 들여옴", consolidate: "AI 정리" }[author] || (author ? `@${author}` : "알 수 없음");
   const room = Object.values(sessionsByProject).flat().find((session) => session.id === sessionId);
   return [
     `출처 · ${by} · ${new Date(item.createdAt).toLocaleString()}`,
@@ -103,6 +104,19 @@ function memoryCard(item, { project, scope, writable, refresh }) {
   return card;
 }
 
+// AI 기억 정리(선택 기능)의 화면 코드. 켜져 있을 때만 한 번 싣고, 꺼져 있으면 이 스크립트도 싣지 않는다.
+function loadMemoryConsolidate() {
+  if (typeof memoryConsolidateTools === "function") return Promise.resolve();
+  window.memoryConsolidateLoading ||= new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = "./renderer/optional/memory-consolidate.js";
+    script.addEventListener("load", resolve);
+    script.addEventListener("error", () => { window.memoryConsolidateLoading = null; reject(new Error("정리 화면을 불러오지 못했습니다.")); });
+    document.head.append(script);
+  });
+  return window.memoryConsolidateLoading;
+}
+
 // 프로젝트 기록의 "기억" 탭. 범위(이 프로젝트·내 기억)와 검색어가 바뀔 때마다 목록을 새로 읽는다.
 // 방식이 끔이어도 남은 기억을 보고 고치고 지울 수 있어야 해서, 탭은 방식과 상관없이 보인다.
 function loadMemoryPanel(panel, project) {
@@ -110,6 +124,7 @@ function loadMemoryPanel(panel, project) {
   let scope = uncategorized ? "user" : "project";
   let latest = 0;
   let deletedCount = 0;
+  let tools = null; // [지금 정리] 줄(AI 기억 정리가 켜져 있을 때만 만든다)
   const note = (text) => memoryEl("p", "workflow-empty", text);
 
   const scopeButtons = [["project", "이 프로젝트"], ["user", "내 기억"]].filter(([key]) => !uncategorized || key === "user").map(([key, label]) => {
@@ -140,6 +155,28 @@ function loadMemoryPanel(panel, project) {
   frame.append(toolbar, modeLine, pinLine, search, list, sleeping, purge);
   panel.textContent = "";
   panel.append(frame);
+
+  // 정리 기능이 켜져 있고 쓸 수 있으면 [지금 정리] 줄을 목록 위에 두고(범위마다 새로), 아니면 없앤다.
+  async function syncConsolidate(on, mine) {
+    if (!on) {
+      tools?.remove();
+      tools = null;
+      return;
+    }
+    if (tools?.dataset.scope === scope) return;
+    try {
+      await loadMemoryConsolidate();
+    } catch (error) {
+      flashNotice(error.message);
+      return;
+    }
+    if (mine !== latest) return;
+    tools?.remove();
+    tools = memoryConsolidateTools({ project, scope, refresh });
+    tools.dataset.scope = scope;
+    frame.insertBefore(tools, list);
+    liftPopoverIntoView();
+  }
 
   async function refresh() {
     const mine = ++latest;
@@ -174,6 +211,7 @@ function loadMemoryPanel(panel, project) {
     sleeping.hidden = asleep.length === 0;
     purge.textContent = `지운 기억 완전히 지우기(${deletedCount}건)`;
     purge.hidden = result.readOnly || deletedCount === 0;
+    syncConsolidate(Boolean(result.consolidate) && !result.readOnly, mine);
     liftPopoverIntoView(); // 목록이 길면 팝오버가 열 때보다 자란다
   }
   refresh();

@@ -194,7 +194,7 @@ function runFake() {
     // main.js가 시작할 때 하는 일(설정값을 nativeTheme에 둔다). 가짜 IPC 쪽은 main이 없으니 여기서 한다.
     applyColorScheme(nativeTheme, process.env.AGORA_SMOKE_THEME === "dark" ? "dark" : "light");
     const { createFixtures } = require("./smoke-fixtures");
-    const { handlers, liveEvents, stepEvents, codeEvents, cliModeEvents, skillEvents, limitEvents } = await createFixtures(process.env.AGORA_SMOKE_THEME);
+    const { handlers, memories, liveEvents, stepEvents, codeEvents, cliModeEvents, skillEvents, limitEvents } = await createFixtures(process.env.AGORA_SMOKE_THEME);
     // preload에 적힌 채널은 모두 답한다. 고정 자료가 없는 채널은 { ok: true }.
     const channels = new Set();
     for (const file of ["chat-preload.js", "settings-preload.js"]) {
@@ -262,6 +262,14 @@ function runFake() {
     await shoot(chat, "memory-tab-detail", "(async () => {" + memoryTab + "await new Promise((resolve) => setTimeout(resolve, 200));"
       + "[...popover.querySelectorAll('.workflow-card')[1].querySelectorAll('button')].find((button) => button.textContent === '자세히').click(); popover.querySelector('details').open = true;"
       + "popover.scrollTop = popover.scrollHeight; })()");
+    await js(chat, "closePopover()");
+    // AI 기억 정리를 켠 기억 탭: [지금 정리]를 눌러 합치기·고치기 제안 카드를 띄운다(꺼진 앞 장면과 달리 정리 줄이 생긴다). 장면이 끝나면 다시 끈다.
+    memories.consolidate = true;
+    // 정리 화면 스크립트는 켜진 탭을 처음 연 뒤에 실리므로 단추가 생길 때까지 기다린다.
+    await shoot(chat, "memory-tab-consolidate", "(async () => {" + memoryTab + "const find = () => [...popover.querySelectorAll('button')].find((button) => button.textContent === '지금 정리');"
+      + "for (let i = 0; i < 40 && !find(); i += 1) await new Promise((resolve) => setTimeout(resolve, 50));"
+      + "find().click(); await new Promise((resolve) => setTimeout(resolve, 200)); })()");
+    memories.consolidate = false;
     await js(chat, "closePopover()");
     // Gemini 팝오버에서 API 모드를 끄려 할 때의 알림, 그리고 끈 뒤(CLI 모드) 이 대화만 방에서 Gemini가 빠진 모습.
     // 폭마다 다시 돌므로 블록으로 감싼다(최상위 const는 두 번째에 이미 선언됐다고 던진다).
@@ -338,6 +346,12 @@ function runFake() {
       + "document.querySelector('#optional-memoryEmbedModel').value = 'bge-m3'; document.querySelector('#optional-memoryEmbed-check').click();"
       + "await new Promise((resolve) => setTimeout(resolve, 300)); document.querySelector('#optional-features').scrollIntoView({ block: 'center' }); })()", SETTINGS_WIDTHS);
     optional.destroy();
+    // 선택 기능 "AI로 기억 정리"를 켠 설정: 스위치를 켜면 정리 담당 목록과 안내가 생긴다.
+    const consolidate = await open("settings.html", "settings-preload.js");
+    await until(() => js(consolidate, "!!document.querySelector('#optional-memoryConsolidate')"), "설정 AI 기억 정리");
+    await shoot(consolidate, "settings-optional-consolidate", "(async () => { const toggle = document.querySelector('#optional-memoryConsolidate'); toggle.checked = true; toggle.dispatchEvent(new Event('change'));"
+      + "const agent = document.querySelector('#optional-memoryConsolidateAgent'); agent.value = 'claude'; document.querySelector('#optional-features').scrollIntoView({ block: 'center' }); })()", SETTINGS_WIDTHS);
+    consolidate.destroy();
     layout.stale = staleRules(used).map((rule) => `${rule.scene} ${rule.kind} ${rule.key}`);
     fs.writeFileSync(path.join(process.env.AGORA_SMOKE_OUT, "layout.json"), JSON.stringify(layout, null, 2));
     console.log(`[smoke] 화면 검사: 실패 ${layout.failures.length}, 알려진 것 ${layout.known.length}, 허용 ${layout.allowed.length}`);
