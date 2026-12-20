@@ -273,6 +273,9 @@ function runFake() {
     for (const [channel, payload] of cliModeEvents) chat.webContents.send(channel, payload);
     await until(() => js(chat, "agentChips.querySelector('[data-agent-id=\"agy\"]').classList.contains('is-unavailable')"), "CLI 모드 참가자");
     await shoot(chat, "chat-gemini-cli-mode", "{" + geminiPopover + "}");
+    // 글자 크기 16: 저장된 화면 설정에 크기만 바꿔 채팅 창이 받는 길(applyAppearance)로 적용한다. 폭 1000만 찍는다.
+    await shoot(chat, "chat-font-16", "(async () => { const { appearance } = await window.chatApi.appearanceGet();"
+      + "applyAppearance({ ...appearance, fontSize: 16 }); chatScroll.scrollTop = 0; })()", [CHAT_WIDTHS[0]]);
     chat.destroy();
 
     // 설정: 일반·계정·한도 탭.
