@@ -112,11 +112,13 @@ test("run-agent: cliSession이 있을 때만 세션 인자를 걸고 출력에�
     assert.ok(seen[0].argv.includes("--no-session-persistence"), "이어받기 대상이 아니면 지금과 같다");
     assert.equal(plain.cliSessionId, undefined);
 
-    const fresh = await request({ cliSession: { resumeId: null } }).promise;
+    const plan = { resume: null, lastMessageId: "m1", fingerprint: "fp" };
+    const fresh = await request({ cliSession: plan }).promise;
     assert.ok(!seen[1].argv.includes("--no-session-persistence"));
     assert.equal(fresh.cliSessionId, SESSION);
+    assert.deepEqual(fresh.cliSession, { sessionId: SESSION, lastMessageId: "m1", fingerprint: "fp" }, "방이 답을 기록한 뒤 저장할 값");
 
-    const resumed = await request({ cliSession: { resumeId: SESSION }, prompt: "차이만" }).promise;
+    const resumed = await request({ cliSession: { ...plan, resume: { sessionId: SESSION, prompt: "차이만" } }, prompt: "전체" }).promise;
     assert.deepEqual(seen[2].argv.slice(0, 3), ["-p", "--resume", SESSION]);
     assert.equal(seen[2].prompt, "차이만");
     assert.equal(resumed.cliSessionId, SESSION);
@@ -129,8 +131,9 @@ test("run-agent: 출력에 세션 id가 없으면 결과에도 싣지 않는다"
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "agora-cli-sessions-"));
   try {
     const { request } = runAgentWith({ root, lines: [JSON.stringify({ type: "result", subtype: "success", result: "완료" })] });
-    const result = await request({ cliSession: { resumeId: null } }).promise;
+    const result = await request({ cliSession: { resume: null, lastMessageId: "m1", fingerprint: "fp" } }).promise;
     assert.equal(result.cliSessionId, undefined);
+    assert.equal(result.cliSession, undefined);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

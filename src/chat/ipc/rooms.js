@@ -7,6 +7,7 @@
 const { UNCATEGORIZED_PROJECT_ID } = require("../../agora/project-store");
 const { roomAgentsFromCapabilities } = require("../chat-agents");
 const { ChatRoom } = require("../chat-room");
+const { createCliSessions } = require("../cli-sessions");
 const { createRoomQuestionTool } = require("../user-question-run");
 const { publicAttachment } = require("./attachments");
 const { publicSkill } = require("../chat-skills");
@@ -107,6 +108,8 @@ function createRooms(ctx) {
         needsShellOf: (agent) => ctx.ensureCapabilityService().getRecord(agent.id)?.needsShell,
       }),
       initialQuestions: ctx.store.readUserQuestions(sessionId),
+      // 설정 스위치가 없으면 옵션 자체를 넘기지 않는다(기존 시험의 방은 그대로).
+      ...(ctx.options.cliSessionsOn ? { cliSessions: createCliSessions({ store: ctx.store, roomId: sessionId, isOn: ctx.options.cliSessionsOn }) } : {}),
       // 입구도 내장 기억 스위치도 없으면 옵션 자체를 넘기지 않는다(기존 시험의 방은 그대로). 방식은 부를 때마다 고른다(설계 9.3).
       ...(ctx.anchorMind || ctx.options.builtinMemoryOn ? {
         recallMemory: (text) => ctx.recallMemoryFor(sessionId, text),

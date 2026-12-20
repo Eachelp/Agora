@@ -170,7 +170,13 @@ class ResponseTurnMethods {
           // 못 붙였으면 프롬프트도 도구 없는 모양으로(ask_user를 쓰라고 해 놓고 없으면 안 된다).
           if (!questionHandle) runPrompt = buildPrompt(false);
         }
-        const runInput = { runId, runPrompt, emitEvent, approvedRetry, approvedGrant, questionHandle, retryOf };
+        // 일반 대화의 Claude는 앞 차례의 CLI 세션을 이어받는다(승인 뒤 재실행은 늘 새 실행). 계획의 전체 프롬프트가 이 차례의 프롬프트다.
+        const cliSession = approvedRetry ? null : this.cliSessions?.plan(
+          this.turnPromptArgs(turn, context, anchorMemoryContext, Boolean(questionHandle)),
+          { rawMessages: this.messages, workspace: this.meta.workspace }
+        ) || null;
+        if (cliSession) runPrompt = cliSession.prompt;
+        const runInput = { runId, runPrompt, emitEvent, approvedRetry, approvedGrant, questionHandle, retryOf, cliSession };
         run = this.runAgent(this.turnRunRequest(turn, context, runInput));
         const questionRun = this.questionRuns.get(runId);
         if (questionRun) questionRun.run = run;
@@ -310,8 +316,13 @@ class ResponseTurnMethods {
   // 프롬프트 조립: 질문 도구를 붙이는지(userQuestionTool)만 달리해 다시 만들 수 있게 함수로 돌려준다.
   // 대화 기록·참가자·지휘 AI는 부를 때 읽는다.
   turnPromptBuilder(turn, context, anchorMemoryContext) {
+    return (userQuestionTool) => buildAgentPrompt(this.turnPromptArgs(turn, context, anchorMemoryContext, userQuestionTool));
+  }
+
+  // buildAgentPrompt에 넘길 값. CLI 세션 이어받기 계획(chat/cli-sessions.js)도 같은 값을 쓴다.
+  turnPromptArgs(turn, context, anchorMemoryContext, userQuestionTool) {
     const { agent, permissionMode, mentionDepth, orchestrationRole, leadReadOnly, leadCanCallSelf, rememberable, memoryKind } = turn;
-    return (userQuestionTool) => buildAgentPrompt({
+    return {
       agent,
       agents: this.enabledAgents(),
       messages: context.discussionSummaryMessages || this.promptMessages(context.promptLimit, context.independent, context.turnRootId),
@@ -363,7 +374,7 @@ class ResponseTurnMethods {
         : null,
       // 작업자 결과·보류 메시지 블록(설계 §(7)) — 기본값 []이면 기존 턴은 한 글자도 안 바뀐다.
       extraLines: context.extraLines || [],
-    });
+    };
   }
 
   // 실행 하나를 시작한다: 실행 번호를 매기고, 화면에 흘려보낼 이벤트 함수를 만들고, 입력 중 표시와 run-start를 낸다.
@@ -411,7 +422,7 @@ class ResponseTurnMethods {
   }
 
   // CLI 실행 요청. 승인 재시도면 승인한 범위(approvedGrant)만큼 더 연다.
-  turnRunRequest(turn, context, { runId, runPrompt, emitEvent, approvedRetry, approvedGrant, questionHandle, retryOf = null }) {
+  turnRunRequest(turn, context, { runId, runPrompt, emitEvent, approvedRetry, approvedGrant, questionHandle, retryOf = null, cliSession = null }) {
     const { agent, permissionMode } = turn;
     return {
       agent,
@@ -431,6 +442,8 @@ class ResponseTurnMethods {
       ...(context.orchestration ? { orchestration: { ...context.orchestration } } : {}),
       // 승인 뒤 다시 실행한 요청만 앞 실행의 runId를 싣는다(보통 실행의 요청 모양은 그대로).
       ...(retryOf ? { retryOf } : {}),
+      // 이어받기 대상인 일반 대화 차례만 계획을 싣는다(보통 실행의 요청 모양은 그대로).
+      ...(cliSession ? { cliSession } : {}),
     };
   }
 
@@ -600,6 +613,7 @@ class ResponseTurnMethods {
         : {}),
       ...(result.deliveries ? { deliveries: result.deliveries } : {}),
     });
+    if (result.cliSession) this.cliSessions?.save(agent.id, { ...result.cliSession, runId });
     if (remembered.items.length > 0) this.rememberMemory(remembered.items, { messageId: appended.id });
     // 토론 모드는 자체 턴 오케스트레이션이 있으므로 멘션 호출을 만들지 않습니다.
     if (!context.discussion && !context.discussionSummary && !context.simplifyMeta) {

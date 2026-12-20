@@ -13,6 +13,7 @@ const {
   agentRunEnv,
 } = require("../chat-argv");
 const { createLineParser } = require("../chat-events");
+const { withResumeFallback } = require("../cli-sessions");
 const { attachmentContextLines } = require("./attachments");
 const { createRunLogWriter, persistInvocationMetrics } = require("./run-logs");
 const { runGeminiTurn } = require("../gemini-api-turn");
@@ -37,7 +38,7 @@ function fitModelToMode(record, agent) {
 
 function createRunAgent(ctx) {
   function makeRunAgent(sessionId) {
-    return ({
+    const runOnce = ({
       agent,
       prompt,
       runId,
@@ -209,6 +210,8 @@ function createRunAgent(ctx) {
         ...(typeof run.setWaitingUser === "function" ? { setWaitingUser: (value) => run.setWaitingUser(value) } : {}),
       };
     };
+    // 이어받기 대상 차례(요청에 cliSession 계획이 있는 것)만 실패 시 전체 프롬프트 재실행을 더한다. → chat/cli-sessions.js
+    return withResumeFallback(runOnce);
   }
 
   function runApiTurn({ agent, prompt, permissionMode, workspace, enriched, emitEvent }) {

@@ -59,6 +59,8 @@ class ChatRoom extends EventEmitter {
     this.anchorMemoryNoticed = false;
     // AI가 기억을 쓰는 차례의 답 끝에 고른 기억: rememberMemory(items, { messageId }). 기다리지 않고, 동기로 던지면 안 된다(그 차례의 결과가 사라져 지휘 AI의 계획도 읽히지 않는다).
     this.rememberMemory = options.rememberMemory || null;
+    // CLI 세션 이어받기(chat/cli-sessions.js의 createCliSessions): plan(promptArgs, ...)·save(agentId, ...). 옵션이 없으면 매번 새 실행이다.
+    this.cliSessions = options.cliSessions || null;
     // 지금 이 방이 기억을 쓰는지 동기로 답하는 문(던지면 안 된다). 토론은 주제 메시지로 받아 둔 recall을 다시 쓰므로 그 뒤에 기억을 끈 것을 이 문으로 안다. 옵션이 없으면 묻지 않는다.
     this.memoryOn = options.memoryOn || null;
     this.meta = {

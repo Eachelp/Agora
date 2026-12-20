@@ -455,4 +455,8 @@ ${memoryFull.slice(-budget)}`
 module.exports = {
   buildAgentPrompt,
   DEFAULT_MAX_MESSAGES,
+  // 이어받은 차례의 프롬프트(chat/cli-sessions.js)가 같은 글꼴로 메시지와 기억 블록을 쓴다.
+  MEMORY_FRAMES,
+  speakerLabel,
+  attachmentSuffix,
 };
