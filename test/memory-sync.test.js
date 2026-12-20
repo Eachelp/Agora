@@ -376,3 +376,32 @@ test("시계가 어긋난 기기: 시계가 앞선 기기가 만든 기억을 �
   assert.equal(b.store.get(P, slow.id).pinned, true);
   assert.equal(a.store.get(P, slow.id).pinned, true, "자기 기기에서도 되돌아가지 않는다");
 });
+
+test("같은 때에 한쪽은 고정하고 다른 쪽은 지워도, 내용이 다른 같은 때의 판도, 어느 순서로 동기화해도 두 기기가 같아지고 다시 받지 않는다", async (t) => {
+  for (const order of ["ab", "ba"]) {
+    const { a, b } = setup(t);
+    a.at(1000);
+    const x = a.store.add(P, input("같은 때에 엇갈린 기억", { trust: "user" })).record;
+    await a.sync();
+    await b.sync();
+    a.at(5000);
+    b.at(5000);
+    a.store.setPinned(P, x.id, true);
+    b.store.markDeleted(P, x.id);
+    assert.equal(a.store.get(P, x.id).updatedAt, b.store.get(P, x.id).updatedAt, "같은 때");
+    for (const d of order === "ab" ? [a, b, a, b] : [b, a, b, a]) await d.sync();
+    for (const d of [a, b]) assert.equal(d.store.get(P, x.id).status, "deleted", `${order}: 지움이 이긴다`);
+    assert.deepEqual([(await a.sync()).merged, (await b.sync()).merged], [0, 0], "더는 받지 않는다");
+  }
+
+  // 같은 때에 글이 다른 판: 글자 순으로 큰 쪽으로 모이고, 한 번 더 받아도 같다.
+  const { a, b } = setup(t);
+  const base = { id: "same-id", type: "fact", trust: "user", status: "active", pinned: false, createdAt: DAY, updatedAt: DAY + 1, supersedes: null, source: { author: "user" } };
+  const left = { ...base, text: "가나다 판" };
+  const right = { ...base, text: "라마바 판" };
+  a.store.importRecords(P, [left]);
+  b.store.importRecords(P, [right]);
+  for (const [from, to] of [[left, b], [right, a], [left, b], [right, a]]) to.store.importRecords(P, [from]);
+  assert.deepEqual([a, b].map((d) => d.store.get(P, "same-id").text), ["라마바 판", "라마바 판"]);
+  assert.deepEqual(b.store.importRecords(P, [right]), { applied: 0, rejected: 0 });
+});

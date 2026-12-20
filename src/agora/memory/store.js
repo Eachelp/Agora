@@ -94,6 +94,11 @@ function cleanSource(source) {
   return out;
 }
 
+// 같은 id의 두 판 중 앞의 것이 더 늦은 판인가. updatedAt이 같으면 지움(앞 칸 1)이 먼저이고, 그다음은 내용 글자 순이다.
+// 받은 판은 adopt를 거친 것이라 이 기기가 쓴 같은 판과 같은 문자열이 되고, status는 지움인지만 본다(계산한 대체됨은 저장 상태가 아니다).
+const tieKey = (r) => JSON.stringify([r.status === "deleted" ? 1 : 0, r.type, r.text, r.trust, r.pinned, r.createdAt, r.supersedes, r.alsoSupersedes ?? null, r.source]);
+const newer = (a, b) => !b || a.updatedAt > b.updatedAt || (a.updatedAt === b.updatedAt && tieKey(a) > tieKey(b));
+
 const refused = (code) => ({ action: "refused", code });
 
 // 다른 기기에서 온 레코드(동기화, 6-4a)를 저장소 모양으로 다시 만든다. 글과 근거는 저장할 때처럼 가리고 줄이며 모르는 칸은 버린다. 모양이 틀리면 null이다.
@@ -282,19 +287,20 @@ function createMemoryStore({ dir, now = Date.now, onChange }) {
       return { action: "replaced", record };
     },
 
-    // 동기화(6-4a): 다른 기기의 레코드 중 같은 id의 지금 레코드보다 updatedAt이 늦은 것만 put으로 쓴다(새 이벤트 종류 없음, 지움도 같다).
+    // 동기화(6-4a): 다른 기기의 레코드 중 같은 id의 지금 레코드보다 늦은 것만 put으로 쓴다(새 이벤트 종류 없음, 지움도 같다). 늦다는 것은 updatedAt이 크거나,
+    // 같으면 두 기기가 같은 답을 내도록 지움이 먼저, 그다음은 내용의 글자 순이 큰 쪽이다(newer).
     // 대체 관계가 들어온 순서에 따라 달라지므로, 쓴 것이 있으면 purge처럼 캐시를 버리고 로그에서 다시 계산하게 한다.
     importRecords(scope, records) {
       const state = load(scope);
       if (state.readOnly) return { applied: 0, rejected: records.length };
-      const latest = new Map([...state.records].map(([id, r]) => [id, r.updatedAt]));
+      const latest = new Map(state.records);
       const result = { applied: 0, rejected: 0 };
       for (const raw of records) {
         const record = adopt(raw);
         if (!record) result.rejected += 1;
-        else if (!(latest.get(record.id) >= record.updatedAt)) {
+        else if (newer(record, latest.get(record.id))) {
           putRecord(scope, state, record, false);
-          latest.set(record.id, record.updatedAt);
+          latest.set(record.id, record);
           result.applied += 1;
         }
       }
