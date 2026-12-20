@@ -28,7 +28,7 @@ const HEIGHT = 760;
 // 그림은 처음에 낮은 품질로 그려졌다가 디코딩이 끝나면 다시 그려진다(로고 가장자리 화소가 달라진다). 디코딩과 두 프레임을 기다린 뒤 잰다.
 const SETTLE_JS = "Promise.all([...document.images].map((image) => image.decode().catch(() => {})))"
   + ".then(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))";
-// 기준 화면이 매번 같은 화소여야 하므로(3-B 뒤의 화면과 비교한다) 끝없이 도는 애니메이션(아바타 숨쉬기·입력 중 점·대기 맥박·스피너)과
+// 기준 화면이 매번 같은 화소여야 하므로(이전 실행의 화면과 화소로 비교한다) 끝없이 도는 애니메이션(아바타 숨쉬기·입력 중 점·대기 맥박·스피너)과
 // 깜박이는 입력 커서를 멈춘다. 멈춘 모습은 CSS 기본 상태다. 화면이 다시 실릴 때마다 넣는다(insertCSS는 이동하면 사라진다).
 const FREEZE_CSS = "*, *::before, *::after { animation: none !important; transition: none !important; caret-color: transparent !important; }";
 

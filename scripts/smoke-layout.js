@@ -100,7 +100,7 @@ function measureLayout() {
 }
 
 // scene: 장면 이름(예: settings-general-620), kind: scroll·outside·cut·overlap, key: 찾은 것의 키 정규식(겹침은 "a | b").
-// KNOWN은 지금 비어 있다(3-E가 설정 창 폭 620의 가로 스크롤을 고쳐 마지막 세 줄을 지웠다). 새 줄은 이유와 함께 여기에 더한다.
+// KNOWN은 지금 비어 있다. 새 줄은 이유와 함께 여기에 더한다.
 const KNOWN = [];
 const ALLOWED = [
   { scene: /^(chat|memory)-/, kind: "overlap", key: /^button\.project-caret\.is-open \| button\.project-select$/,

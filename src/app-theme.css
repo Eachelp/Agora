@@ -19,7 +19,6 @@
   --accent: var(--ui-accent, #173f78);
 
   /* 7색에서 만드는 색 */
-  --surface-strong: var(--surface);
   --surface-muted: color-mix(in srgb, var(--surface) 70%, var(--page));
   --ink-soft: color-mix(in srgb, var(--ink) 82%, var(--muted));
   --line-strong: color-mix(in srgb, var(--ink) 18%, var(--surface));
@@ -104,7 +103,7 @@
   --font-body: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
   --font-display: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
 
-  /* 글자 크기. --font-scale이 1인 기본에서 px 값 그대로이고, 3-E가 이 값 하나로 채팅 전체를 비례해 바꾼다. */
+  /* 글자 크기. --font-scale이 1인 기본에서 px 값 그대로이고, 설정의 글자 크기(크기 ÷ 12)가 이 값 하나로 화면 전체를 비례해 바꾼다. */
   --font-scale: 1;
   --fs-9: calc(9px * var(--font-scale));
   --fs-10: calc(10px * var(--font-scale));
@@ -132,9 +131,7 @@
   --ease: ease;
   --ease-out: ease-out;
 
-  /* 설정 창 글꼴 미리보기 카드: 색은 카드·글자색(7색)을 따르고, 글자 크기만 settings.js가 덮어 쓴다 */
-  --preview-bg: var(--surface);
-  --preview-ink: var(--ink);
+  /* 설정 창 글꼴 미리보기 카드의 글자 크기. settings.js가 덮어 쓴다(색은 --surface·--ink를 그대로 쓴다) */
   --preview-font-size: 12px;
 }
 
