@@ -48,7 +48,6 @@ const { registerProjectChannels } = require("./ipc/channels-projects");
 const { registerWorkflowChannels } = require("./ipc/channels-workflow");
 const { registerMemoryChannels } = require("./ipc/channels-memory");
 const { stopConsolidation } = require("./ipc/channels-consolidate");
-const { registerAnchorMindChannels } = require("./ipc/channels-anchormind");
 const { registerAttachmentChannels } = require("./ipc/channels-attachments");
 const { registerConversationChannels } = require("./ipc/channels-conversation");
 const { registerRoomSettingsChannels } = require("./ipc/channels-room-settings");
@@ -70,8 +69,6 @@ function createChatFeature(options) {
   const { electron, onWindowReady, windowState, windowBackground } = options;
   const { ipcMain, BrowserWindow, shell } = electron;
   const dialog = rememberLastDirectory(electron.dialog);
-  // AnchorMind 기억 애드온의 입구(main.js의 createAnchorMind). 없으면(기존 시험 전부) 기능이 통째로 꺼진다.
-  const anchorMind = options.anchorMind;
 
   // 출력 hard limit은 사용자 설정입니다. 설정이 없거나 0 이하이면 상한 없이 실행합니다.
   // getHardOutputLimitBytes를 주입하지 않으면 상한은 항상 비활성입니다.
@@ -350,7 +347,6 @@ function createChatFeature(options) {
     registerProjectChannels(ctx);
     registerWorkflowChannels(ctx);
     registerMemoryChannels(ctx);
-    registerAnchorMindChannels(ctx);
     registerConversationChannels(ctx);
     registerRoomSettingsChannels(ctx);
     registerAttachmentChannels(ctx);
@@ -492,7 +488,6 @@ function createChatFeature(options) {
     ipcMain,
     dialog,
     shell,
-    anchorMind,
     resolveHardOutputLimit,
     get store() {
       return store;
@@ -582,7 +577,7 @@ function createChatFeature(options) {
     memorySyncChanged: () => ctx.memorySyncChanged(),
     // 앱 안 로그인·로그아웃이 끝난 뒤 main이 CLI 대기열에서 부른다.
     refreshProviderLogin,
-    // 설정 창에서 내장 기억·AnchorMind 전역 스위치를 바꾼 뒤 main이 부른다. 누적 요약이 방식을 따르므로 열린 방의 문맥을
+    // 설정 창에서 내장 기억 전역 스위치를 바꾼 뒤 main이 부른다. 누적 요약이 방식을 따르므로 열린 방의 문맥을
     // 다시 만들고, 프로젝트마다 실효 기억 방식이 실린 목록을 다시 보낸다(설계 9.4).
     refreshMemorySettings() {
       for (const [sessionId] of rooms) ctx.refreshRoomAgents(sessionId);

@@ -97,8 +97,6 @@ function registerWorkflowChannels(ctx) {
         chatId: sourceChatId,
         messageIds,
       });
-      // 사람이 만든 결정은 확정으로 저장된다. 같은 내용의 기록관 후보가 이미 있으면 그 후보가 돌아오므로 상태를 본다.
-      if (decision.status === "confirmed") ctx.rememberDecision(project.id, decision);
       const payload = ctx.sessionsPayload();
       ctx.broadcast("chat:sessions-changed", payload);
       ctx.broadcast("chat:workflow-changed", { projectId: project.id, workflow: ctx.workflowForProject(project.id) });
@@ -167,8 +165,6 @@ function registerWorkflowChannels(ctx) {
           if (current.status === "rejected") workflow.updateDecision(id, { status: "proposed" });
         } else if (current.status === "proposed") {
           workflow.updateDecision(id, { status: action === "reject" ? "rejected" : "confirmed" });
-          // 사람이 확정한 결정만 AnchorMind에 남긴다(거부한 후보는 남기지 않는다).
-          if (action === "approve") ctx.rememberDecision(project.id, current);
         }
       }
       ctx.refreshMemoryForProject(project.id);

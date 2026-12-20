@@ -53,19 +53,8 @@ function registerProjectChannels(ctx) {
         next.defaultPermissionMode = patch.defaultPermissionMode;
       }
       if (typeof patch?.recordAgent === "string") next.recordAgent = patch.recordAgent;
-      if (typeof patch?.anchorMindEnabled === "boolean") {
-        // 미분류는 서로 관계없는 대화가 섞여 AnchorMind 기억 대상에서 뺀다. 읽기 전용은 requireProject가 막는다.
-        if (patch.anchorMindEnabled && projectId === UNCATEGORIZED_PROJECT_ID) {
-          throw new Error("기본 프로젝트(분류되지 않음)에서는 AnchorMind 기억을 켤 수 없습니다.");
-        }
-        next.anchorMindEnabled = patch.anchorMindEnabled;
-        if (patch.anchorMindEnabled) next.memoryOff = false;
-      }
-      // 기억 방식 끔. 끔과 AnchorMind가 함께 켜지지 않게 한쪽을 켜면 다른 쪽을 끈다. 둘 다 켜라고 오면 끔이 이긴다(설계 9.2 진리표 순서).
-      if (typeof patch?.memoryOff === "boolean") {
-        next.memoryOff = patch.memoryOff;
-        if (patch.memoryOff) next.anchorMindEnabled = false;
-      }
+      // 기억 방식 끔(읽기 전용은 requireProject가 막는다).
+      if (typeof patch?.memoryOff === "boolean") next.memoryOff = patch.memoryOff;
       if (patch?.defaultAgents && typeof patch.defaultAgents === "object" && !Array.isArray(patch.defaultAgents)) {
         next.defaultAgents = patch.defaultAgents;
       }

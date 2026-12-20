@@ -52,11 +52,11 @@ class ChatRoom extends EventEmitter {
     // runAgent({agent, prompt, runId, attachments, emitEvent}) => { promise, cancel }
     this.runAgent = options.runAgent;
     this.prepareAgent = options.prepareAgent;
-    // 기억(내장·AnchorMind): recallMemory(text) => Promise<{ block, reason, kind? }> | null. 내장은 kind: "builtin"이다. 동기로 던지거나 reject하면 안 된다(방이 감싸지 않아 그 차례가 말없이 사라진다). 옵션이 없으면 기억 없이 돈다.
+    // 기억: recallMemory(text) => Promise<{ block, reason }> | null. 동기로 던지거나 reject하면 안 된다(방이 감싸지 않아 그 차례가 말없이 사라진다). 옵션이 없으면 기억 없이 돈다.
     this.recallMemory = options.recallMemory || null;
     // 뿌리 사용자 메시지 id → 그 메시지의 recall 약속(부르지 않았으면 null). 같은 뿌리의 다음 차례가 다시 쓴다.
-    this.anchorMemoryRecalls = new Map();
-    this.anchorMemoryNoticed = false;
+    this.memoryRecalls = new Map();
+    this.memoryNoticed = false;
     // AI가 기억을 쓰는 차례의 답 끝에 고른 기억: rememberMemory(items, { messageId, changedFiles? }). changedFiles는 그 차례에 관찰된 변경 파일이다. 기다리지 않고, 동기로 던지면 안 된다(그 차례의 결과가 사라져 지휘 AI의 계획도 읽히지 않는다).
     this.rememberMemory = options.rememberMemory || null;
     // CLI 세션 이어받기(chat/cli-sessions.js의 createCliSessions): plan(promptArgs, ...)·save(agentId, ...). 옵션이 없으면 매번 새 실행이다.
@@ -610,7 +610,7 @@ class ChatRoom extends EventEmitter {
     // 늦게 끝나는 지휘 AI·작업자 프로세스의 결과는 runUnit의 공용 문(§(4))에서 id 불일치로 폐기된다.
     this.mentionCallCounts.clear();
     this.keepCallingCeilingNoticed.clear();
-    this.anchorMemoryRecalls.clear();
+    this.memoryRecalls.clear();
     this.resolveIdleWaiters();
     if (hadApprovals) this.emit("approval-wait");
   }

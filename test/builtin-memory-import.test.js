@@ -84,14 +84,14 @@ function wired(t) {
   const bank = new MemoryStore({ root }).init();
   bank.append(id, { source: "human", title: "사용자 결정", content: "배포는 금요일 오후에만 한다.", id: "e1" });
   bank.append(id, { source: "agent", title: "토론 요약 초안", content: "롤백은 바로 한다.", id: "e2" });
-  const state = { builtin: true, anchorMind: false };
+  const state = { builtin: true };
   const builtinDir = path.join(root, "memory", "builtin");
   // 다시 열면 새 프로세스처럼 이 프로세스의 "들여옴" 표시가 비어 있다.
   const open = () => {
     const store = createMemoryStore({ dir: builtinDir });
     const memory = createProjectMemory({
       store: { readOnly: false, readMeta: () => ({ projectId: id }) }, projectIdForMeta: (meta) => meta.projectId,
-      options: { builtinMemoryOn: () => state.builtin }, anchorMind: { status: () => ({ enabled: state.anchorMind }) },
+      options: { builtinMemoryOn: () => state.builtin },
       ensureProjectStore: () => projects, ensureMemoryStore: () => bank, ensureBuiltinMemory: () => store,
     });
     return { store, memory };
@@ -145,13 +145,13 @@ test("내장 프로젝트의 첫 recall이 .md를 들여오고 다시 열어도 
   assert.equal(again.store.list(app.scope).length, 2);
 });
 
-test("AnchorMind·끔 프로젝트는 들여오지 않고 폴더도 만들지 않으며, 내장이 되면 그때 들여온다", (t) => {
+test("끔 프로젝트와 내장 전역 꺼짐은 들여오지 않고 폴더도 만들지 않으며, 내장이 되면 그때 들여온다", (t) => {
   const app = wired(t);
   const { store, memory } = app.open();
-  // AnchorMind, 끔, 내장 전역 꺼짐 순이다.
-  for (const [patch, builtin] of [[{ anchorMindEnabled: true }, true], [{ anchorMindEnabled: false, memoryOff: true }, true], [{ memoryOff: false }, false]]) {
+  // 끔, 내장 전역 꺼짐 순이다.
+  for (const [patch, builtin] of [[{ memoryOff: true }, true], [{ memoryOff: false }, false]]) {
     app.projects.updateProject(app.id, patch);
-    Object.assign(app.state, { anchorMind: true, builtin });
+    Object.assign(app.state, { builtin });
     assert.deepEqual(memory.builtinScopeOf(app.id), { store, scope: app.scope });
     assert.deepEqual(store.list(app.scope), []);
     assert.equal(fs.existsSync(app.builtinDir), false);

@@ -78,8 +78,6 @@ function createRooms(ctx) {
       permissionMode: meta?.permissionMode || "chat",
       workspace: canonicalWorkspaceForMeta(meta),
       projectContext: project?.context || "",
-      // 누적 요약(Memory Bank 꼬리)은 AnchorMind 프로젝트만 싣는다(설계 8.1). 내장·끔에는 없다.
-      memoryContext: memory && project && ctx.memoryModeOf(project.id) === "anchormind" ? memory.readForPrompt(project.id) : "",
       rulesContext: memory && project ? memory.readRules(project.id) : "",
       workflowContext: project ? ctx.buildWorkflowContext(project.id) : "",
       orchestrator: meta?.orchestrator || { enabled: false, leadId: null },
@@ -110,8 +108,8 @@ function createRooms(ctx) {
       initialQuestions: ctx.store.readUserQuestions(sessionId),
       // 설정 스위치가 없으면 옵션 자체를 넘기지 않는다(기존 시험의 방은 그대로).
       ...(ctx.options.cliSessionsOn ? { cliSessions: createCliSessions({ store: ctx.store, roomId: sessionId, isOn: ctx.options.cliSessionsOn }) } : {}),
-      // 입구도 내장 기억 스위치도 없으면 옵션 자체를 넘기지 않는다(기존 시험의 방은 그대로). 방식은 부를 때마다 고른다(설계 9.3).
-      ...(ctx.anchorMind || ctx.options.builtinMemoryOn ? {
+      // 내장 기억 스위치가 없으면 옵션 자체를 넘기지 않는다(기존 시험의 방은 그대로). 방식은 부를 때마다 고른다(설계 9.3).
+      ...(ctx.options.builtinMemoryOn ? {
         recallMemory: (text) => ctx.recallMemoryFor(sessionId, text),
         rememberMemory: (items, { messageId, changedFiles }) => ctx.rememberMemoryFor(sessionId, items, messageId, changedFiles),
         // 방은 전역 스위치·프로젝트 칸을 모른다. 토론이 받아 둔 기억을 쓰기 전에 지금도 기억을 쓰는 방인지 묻는 데 쓴다.
@@ -274,8 +272,6 @@ function createRooms(ctx) {
     const room = getRoom(sessionId);
     const meta = ctx.store?.readMeta(sessionId);
     if (!room || !meta) return null;
-    // 기억을 쓰는 방을 열면 AnchorMind를 미리 깨운다. 처음 켜는 데 7~26초가 걸려 차례는 기다리지 않는다.
-    if (ctx.anchorMindProject(meta.projectId)) ctx.anchorMind.ensureStarted();
     return {
       meta: publicMeta(meta),
       agents: room.publicAgents(),

@@ -6,7 +6,7 @@
 const { sharesTopicTerm } = require("./terms");
 
 // 내장 기억을 쓰는 차례의 안내문(설계 4.3). 머리·유형·최대 줄 수는 control-output.js의 parseRememberLines가, 칸은
-// splitRememberFields가 읽는 것과 같아야 한다. AnchorMind 차례는 chat-prompt.js의 ANCHOR_REMEMBER_LINES를 그대로 쓴다.
+// splitRememberFields가 읽는 것과 같아야 한다.
 const REMEMBER_GUIDE = [
   "- 이번 답에서 새로 정해지거나 확인된 것 가운데 다음 대화에서도 필요할 것이 있으면 답 **맨 끝**에 `REMEMBER: <유형> | <내용>` 줄로 남기세요(최대 2줄). 대부분의 답에는 남길 것이 없으며, 그때는 쓰지 마세요.",
   "- 유형은 사실·결정·절차·에러·선호 가운데 하나입니다. 내용은 이 대화를 모르는 사람도 알아들을 수 있게 300자 안의 한 문장으로 쓰세요.",

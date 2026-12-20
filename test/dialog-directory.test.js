@@ -46,3 +46,25 @@ test("저장 대화 상자는 부모 창과 옵션을 그대로 넘기고 결과
   assert.equal(await dialog.showSaveDialog(parent, options), answer);
   assert.deepEqual(calls, [[parent, options]]);
 });
+
+// 설정 창의 선택 기능(기억 동기화 폴더)이 폴더를 고를 때는 설정 창을 부모로 쓴다(main.js의 registerOptionalChannels).
+test("폴더 고르기는 부모 창을 받아 대화 상자에 넘기고, 안 주면 채팅 창을 쓴다", async (t) => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "agora-dialog-parent-")));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const parents = [];
+  const feature = createChatFeature({
+    electron: {
+      ipcMain: { handle() {}, on() {} },
+      dialog: { async showOpenDialog(parent) { parents.push(parent); return { canceled: true, filePaths: [] }; } },
+      BrowserWindow: class BrowserWindow {},
+      shell: {},
+    },
+    storeRoot: root,
+    capabilities: { defs: [], getRecord: () => null, discover: async () => [] },
+  });
+  const settingsWindow = { settingsWindow: true };
+  assert.equal(await feature.chooseWorkspace("제목", settingsWindow), null);
+  assert.equal(await feature.chooseWorkspace("제목"), null);
+  assert.equal(parents[0], settingsWindow);
+  assert.notEqual(parents[1], settingsWindow);
+});

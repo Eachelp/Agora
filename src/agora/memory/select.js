@@ -168,7 +168,7 @@ function renderMemoryBlock(picked, workChanged = new Set()) {
     for (const { record: r } of items) {
       const day = new Date(r.createdAt);
       const date = `${day.getFullYear()}-${pad(day.getMonth() + 1)}-${pad(day.getDate())}`;
-      // ={3,}는 ==로 바꿔 구획 표지를 흉내 내지 못하게 한다(anchormind-client.js:107과 같다).
+      // ={3,}는 ==로 바꿔 구획 표지를 흉내 내지 못하게 한다.
       lines.push(`- [${TYPE_LABEL[r.type]} · ${TRUST_LABEL[r.trust]} · ${date} · #${r.id.slice(0, 8)}] ${r.text.replace(/={3,}/g, "==")}${workChanged.has(r.id) ? " (관련 파일이 그 뒤 바뀜)" : ""}`);
     }
   }

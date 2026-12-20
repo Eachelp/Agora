@@ -83,7 +83,7 @@ test("첫 차례는 전체 프롬프트로 새 세션을 만들고, 답이 기�
     agentMsg("m3", "codex", "다른 참가자의 말"),
     user("m4", "둘째 질문", { skills: [{ block: "=== 스킬 지침 ===" }] }),
   ];
-  const p2 = plan(sessions, second, { anchorMemoryContext: "- [결정] 한국어로 쓴다", memoryKind: "builtin" });
+  const p2 = plan(sessions, second, { memoryBlock: "- [결정] 한국어로 쓴다" });
   assert.equal(p2.resume.sessionId, SESSION);
   const delta = p2.resume.prompt;
   assert.match(delta, /\[@codex\] 다른 참가자의 말/, "그 사이 다른 참가자의 발언");

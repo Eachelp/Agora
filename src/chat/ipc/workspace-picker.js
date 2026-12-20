@@ -1,6 +1,6 @@
 "use strict";
 
-// 작업 폴더 고르기 대화 상자. 프로젝트·대화 설정 채널과 설정 창(AnchorMind 폴더 고르기)이 쓴다.
+// 작업 폴더 고르기 대화 상자. 프로젝트·대화 설정 채널과 설정 창(선택 기능의 폴더 고르기)이 쓴다.
 // ctx는 createChatFeature(chat-ipc.js)가 넘기는 공용 상태와 함수다. let 상태는 접근자라 늘 지금 값을 읽는다.
 
 const fs = require("node:fs");

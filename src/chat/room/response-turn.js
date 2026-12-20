@@ -32,20 +32,20 @@ function stripEmoticonTags(value) {
     .trim();
 }
 
-// 기억(내장·AnchorMind): 차례가 시작할 때 그 사용자 메시지의 recall 결과를 기다리는 최대 시간. 넘으면 그 차례는 기억 없이 간다.
-const ANCHOR_MEMORY_WAIT_MS = 3000;
+// 기억: 차례가 시작할 때 그 사용자 메시지의 recall 결과를 기다리는 최대 시간. 넘으면 그 차례는 기억 없이 간다.
+const MEMORY_WAIT_MS = 3000;
 // ponytail: 방이 recall 약속을 들고 있는 뿌리 메시지 수. 방은 앱이 켜져 있는 동안 닫히지 않아 가장 오래된 뿌리부터 버린다.
 // 그사이 새 뿌리가 50개 넘게 생긴 아주 긴 오케스트레이션은 다음 차례에 recall을 한 번 더 한다(문제가 되면 진행 중인 오케스트레이션의 뿌리를 고정한다).
-const ANCHOR_MEMORY_ROOTS = 50;
+const MEMORY_ROOTS = 50;
 
-// recall 약속을 최대 ANCHOR_MEMORY_WAIT_MS만 기다린다(약속은 reject하지 않는다). 늦게 온 결과는 방의 캐시에 남아 같은 뿌리의 다음 차례가 쓴다.
-function waitAnchorMemory(pending) {
+// recall 약속을 최대 MEMORY_WAIT_MS만 기다린다(약속은 reject하지 않는다). 늦게 온 결과는 방의 캐시에 남아 같은 뿌리의 다음 차례가 쓴다.
+function waitMemory(pending) {
   let timer;
   const late = new Promise((resolve) => {
     timer = setTimeout(() => resolve({
       block: "",
-      reason: `AnchorMind 기억을 ${ANCHOR_MEMORY_WAIT_MS / 1000}초 안에 받지 못했습니다.`,
-    }), ANCHOR_MEMORY_WAIT_MS);
+      reason: `기억을 ${MEMORY_WAIT_MS / 1000}초 안에 받지 못했습니다.`,
+    }), MEMORY_WAIT_MS);
     if (typeof timer.unref === "function") timer.unref();
   });
   return Promise.race([pending, late]).finally(() => clearTimeout(timer));
@@ -74,27 +74,27 @@ class ResponseTurnMethods {
     return [...base, ...extra].filter((message) => message.authorType !== "system" && !message.error);
   }
 
-  // 이 차례에 붙일 기억 약속(내장·AnchorMind, 없으면 null). recall은 뿌리(이 차례를 일으킨 사용자 메시지)마다 처음 온 차례가 한 번만
+  // 이 차례에 붙일 기억 약속(없으면 null). recall은 뿌리(이 차례를 일으킨 사용자 메시지)마다 처음 온 차례가 한 번만
   // 시작하고(갈아끼워지거나 중지돼 시작하지 못한 메시지는 부르지 않는다), 같은 뿌리의 다음 차례는 그 약속을 다시 쓴다. 작업자의
   // turnRootId는 지휘 AI 답이라(scheduleStage) 오케스트레이션의 뿌리로 찾는다. 토론 참가자 차례는 뿌리가 없어 토론의 주제 메시지를 뿌리로 삼는다:
   // 그 메시지로 이미 받은 recall이 있으면 다시 쓰고, 없으면 토론 전체가 한 번만 부른다. 기록관·결론 종합·쉽게 설명·전달 차례는 뿌리가 없어 기억이 없다.
   // 토론은 새 메시지 없이도 언제든 열 수 있어서 토론 차례는 받아 둔 약속을 꺼내기 전에 지금도 기억을 쓰는 방인지 먼저 본다(끈 뒤에 연 토론이 옛 기억을 쓰지 않게).
   // 약속은 지우지 않는다: 다시 켜면 다시 쓰고, 끈 채 보낸 메시지의 null도 그대로라 그 뒤에 켜도 새 메시지 전까지는 기억이 없다. 한 메시지로 이어지는 다른 차례는 끈 뒤에도 받은 기억을 쓴다(끄기는 다음 메시지부터).
-  anchorMemoryFor(context) {
+  memoryFor(context) {
     if (!this.recallMemory) return null;
     const rootId = context.orchestration?.role === "worker"
       ? this.orchestration?.rootMessageId
       : context.turnRootId || context.discussion?.topicMessageId;
     if (!rootId) return null;
     if (context.discussion && this.memoryOn && !this.memoryOn()) return null;
-    if (!this.anchorMemoryRecalls.has(rootId)) {
+    if (!this.memoryRecalls.has(rootId)) {
       const root = this.messages.find((message) => message.id === rootId);
       // 글이 있는 사용자 메시지만 질의가 된다(첨부만 보낸 빈 글은 아니다). 사용자 메시지가 없는 방의 토론은 첫 메시지(시스템·AI 글)를
       // 주제 메시지로 삼아 뿌리가 사용자 글이 아닐 수 있다. 부르지 않은 뿌리도 null로 적어 둔다.
-      this.anchorMemoryRecalls.set(rootId, root?.authorType === "user" && root.text ? this.recallMemory(root.text) : null);
-      if (this.anchorMemoryRecalls.size > ANCHOR_MEMORY_ROOTS) this.anchorMemoryRecalls.delete(this.anchorMemoryRecalls.keys().next().value);
+      this.memoryRecalls.set(rootId, root?.authorType === "user" && root.text ? this.recallMemory(root.text) : null);
+      if (this.memoryRecalls.size > MEMORY_ROOTS) this.memoryRecalls.delete(this.memoryRecalls.keys().next().value);
     }
-    return this.anchorMemoryRecalls.get(rootId);
+    return this.memoryRecalls.get(rootId);
   }
 
   async respond(agent, context = {}, generation = this.generation) {
@@ -110,20 +110,18 @@ class ResponseTurnMethods {
     if (!turn) return;
     agent = turn.agent;
     const { responseAgentMeta, orchestrationRole, questionPurpose, questionToolPossible } = turn;
-    // 기억을 쓰는 차례(내장·AnchorMind)만 여기서 최대 3초 기다린다(내장은 이미 풀린 약속이라 바로 지나간다). 쓰지 않는 차례(null)는 await 없이 지나가 지금과 같은 순간에 시작한다.
-    let anchorMemoryContext = "";
-    const memoryPending = this.anchorMemoryFor(context);
+    // 기억을 쓰는 차례만 여기서 최대 3초 기다린다(이미 풀린 약속이면 바로 지나간다). 쓰지 않는 차례(null)는 await 없이 지나가 지금과 같은 순간에 시작한다.
+    let memoryBlock = "";
+    const memoryPending = this.memoryFor(context);
     if (memoryPending) {
-      const memory = await waitAnchorMemory(memoryPending);
+      const memory = await waitMemory(memoryPending);
       // 기다리는 사이 세대가 바뀌었거나(중지·잠깐·초기화) 오케스트레이션이 끝났으면 시작하지 않는다. run-start 전이라 거둘 초안이 없다.
       if (generation !== this.generation) return;
       if (context.orchestration && this.orchestration?.id !== context.orchestration.id) return;
       // 이유는 실패가 이어지는 동안 한 번만 알리고, 기억을 받으면(관련 기억이 없었어도) 다음 실패 때 다시 알린다(chat-ipc saveFailureNoticed와 같은 규칙).
-      if (memory.reason && !this.anchorMemoryNoticed) this.appendSystem(`${memory.reason} 기억 없이 진행합니다.`);
-      this.anchorMemoryNoticed = Boolean(memory.reason);
-      anchorMemoryContext = memory.block;
-      // 내장 기억은 결과에 kind: "builtin"을 단다(설계 8.4). 빌더가 블록 머리와 안내문을 그 방식의 것으로 쓴다.
-      turn.memoryKind = memory.kind;
+      if (memory.reason && !this.memoryNoticed) this.appendSystem(`${memory.reason} 기억 없이 진행합니다.`);
+      this.memoryNoticed = Boolean(memory.reason);
+      memoryBlock = memory.block;
     }
     // 기억을 쓰는 차례(작업자는 빼고)는 오래 남길 것을 답 끝 REMEMBER 줄로 고르게 하고 그 줄을 읽어 넘긴다. 토론 발언은 확정된 사실이 아니라 주장이라
     // 기억을 읽기만 하고 저장하지 않는다(토론의 결과는 기록관 요약이 맡는다). 쓰지 않는 차례는 지금과 같다.
@@ -131,7 +129,7 @@ class ResponseTurnMethods {
     let prompt;
     let buildPrompt;
     try {
-      buildPrompt = this.turnPromptBuilder(turn, context, anchorMemoryContext);
+      buildPrompt = this.turnPromptBuilder(turn, context, memoryBlock);
       prompt = buildPrompt(questionToolPossible);
     } catch (error) {
       const stopReason = error?.code || "PROMPT_BUILD_FAILED";
@@ -172,7 +170,7 @@ class ResponseTurnMethods {
         }
         // 일반 대화의 Claude는 앞 차례의 CLI 세션을 이어받는다(승인 뒤 재실행은 늘 새 실행). 계획의 전체 프롬프트가 이 차례의 프롬프트다.
         const cliSession = approvedRetry ? null : this.cliSessions?.plan(
-          this.turnPromptArgs(turn, context, anchorMemoryContext, Boolean(questionHandle)),
+          this.turnPromptArgs(turn, context, memoryBlock, Boolean(questionHandle)),
           { rawMessages: this.messages, workspace: this.meta.workspace }
         ) || null;
         if (cliSession) runPrompt = cliSession.prompt;
@@ -315,13 +313,13 @@ class ResponseTurnMethods {
 
   // 프롬프트 조립: 질문 도구를 붙이는지(userQuestionTool)만 달리해 다시 만들 수 있게 함수로 돌려준다.
   // 대화 기록·참가자·지휘 AI는 부를 때 읽는다.
-  turnPromptBuilder(turn, context, anchorMemoryContext) {
-    return (userQuestionTool) => buildAgentPrompt(this.turnPromptArgs(turn, context, anchorMemoryContext, userQuestionTool));
+  turnPromptBuilder(turn, context, memoryBlock) {
+    return (userQuestionTool) => buildAgentPrompt(this.turnPromptArgs(turn, context, memoryBlock, userQuestionTool));
   }
 
   // buildAgentPrompt에 넘길 값. CLI 세션 이어받기 계획(chat/cli-sessions.js)도 같은 값을 쓴다.
-  turnPromptArgs(turn, context, anchorMemoryContext, userQuestionTool) {
-    const { agent, permissionMode, mentionDepth, orchestrationRole, leadReadOnly, leadCanCallSelf, rememberable, memoryKind } = turn;
+  turnPromptArgs(turn, context, memoryBlock, userQuestionTool) {
+    const { agent, permissionMode, mentionDepth, orchestrationRole, leadReadOnly, leadCanCallSelf, rememberable } = turn;
     return {
       agent,
       agents: this.enabledAgents(),
@@ -329,10 +327,8 @@ class ResponseTurnMethods {
       maxMessages: this.maxPromptMessages,
       permissionMode,
       projectContext: this.meta.projectContext,
-      memoryContext: this.meta.memoryContext,
-      anchorMemoryContext,
-      anchorMemoryRemember: rememberable,
-      memoryKind,
+      memoryBlock,
+      memoryRemember: rememberable,
       rulesContext: this.meta.rulesContext,
       workflowContext: this.meta.workflowContext,
       discussion: context.discussion || null,

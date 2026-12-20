@@ -16,7 +16,7 @@
 
 const crypto = require("node:crypto");
 const { SESSION_ID_PATTERN } = require("./chat-argv");
-const { MEMORY_FRAMES, DEFAULT_MAX_MESSAGES, buildAgentPrompt, broadcastLine, speakerLabel, attachmentSuffix } = require("./chat-prompt");
+const { MEMORY_FRAME, DEFAULT_MAX_MESSAGES, buildAgentPrompt, broadcastLine, speakerLabel, attachmentSuffix } = require("./chat-prompt");
 
 const RESUMABLE_PROVIDERS = new Set(["claude"]);
 // 이어받기를 실패로 보고 전체 프롬프트로 다시 돌리면 안 되는 결과: 사용자가 멈췄거나, 승인·한도·시간·출력 상한 같은 다시 해도 같은 이유이거나, 이미 화면에 글이 나간 것.
@@ -30,9 +30,9 @@ const hashOf = (text) => crypto.createHash("sha256").update(text).digest("hex").
 // 이어받은 차례의 프롬프트: 세션이 이미 아는 머리는 빼고, 그 뒤의 메시지(사용자의 새 글, 그 사이 다른 참가자의 발언), 이번 차례에 고른 기억, 스킬 지침만 싣는다.
 function resumePrompt(args, list, delta) {
   const lines = ["=== 이어받은 대화 ===", "이 대화는 앞서 받은 참가자·규칙·프로젝트 맥락 그대로 이어집니다. 아래는 그 뒤에 새로 생긴 내용입니다."];
-  const memory = String(args.anchorMemoryContext || "").trim();
+  const memory = String(args.memoryBlock || "").trim();
   if (memory) {
-    const [head, notice, end] = MEMORY_FRAMES[args.memoryKind === "builtin" ? "builtin" : "anchormind"];
+    const [head, notice, end] = MEMORY_FRAME;
     lines.push("", head, notice, memory, end);
   }
   const agentsById = new Map(args.agents.map((entry) => [entry.id, entry]));
@@ -74,7 +74,7 @@ function createCliSessions({ store, roomId, isOn }) {
     // 자동 승인은 프롬프트 머리에 안 보이지만 실행 인자를 바꾸므로 지문에 넣는다. 쓰기 모드에서만 실제로 닿는 값(run-agent의 effectiveAutoApprove)만 센다.
     const autoApprove = args.permissionMode === "workspace-write" && Boolean(agent.autoApprove);
     const fingerprint = hashOf([
-      buildAgentPrompt({ ...args, messages: [], anchorMemoryContext: "", broadcast: null }), agent.model, agent.effort, workspace, autoApprove,
+      buildAgentPrompt({ ...args, messages: [], memoryBlock: "", broadcast: null }), agent.model, agent.effort, workspace, autoApprove,
     ].map(String).join("\0"));
     let entry = null;
     try {
