@@ -115,6 +115,9 @@ function writeSettings(patch) {
   writeSettingsFile(getSettingsPath(), patch);
 }
 
+// 내장 기억 전역 스위치(settings.json의 builtinMemory, 없으면 켜짐). 부를 때마다 읽어 설정 저장이 바로 반영된다.
+const builtinMemoryOn = () => readSettings().builtinMemory !== false;
+
 // 새 버전 알림: 하루 한 번 최신 릴리스 번호만 조회한다(설정 updateCheck, 기본 켬).
 const appUpdates = createAppUpdates({ currentVersion: app.getVersion(), readSettings, writeSettings, Notification, shell, onChange: () => refreshTrayMenu() });
 
@@ -145,8 +148,7 @@ const chatFeature = createChatFeature({
     return Number.isFinite(megabytes) && megabytes > 0 ? Math.floor(megabytes * 1024 * 1024) : null;
   },
   geminiApi,
-  // 내장 기억 전역 스위치(settings.json의 builtinMemory, 없으면 켜짐). 부를 때마다 읽어 설정 저장이 바로 반영된다.
-  builtinMemoryOn: () => readSettings().builtinMemory !== false,
+  builtinMemoryOn,
   // 채팅 창이 뒤에 있을 때의 OS 알림·깜박임 스위치(settings.json의 chatAttention, 없으면 켜짐). 사이드바 표시는 이 스위치와 무관하다.
   chatAttentionOn: () => readSettings().chatAttention !== false,
   // 일반 대화의 Claude가 CLI 세션을 이어받는 스위치(settings.json의 chatCliSessions, 없으면 켜짐). 끄면 지금처럼 매번 새 실행이다.
@@ -368,7 +370,6 @@ function registerIpcHandlers() {
     if (optional.error) return { ok: false, error: optional.error };
     Object.assign(patch, optional.patch);
     // 설정 창은 내장 기억 스위치를 늘 보낸다. 보낸 칸이 아니라 실효 값이 바뀐 때만 채팅 쪽을 맞춘다(설계 9.4).
-    const builtinMemoryOn = () => readSettings().builtinMemory !== false;
     const memoryBefore = builtinMemoryOn();
 
     // 글꼴 목록은 글꼴을 바꾼 저장에서만 조회한다 — 조회가 느리거나 계속 실패하는 PC에서 테마·자동 실행
@@ -404,7 +405,7 @@ function registerIpcHandlers() {
     if (patch.colorScheme) applyColorScheme(nativeTheme, patch.colorScheme);
     sendAppearanceToWindows();
     refreshTrayMenu();
-    // 기억 방식이 바뀌었으면 열린 방의 문맥(누적 요약)과 프로젝트 목록의 기억 방식을 맞춘다.
+    // 기억 방식이 바뀌었으면 프로젝트 목록의 기억 방식을 맞춘다.
     if (builtinMemoryOn() !== memoryBefore) chatFeature.refreshMemorySettings();
     // 기억 동기화 폴더가 켜졌거나 바뀌었으면 한 번 동기화한다.
     chatFeature.memorySyncChanged();

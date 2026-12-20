@@ -99,7 +99,6 @@ test("프로젝트 설정: '기억 방식'은 내장·끔이고, 바꿨을 때�
 // 프로젝트 기록 팝오버를 실제 chat.js 구간으로 연다.
 // box는 팝오버가 화면에서 차지하는 자리(getBoundingClientRect)다. 시험이 바꿔 탭이 자라는 것을 흉내 낸다.
 function loadWorkflow(project, { box = { top: 72, bottom: 700 } } = {}) {
-  const reads = [];
   const ui = load([rendererDeclarations(
     "WORKFLOW_STATUS_LABELS", "workflowAgentLabel", "workflowTextarea", "makeDeliveryBadge", "liftPopoverIntoView",
     "workflowView", "workflowResume", "refreshWorkflowPopover", "openWorkflowPopover"
@@ -109,12 +108,11 @@ function loadWorkflow(project, { box = { top: 72, bottom: 700 } } = {}) {
     confirmInApp: async () => true,
     window: { innerHeight: 760, chatApi: {
       rulesRead: async () => ({ rules: "", history: "" }),
-      memoryRead: async (projectId) => { reads.push(projectId); return { content: "" }; },
     } },
   });
   ui.popover.getBoundingClientRect = () => box;
   ui.openWorkflowPopover({ getBoundingClientRect: () => ({}) });
-  return { ui, box, reads };
+  return { ui, box };
 }
 
 test("프로젝트 기록: 탭은 개요·규칙, 기억, 결정, 작업이고, 개요·규칙 탭에 누적 요약 절은 없다", async () => {
@@ -123,7 +121,6 @@ test("프로젝트 기록: 탭은 개요·규칙, 기억, 결정, 작업이고, 
     await settle();
     assert.deepEqual(view.ui.popover.byClass("workflow-tab-button").map((tab) => tab.textContent), ["개요·규칙", "기억", "결정", "작업"]);
     assert.equal(view.ui.popover.findAll((node) => node.tagName === "SECTION" && node.textContent.startsWith("누적 요약")).length, 0);
-    assert.deepEqual(view.reads, [], "Memory Bank를 읽지 않는다");
   }
 });
 

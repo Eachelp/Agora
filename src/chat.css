@@ -3287,11 +3287,6 @@ textarea:focus-visible {
   background: var(--surface);
 }
 
-.memory-preview {
-  color: var(--muted);
-  background: var(--page);
-}
-
 .project-workspace-field {
   display: flex;
   align-items: center;
@@ -3360,25 +3355,6 @@ textarea:focus-visible {
 
 .workflow-section > strong {
   font-size: var(--fs-12);
-}
-
-.workflow-section .project-context-input {
-  width: 100%;
-  max-width: none;
-  font-size: var(--fs-11-5);
-  line-height: 1.55;
-}
-
-.workflow-section .memory-preview {
-  min-height: 120px;
-}
-
-.workflow-field-label {
-  margin: 2px 0 0;
-  font-size: var(--fs-10-5);
-  font-weight: 600;
-  color: var(--muted);
-  letter-spacing: 0.01em;
 }
 
 .workflow-count {
@@ -3491,16 +3467,6 @@ textarea:focus-visible {
 .workflow-delivery-badge.is-always {
   background: var(--ok-soft);
   color: var(--ok-ink);
-}
-
-.workflow-delivery-badge.is-partial {
-  background: var(--badge-warn-bg);
-  color: var(--badge-warn-ink);
-}
-
-.workflow-delivery-badge.is-none {
-  background: var(--badge-none-bg);
-  color: var(--badge-none-ink);
 }
 
 .workflow-proposal-actions {

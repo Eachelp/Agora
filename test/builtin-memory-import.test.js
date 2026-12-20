@@ -82,8 +82,7 @@ function wired(t) {
   const projects = new ProjectStore({ root }).init();
   const { id } = projects.createProject({ name: "배포" });
   const bank = new MemoryStore({ root }).init();
-  bank.append(id, { source: "human", title: "사용자 결정", content: "배포는 금요일 오후에만 한다.", id: "e1" });
-  bank.append(id, { source: "agent", title: "토론 요약 초안", content: "롤백은 바로 한다.", id: "e2" });
+  fs.writeFileSync(bank.projectPath(id), HEAD + entry("사용자 결정", "e1", true, "배포는 금요일 오후에만 한다.") + entry("토론 요약 초안", "e2", false, "롤백은 바로 한다."));
   const state = { builtin: true };
   const builtinDir = path.join(root, "memory", "builtin");
   // 다시 열면 새 프로세스처럼 이 프로세스의 "들여옴" 표시가 비어 있다.

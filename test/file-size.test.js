@@ -20,7 +20,7 @@ const LIMITS = Object.freeze({
 });
 // CSS는 기본 상한 없이 지금 줄 수로 못 박는다(chat.css 하나가 4천 줄을 넘는다). 늘리기 전에 나눌 자리를 찾는다.
 const CSS_LIMITS = Object.freeze({
-  "src/chat.css": 4177,
+  "src/chat.css": 4136,
 });
 
 function sourceFiles(dir = path.join(ROOT, "src"), found = []) {

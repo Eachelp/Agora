@@ -18,8 +18,6 @@ const INVOKE = Object.freeze({
   PROJECTS_WORKSPACE_CHOOSE: "chat:projects:workspace:choose",
   WORKSPACE_PICK: "chat:workspace:pick",
   PROJECTS_WORKSPACE_CLEAR: "chat:projects:workspace:clear",
-  MEMORY_READ: "chat:memory:read",
-  MEMORY_APPEND: "chat:memory:append",
   RULES_READ: "chat:memory:rules:read",
   RULES_SAVE: "chat:memory:rules:save",
   MEMORIES_LIST: "chat:memories:list",
@@ -117,9 +115,6 @@ contextBridge.exposeInMainWorld("chatApi", {
     ipcRenderer.invoke(INVOKE.PROJECTS_WORKSPACE_CHOOSE, { projectId }),
   projectsWorkspaceClear: (projectId) =>
     ipcRenderer.invoke(INVOKE.PROJECTS_WORKSPACE_CLEAR, { projectId }),
-  memoryRead: (projectId) => ipcRenderer.invoke(INVOKE.MEMORY_READ, { projectId }),
-  memoryAppend: (projectId, content, title) =>
-    ipcRenderer.invoke(INVOKE.MEMORY_APPEND, { projectId, content, title }),
   rulesRead: (projectId) => ipcRenderer.invoke(INVOKE.RULES_READ, { projectId }),
   rulesSave: (projectId, content) => ipcRenderer.invoke(INVOKE.RULES_SAVE, { projectId, content }),
   // 내장 기억. scope는 "project"(이 프로젝트)나 "user"(내 기억)이고, patch는 { type?, text?, pinned? }다.

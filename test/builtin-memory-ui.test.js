@@ -46,7 +46,7 @@ function load(globals) {
   };
   vm.createContext(context);
   vm.runInContext([
-    rendererDeclarations("call", "liftPopoverIntoView", "MEMORY_TYPE_LABELS", "MEMORY_MAX_CHARS", "workflowTextarea", ...MEMORY_NAMES),
+    rendererDeclarations("call", "liftPopoverIntoView", "workflowTextarea", ...MEMORY_NAMES),
     section("function stripMarkdown(", "// 클릭하면 클립보드에 넣고"),
   ].join("\n"), context);
   return context;

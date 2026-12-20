@@ -97,7 +97,8 @@ test("1·2. 옛 칸이 있는 프로젝트도 앱이 켜지고 목록에는 내�
 
 test("4. 앱은 AnchorMind 서버를 켜거나 끄는 코드도, 그 채널과 모듈도 갖지 않는다", () => {
   const main = readSource("src/main.js");
-  assert.doesNotMatch(main, /createAnchorMind|stopOnQuitSync|settings:anchormind|chat:anchormind-status/i);
+  // main.js에 AnchorMind라는 말이 한 번도 없다: 설정 저장이 옛 anchorMind 칸을 읽거나 쓰거나 지우는 코드도 없다(불변식 1).
+  assert.doesNotMatch(main, /anchormind/i);
   assert.doesNotMatch(readSource("src/settings.js") + readSource("src/settings.html") + readSource("src/chat-preload.js"), /anchormind/i);
   for (const gone of ["src/agora/anchormind-client.js", "src/agora/anchormind-process.js", "src/chat/ipc/channels-anchormind.js", "src/renderer/chat/anchormind.js"]) {
     assert.equal(fs.existsSync(path.join(__dirname, "..", gone)), false, gone);

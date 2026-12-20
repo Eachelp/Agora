@@ -16,19 +16,10 @@ function workflowTextarea(placeholder, rows = 3) {
   return input;
 }
 
-function makeDeliveryBadge(kind) {
+function makeDeliveryBadge() {
   const badge = document.createElement("span");
-  badge.className = "workflow-delivery-badge";
-  if (kind === "always") {
-    badge.classList.add("is-always");
-    badge.textContent = "항상 전달";
-  } else if (kind === "partial") {
-    badge.classList.add("is-partial");
-    badge.textContent = "최근 것만 전달";
-  } else {
-    badge.classList.add("is-none");
-    badge.textContent = "전달 안 함";
-  }
+  badge.className = "workflow-delivery-badge is-always";
+  badge.textContent = "항상 전달";
   return badge;
 }
 
@@ -91,7 +82,7 @@ function openWorkflowPopover(anchor) {
     const overviewTitle = document.createElement("strong");
     overviewTitle.append(
       document.createTextNode("프로젝트 개요 "),
-      makeDeliveryBadge("always")
+      makeDeliveryBadge()
     );
     const overviewHint = document.createElement("p");
     overviewHint.className = "popover-hint";
@@ -105,7 +96,7 @@ function openWorkflowPopover(anchor) {
     const rulesTitle = document.createElement("strong");
     rulesTitle.append(
       document.createTextNode("현재 규칙 "),
-      makeDeliveryBadge("always")
+      makeDeliveryBadge()
     );
     const rulesHint = document.createElement("p");
     rulesHint.className = "popover-hint";

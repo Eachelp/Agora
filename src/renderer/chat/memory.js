@@ -12,6 +12,16 @@ function memoryPinHint() {
   return "고정한 기억만 질문과 상관없이 늘 실립니다";
 }
 
+// 기억 유형. 사람이 고르는 것은 다섯 가지이고, summary(요약)는 기록 담당만 남겨 목록에서 보이기만 한다.
+function memoryTypeLabels() {
+  return { fact: "사실", decision: "결정", procedure: "절차", error: "에러", preference: "선호", summary: "요약" };
+}
+
+// 내장 기억은 기억 한 건을 300자에서 잘라 저장한다(store.js TEXT_LIMIT). 화면도 그 길이까지만 받는다.
+function memoryMaxChars() {
+  return 300;
+}
+
 // [기억하기]는 이 프로젝트의 기억 방식이 끔이 아닐 때만 보인다. 메시지는 다시 그리지 않으므로 목록에 표시를 달아 CSS가 켜고 끈다.
 function renderMemoryButtons() {
   const mode = activeProjectEntry()?.memoryMode;
@@ -39,7 +49,7 @@ function memoryBadge(label, pinned = false) {
 // 유형 선택 상자와 내용 칸. 요약(summary)은 사람이 고르는 유형이 아니라 상자에 넣지 않는다.
 function memoryFields(type, text, rows) {
   const select = document.createElement("select");
-  for (const [value, label] of Object.entries(MEMORY_TYPE_LABELS)) {
+  for (const [value, label] of Object.entries(memoryTypeLabels())) {
     if (value === "summary") continue;
     const option = document.createElement("option");
     option.value = value;
@@ -48,7 +58,7 @@ function memoryFields(type, text, rows) {
   }
   select.value = type;
   const content = workflowTextarea("", rows);
-  content.maxLength = MEMORY_MAX_CHARS;
+  content.maxLength = memoryMaxChars();
   content.setAttribute("aria-label", "기억 내용");
   content.value = text;
   return { select, content };
@@ -73,7 +83,7 @@ function memoryCard(item, { project, scope, writable, refresh }) {
 
   function show() {
     const title = memoryEl("div", "workflow-card-title");
-    title.append(document.createTextNode(`${MEMORY_TYPE_LABELS[item.type]} `),
+    title.append(document.createTextNode(`${memoryTypeLabels()[item.type]} `),
       memoryBadge(memoryTrustLabel(item.trust)), ...(item.pinned ? [memoryBadge("고정", true)] : []));
     const detail = memoryEl("div", "workflow-card-meta memory-detail", memoryDetailText(item));
     detail.hidden = true;
@@ -251,7 +261,7 @@ function openBuiltinRememberPopover(anchor, message) {
     root.classList.add("is-remember");
     const head = memoryEl("div", "popover-head");
     head.append(memoryEl("strong", "", "기억하기"));
-    const { select, content } = memoryFields("fact", stripMarkdown(message.text).slice(0, MEMORY_MAX_CHARS), 5);
+    const { select, content } = memoryFields("fact", stripMarkdown(message.text).slice(0, memoryMaxChars()), 5);
     const scope = document.createElement("select");
     for (const [value, label] of [["project", "이 프로젝트"], ["user", "개인(모든 프로젝트)"]]) {
       if (value === "project" && activeProjectId === "uncategorized") continue;

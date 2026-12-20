@@ -2,9 +2,6 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { defaultAgoraHome } = require("../app-paths");
 
-const MEMORY_SCHEMA_VERSION = 1;
-const MAX_ENTRY_CHARS = 24000;
-const MAX_PROMPT_CHARS = 16000;
 const MAX_RULES_CHARS = 4000;
 
 let rulesWriteSeq = 0;
@@ -25,22 +22,7 @@ function validProjectId(value) {
   return /^[a-z0-9_-]{1,120}$/i.test(id) ? id : null;
 }
 
-function cleanText(value, limit = MAX_ENTRY_CHARS) {
-  return String(value || "").trim().slice(0, limit);
-}
-
-function sourceLabel(source) {
-  return source === "human" ? "사람이 추가" : "기록관 초안";
-}
-
-function statusLabel(status) {
-  return status === "verified" ? "검증됨" : "검토 필요";
-}
-
-function newEntryId(now) {
-  return `memory-${now.toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-}
-
+// Memory Bank(<id>.md)는 옛 버전이 쓰던 파일이다. 지금은 쓰는 입구가 없고, 읽기(내장 기억이 한 번 들여옴)·규칙 파일·삭제만 한다.
 class MemoryStore {
   constructor(options = {}) {
     this.root = options.root || defaultAgoraHome(options.env);
@@ -85,34 +67,6 @@ class MemoryStore {
     }
   }
 
-  readForPrompt(projectId, maxChars = MAX_PROMPT_CHARS) {
-    const content = this.read(projectId).trim();
-    if (!content) return "";
-    if (content.length <= maxChars) return content;
-    return `(Memory Bank 앞부분은 생략됨)\n${content.slice(-maxChars)}`;
-  }
-
-  append(projectId, input = {}) {
-    const filePath = this.projectPath(projectId);
-    const content = cleanText(input.content);
-    if (!filePath || !content) return null;
-    this.init();
-    const now = this.now();
-    const source = input.source === "human" ? "human" : "agent";
-    const status = source === "human" ? "verified" : input.status === "verified" ? "verified" : "draft";
-    const title = cleanText(input.title, 120) || (source === "human" ? "사람이 추가한 기록" : "기록관 요약 초안");
-    const id = cleanText(input.id, 160) || newEntryId(now);
-    const exists = this.read(projectId).trim();
-    const header = exists
-      ? ""
-      : `<!-- Agora Memory Bank v${MEMORY_SCHEMA_VERSION} -->\n# 프로젝트 Memory Bank\n\n`;
-    // 본문·제목에 닻 꼴을 쓰면 들여오기가 그 뒤를 사용자 등급 기억으로 읽는다(기록관 요약은 AI가 쓴 글이다). 닻 꼴에서 벗어나게 쓴다.
-    const plain = (text) => text.replaceAll("agora-memory-entry:", "agora-memory-entry :");
-    const entry = `${header}## ${plain(title)}\n<!-- agora-memory-entry: ${id} | ${sourceLabel(source)} | ${statusLabel(status)} | ${new Date(now).toISOString()} -->\n\n${plain(content)}\n\n`;
-    fs.appendFileSync(filePath, entry, "utf8");
-    return { id, projectId, source, status, title, content, createdAt: now, path: filePath };
-  }
-
   readRules(projectId) {
     const filePath = this.rulesPath(projectId);
     if (!filePath) return "";
@@ -136,7 +90,7 @@ class MemoryStore {
   saveRules(projectId, content) {
     const filePath = this.rulesPath(projectId);
     if (!filePath) return { changed: false, rules: "" };
-    const next = cleanText(content, MAX_RULES_CHARS);
+    const next = String(content || "").trim().slice(0, MAX_RULES_CHARS);
     const current = this.readRules(projectId).trim();
     if (current === next) return { changed: false, rules: current };
     this.init();
@@ -177,9 +131,6 @@ class MemoryStore {
 
 module.exports = {
   MemoryStore,
-  MEMORY_SCHEMA_VERSION,
-  MAX_ENTRY_CHARS,
-  MAX_PROMPT_CHARS,
   MAX_RULES_CHARS,
   validProjectId,
 };

@@ -79,7 +79,7 @@ test("어둡게: 상태색(위험·주의·정상)·배지·강조색 글자가 
   const pairs = [
     ["danger-ink", "danger-soft"], ["danger-ink", "danger-soft-strong"], ["danger-ink-strong", "danger-soft"], ["danger-ink", "danger-bar"],
     ["warn-ink", "warn-soft"], ["warn-ink", "warn-bar"], ["ok-ink", "ok-soft"],
-    ["badge-warn-ink", "badge-warn-bg"], ["badge-none-ink", "badge-none-bg"], ["muted", "badge-bg"],
+    ["muted", "badge-bg"],
     ["on-color", "danger"], ["on-color", "titlebar-close"], ["on-color", "titlebar-close-win"],
     ["danger", "surface"], ["accent", "surface"], ["warn-ink-light", "surface"],
   ].map(darkPair);

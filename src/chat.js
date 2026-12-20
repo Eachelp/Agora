@@ -297,18 +297,6 @@ window.addEventListener("resize", () => {
   if (!popover.hidden) closePopover();
 });
 
-// 기억 유형. 사람이 고르는 것은 다섯 가지이고, summary(요약)는 기록 담당만 남겨 목록에서 보이기만 한다.
-const MEMORY_TYPE_LABELS = Object.freeze({
-  fact: "사실",
-  decision: "결정",
-  procedure: "절차",
-  error: "에러",
-  preference: "선호",
-  summary: "요약",
-});
-// 내장 기억은 기억 한 건을 300자에서 잘라 저장한다(store.js TEXT_LIMIT). 화면도 그 길이까지만 받는다.
-const MEMORY_MAX_CHARS = 300;
-
 const WORKFLOW_STATUS_LABELS = Object.freeze({
   todo: "할 일",
   in_progress: "진행 중",

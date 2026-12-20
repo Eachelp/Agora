@@ -577,10 +577,9 @@ function createChatFeature(options) {
     memorySyncChanged: () => ctx.memorySyncChanged(),
     // 앱 안 로그인·로그아웃이 끝난 뒤 main이 CLI 대기열에서 부른다.
     refreshProviderLogin,
-    // 설정 창에서 내장 기억 전역 스위치를 바꾼 뒤 main이 부른다. 누적 요약이 방식을 따르므로 열린 방의 문맥을
-    // 다시 만들고, 프로젝트마다 실효 기억 방식이 실린 목록을 다시 보낸다(설계 9.4).
+    // 설정 창에서 내장 기억 전역 스위치를 바꾼 뒤 main이 부른다. 방은 기억 방식을 부를 때마다 고르므로,
+    // 프로젝트마다 실효 기억 방식이 실린 목록만 다시 보낸다(설계 9.4).
     refreshMemorySettings() {
-      for (const [sessionId] of rooms) ctx.refreshRoomAgents(sessionId);
       broadcast("chat:sessions-changed", sessionsPayload());
     },
   };

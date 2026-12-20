@@ -237,7 +237,7 @@ test("preload는 전문 모드 API를 노출하지 않고 일반 대화·프로�
   const preload = read("src/chat-preload.js");
   assert.doesNotMatch(preload, /specialist|SPECIALIST|TASK_OPEN_FILE|TASK_READ_FILE|openTaskFile|readTaskFile|professionalDraft/);
   for (const keep of [
-    "memoryRead", "memoryAppend", "rulesRead", "rulesSave", "decisionsCreate", "decisionsResolve",
+    "rulesRead", "rulesSave", "decisionsCreate", "decisionsResolve",
     "tasksCreate", "tasksResolve", "turnInterject", "turnCancel", "workspaceChoose", "workspaceClear",
     "projectsWorkspaceChoose", "projectsWorkspaceClear", "awaitingDismiss", "handoffMessage",
     "discussionStart", "approvalRespond", "openRunLogFolder",

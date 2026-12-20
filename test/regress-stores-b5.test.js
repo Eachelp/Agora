@@ -162,22 +162,17 @@ test("F188: 읽기 전용 저장소에는 첨부 파일을 복사하지 않는�
   assert.equal(fs.existsSync(dir) ? fs.readdirSync(dir).length : 0, 0);
 });
 
-test("F67: 읽기 전용 저장소에서도 Memory Bank와 규칙은 읽을 수 있고 쓰기는 막힌다", async (t) => {
+test("F67: 읽기 전용 저장소에서도 규칙은 읽을 수 있고 쓰기는 막힌다", async (t) => {
   const { app } = await readOnlyApp(t);
-  const memory = await app.invoke("chat:memory:read", {});
-  assert.equal(memory.ok, true, memory.error);
   const rules = await app.invoke("chat:memory:rules:read", {});
   assert.equal(rules.ok, true, rules.error);
-  const select = await app.invoke("chat:projects:select", { projectId: memory.projectId });
+  const select = await app.invoke("chat:projects:select", { projectId: (await app.invoke("chat:state")).activeProjectId });
   assert.equal(select.ok, true, select.error);
-  const append = await app.invoke("chat:memory:append", { content: "x" });
-  assert.equal(append.ok, false);
-  assert.match(append.error, /읽기 전용/);
   const save = await app.invoke("chat:memory:rules:save", { content: "x" });
   assert.equal(save.ok, false);
 });
 
-test("F61: 읽기 전용 저장소에서는 토론도 시작되지 않아 Memory Bank와 작업 기록이 바뀌지 않는다", async (t) => {
+test("F61: 읽기 전용 저장소에서는 토론도 시작되지 않아 기억과 작업 기록이 바뀌지 않는다", async (t) => {
   const { root, app, sessionId } = await readOnlyApp(t);
   const snapshot = () => {
     const out = [];
@@ -202,7 +197,7 @@ test("F61: 읽기 전용 저장소에서는 토론도 시작되지 않아 Memory
 // 위 시험은 F188이 토론을 막는 첫 번째 방어선만 본다. 읽기 전용에서는 기록 턴이 돌 수 없어서 기록관 저장(saveRecorderOutput)의
 // 자기 검사에는 이 길로 닿지 않는다. 그래서 기록 턴이 도는 사이 저장소가 읽기 전용이 된 상황을 만들어 그 검사만 따로 본다
 // (진짜 ChatStore 인스턴스를 붙잡아 readOnly만 뒤집는다. 제품 코드에는 시험용 장치가 없다).
-test("F61: 기록 턴이 도는 사이 저장소가 읽기 전용이 돼도 기록관 저장은 Memory Bank와 작업 기록에 쓰지 않는다", async (t) => {
+test("F61: 기록 턴이 도는 사이 저장소가 읽기 전용이 돼도 기록관 저장은 내장 기억과 작업 기록에 쓰지 않는다", async (t) => {
   const { ChatStore } = require("../src/chat/chat-store");
   const originalInit = ChatStore.prototype.init;
   let live = null;
@@ -234,10 +229,10 @@ test("F61: 기록 턴이 도는 사이 저장소가 읽기 전용이 돼도 기�
   assert.equal(started.ok, true, started.error);
 
   const failureNote = (message) => /토론 자동 기록을 만들지 못했습니다/.test(message.text || "");
-  const wrote = async () => ((await app.invoke("chat:memory:read", { projectId })).content || "").includes("자동기록본문ZZZ");
+  const wrote = async () => (await app.invoke("chat:memories:list", { projectId, scope: "project", query: "자동기록본문ZZZ" })).records.length > 0;
   await waitFor(async () => (await app.invoke("chat:state")).session.messages.some(failureNote) || wrote());
   assert.equal(live.readOnly, true, "기록 턴 도중 저장소가 읽기 전용이 돼 있어야 한다");
-  assert.equal(await wrote(), false, "읽기 전용이 된 저장소의 Memory Bank에 기록관 요약이 쓰이면 안 된다");
+  assert.equal(await wrote(), false, "읽기 전용이 된 저장소의 내장 기억에 기록관 요약이 쓰이면 안 된다");
   const { workflow } = await app.invoke("chat:state");
   assert.deepEqual([workflow.decisions.length, workflow.tasks.length], [0, 0], "결정·작업 후보도 등록되면 안 된다");
 });

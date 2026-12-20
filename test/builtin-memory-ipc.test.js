@@ -232,9 +232,8 @@ test("관련 질문의 프롬프트에는 그 기억이 실리고 무관 질문�
   assert.equal(lines[1], "[이 프로젝트]");
   assert.match(lines[2], ITEM("결정", "사용자 발언", "배포는 금요일 오후에만 한다"));
   assert.equal(lines.length, 3);
-  // 블록 바로 뒤에 내장 안내문이 온다. 누적 요약은 없다.
+  // 블록 바로 뒤에 내장 안내문이 온다.
   assert.ok(related.includes(`=== 기억 끝 ===\n${GUIDE}`));
-  assert.ok(!related.includes("누적 요약"));
   const unrelated = await app.ask(sessionId, "@claude 점심 메뉴 추천해 줘");
   assert.equal(memoryBlock(unrelated), null);
   assert.ok(unrelated.includes(GUIDE));
@@ -284,20 +283,16 @@ test("분류되지 않음의 기억 탭: 내 기억은 쓰고 읽을 수 있고 
   assert.deepEqual(fs.readdirSync(app.dir).filter((name) => name.endsWith(".jsonl")), ["user.jsonl"]);
 });
 
-test("기억 방식 끔과 내장 전역 꺼짐에서 프롬프트에 기억 블록·REMEMBER 안내문·누적 요약이 없다", async (t) => {
+test("기억 방식 끔과 내장 전역 꺼짐에서 프롬프트에 기억 블록·REMEMBER 안내문이 없다", async (t) => {
   const app = makeApp(t, { fallback: "네.\nREMEMBER: 결정 | 배포는 금요일 오후에만 한다 | 근거: 배포는 금요일 오후에만 하자" });
   const builtin = await newProject(app, "내장");
   const off = await newProject(app, "끔", { memoryOff: true });
-  for (const { projectId } of [builtin, off]) {
-    assert.equal((await app.invoke("chat:memory:append", { projectId, content: "누적 요약 시험 내용입니다." })).ok, true);
-  }
-  const none = (prompt) => !prompt.includes("=== 기억 ===") && !prompt.includes("REMEMBER") && !prompt.includes("누적 요약");
+  const none = (prompt) => !prompt.includes("=== 기억 ===") && !prompt.includes("REMEMBER");
   assert.ok(none(await app.ask(off.sessionId, "@claude 배포는 금요일 오후에만 하자")));
   // 끔인 방의 REMEMBER 줄은 읽지 않아 그대로 남고 저장되지 않는다.
   assert.match(app.agentMessages().at(-1).text, /\nREMEMBER: 결정 \| /);
-  // 내장 방식에도 누적 요약은 없다(설계 8.1).
   const withGuide = await app.ask(builtin.sessionId, "@claude 배포는 금요일 오후에만 하자");
-  assert.ok(withGuide.includes(GUIDE) && !withGuide.includes("누적 요약"));
+  assert.ok(withGuide.includes(GUIDE));
 
   app.settings.builtinMemory = false;
   app.feature.refreshMemorySettings();
@@ -391,7 +386,7 @@ test("기록 담당 요약: 내장이면 조각마다 AI 추정 요약으로 남
     assert.equal(started.ok, true, started.error);
     await waitFor(() => app.sessionsChanged().some((payload) => payload.activeProjectId === projectId
       && payload.workflow?.decisions?.some((decision) => decision.title === "배포 규칙")), 4000);
-    assert.equal((await app.invoke("chat:memory:read", { projectId })).content, "");
+    assert.equal(fs.existsSync(path.join(app.root, "memory", `${projectId}.md`)), false);
     const records = logged(app, `project-${projectId}`);
     if (patch.memoryOff) {
       assert.deepEqual(records, []);
@@ -544,14 +539,15 @@ test("내장 방식에서도 작업자와 토론 참가자는 기억 블록을 �
   assert.deepEqual(agentTexts(room), [answer, answer, answer]);
 });
 
-test("설정 창의 '내장 기억 사용'은 settings.json의 builtinMemory로 저장되고(없으면 켜짐), 바뀌면 열린 방과 목록의 기억 방식을 맞춘다", () => {
+test("설정 창의 '내장 기억 사용'은 settings.json의 builtinMemory로 저장되고(없으면 켜짐), 바뀌면 목록의 기억 방식을 맞춘다", () => {
   const read = (file) => fs.readFileSync(path.join(__dirname, "..", file), "utf8");
   const main = read("src/main.js");
   const settings = read("src/settings.js");
   assert.match(read("src/settings.html"), /id="builtin-memory-enabled"/);
   assert.ok(settings.includes("#builtin-memory-enabled"));
   // 저장한 값이 없으면 켜짐이다: 채팅 기능이 읽는 값, 설정 창으로 보내는 값, 설정 창이 그리는 값이 모두 !== false로 본다.
-  assert.match(main, /builtinMemoryOn: \(\) => readSettings\(\)\.builtinMemory !== false/);
+  assert.match(main, /const builtinMemoryOn = \(\) => readSettings\(\)\.builtinMemory !== false;/);
+  assert.match(main, /^  builtinMemoryOn,$/m);
   assert.match(main, /builtinMemory: settings\.builtinMemory !== false/);
   assert.match(settings, /state\.builtinMemory !== false/);
   // 설정 창은 두 스위치를 늘 보내므로 보낸 칸이 아니라 저장 전 값을 읽고, 저장한 뒤에 비교해 채팅 쪽을 맞춘다.

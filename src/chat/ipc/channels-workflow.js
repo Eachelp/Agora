@@ -1,6 +1,6 @@
 "use strict";
 
-// 작업 기록 채널: 프로젝트 기억(Memory Bank)과 규칙, 결정, 작업 카드. 내장 기억 탭(chat:memories:*)은 channels-memory.js가 맡는다.
+// 작업 기록 채널: 프로젝트 규칙(Memory Bank 폴더의 규칙 파일), 결정, 작업 카드. 내장 기억 탭(chat:memories:*)은 channels-memory.js가 맡는다.
 // ctx는 createChatFeature(chat-ipc.js)가 넘기는 공용 상태와 함수다. let 상태는 접근자라 늘 지금 값을 읽는다.
 
 const fs = require("node:fs");
@@ -38,31 +38,6 @@ function readTaskFileText(workspace, taskPath) {
 }
 
 function registerWorkflowChannels(ctx) {
-  ctx.ipcMain.handle(
-    "chat:memory:read",
-    ctx.wrap(async ({ projectId }) => {
-      const project = ctx.requireProject(projectId || ctx.getActiveProjectId(), { forRead: true });
-      const memory = ctx.ensureMemoryStore();
-      if (!memory) throw new Error(ctx.memoryStoreError || "Memory Bank를 사용할 수 없습니다.");
-      return { projectId: project.id, content: memory.read(project.id) };
-    })
-  );
-
-  ctx.ipcMain.handle(
-    "chat:memory:append",
-    ctx.wrap(async ({ projectId, content, title }) => {
-      const project = ctx.requireProject(projectId || ctx.getActiveProjectId());
-      const memory = ctx.ensureMemoryStore();
-      if (!memory) throw new Error(ctx.memoryStoreError || "Memory Bank를 사용할 수 없습니다.");
-      const entry = memory.append(project.id, { source: "human", title, content });
-      if (!entry) throw new Error("추가할 기억을 입력해 주세요.");
-      ctx.refreshMemoryForProject(project.id);
-      const payload = ctx.sessionsPayload();
-      ctx.broadcast("chat:sessions-changed", payload);
-      return { ...payload, memory: memory.read(project.id), entry };
-    })
-  );
-
   ctx.ipcMain.handle(
     "chat:memory:rules:read",
     ctx.wrap(async ({ projectId }) => {

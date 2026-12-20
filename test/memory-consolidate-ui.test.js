@@ -62,7 +62,7 @@ function openTab({ listReply = {}, consolidate = {}, failLoad = false } = {}) {
     } },
   };
   vm.createContext(context);
-  vm.runInContext(rendererDeclarations("call", "liftPopoverIntoView", "MEMORY_TYPE_LABELS", "MEMORY_MAX_CHARS", "workflowTextarea", "loadOptionalScript", ...MEMORY_NAMES), context);
+  vm.runInContext(rendererDeclarations("call", "liftPopoverIntoView", "workflowTextarea", "loadOptionalScript", ...MEMORY_NAMES), context);
   const panel = new UiNode("div");
   panel.rootMark = true;
   popover.getBoundingClientRect = () => ({ top: 100, bottom: 500 });

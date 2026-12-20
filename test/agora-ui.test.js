@@ -518,7 +518,7 @@ test("프로젝트 아래에 여러 대화를 묶는 화면과 IPC 연결이 있
   assert.match(preload, /projectsDelete: \(projectId\)/);
   assert.match(preload, /sessionsMove: \(sessionId, projectId\)/);
   assert.doesNotMatch(preload, /specialist|readTaskFile|openTaskFile/i);
-  assert.match(preload, /memoryAppend: \(projectId, content, title\)/);
+  assert.doesNotMatch(preload, /memoryRead|memoryAppend/);
   assert.match(preload, /decisionsCreate: \(input\)/);
   assert.match(preload, /tasksCreate: \(input\)/);
   assert.match(renderer, /function renderProjects\(\)/);
@@ -531,7 +531,7 @@ test("프로젝트 아래에 여러 대화를 묶는 화면과 IPC 연결이 있
   assert.doesNotMatch(renderer, /project-move-apply-workspace/);
   assert.match(renderer, /payload\.model \|\| agent\?\.model/);
   assert.doesNotMatch(ipc, /applyProjectWorkspace = false/);
-  assert.match(ipc, /"chat:memory:append"/);
+  assert.doesNotMatch(ipc, /"chat:memory:(?:read|append)"/);
   assert.match(ipc, /"chat:projects:create"/);
   assert.match(ipc, /"chat:projects:select"/);
   assert.match(ipc, /"chat:projects:delete"/);

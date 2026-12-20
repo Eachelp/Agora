@@ -60,24 +60,6 @@ test("프로젝트 기본 에이전트를 저장한다", async () => {
   assert.equal(nextChat.session.meta.agents.codex.effort, "high");
 });
 
-test("프로젝트 Memory Bank에 사람 기록을 추가하고 다시 읽는다", async () => {
-  const feature = makeFeature(makeRoot());
-  const initial = await feature.invoke("chat:state");
-  const projectId = initial.activeProjectId;
-  const added = await feature.invoke("chat:memory:append", {
-    projectId,
-    title: "사용자 규칙",
-    content: "결과는 반드시 테스트로 확인한다.",
-  });
-  assert.equal(added.ok, true);
-  assert.match(added.memory, /사용자 규칙/);
-  assert.match(added.memory, /검증됨/);
-
-  const read = await feature.invoke("chat:memory:read", { projectId });
-  assert.equal(read.ok, true);
-  assert.match(read.content, /결과는 반드시 테스트로 확인한다/);
-});
-
 test("Decision과 Task를 프로젝트에 연결하고 상태를 변경한다", async () => {
   const feature = makeFeature(makeRoot());
   const initial = await feature.invoke("chat:state");

@@ -51,10 +51,6 @@
   --ok-ink: #1f7a3d;
   /* 프로젝트 기록 카드의 전달 배지 */
   --badge-bg: #eef1f8;
-  --badge-warn-bg: #fdf2df;
-  --badge-warn-ink: #9a6a12;
-  --badge-none-bg: #f1f1f1;
-  --badge-none-ink: #666;
 
   /* 색이 꽉 찬 면 위의 글자와 로고 바탕 */
   --on-color: #ffffff;
@@ -173,10 +169,6 @@
     --ok-soft: #14301f;
     --ok-ink: #7fe0a3;
     --badge-bg: #212c43;
-    --badge-warn-bg: #3a2c12;
-    --badge-warn-ink: #f0c274;
-    --badge-none-bg: #232b3a;
-    --badge-none-ink: #a3adbd;
 
     --on-color: #0b1220;
     --on-accent: #0b1220;
