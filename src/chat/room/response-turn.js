@@ -15,6 +15,7 @@ const {
 const { approvalGrant } = require("./questions");
 const { redactSensitiveText } = require("../redact");
 const { createRepeatFailureDetector, repeatFailureNotice } = require("../chat-repeat-failure");
+const { createStepTracker } = require("../chat-run-steps");
 const { MAX_ORCHESTRATION_STAGES } = require("./orchestration");
 
 // 작업용 채팅에서는 캐릭터 이모티콘 이미지를 더 이상 렌더링하지 않습니다.
@@ -383,11 +384,15 @@ class ResponseTurnMethods {
     });
     // 같은 호출이 같은 오류로 연달아 실패하면 실행당 한 번 방에 알린다(실행은 멈추지 않는다).
     const observeRepeatFailure = createRepeatFailureDetector();
+    // 읽는 파일·도는 명령은 단계 목록으로 화면에 보낸다(비밀값은 가려서).
+    const observeStep = createStepTracker({ workspace: this.meta.workspace });
     const emitEvent = (event) => {
       if (generation !== this.generation || !event) return;
       this.noteProgressStall(runId, agent, context, event);
       const repeated = observeRepeatFailure(event);
       if (repeated) this.appendSystem(repeatFailureNotice(agent.id, repeated.count));
+      const step = observeStep(event);
+      if (step) publish(step);
       if (leadStream && event.kind === "delta") {
         const shown = leadStream.push(event.text);
         if (shown) publish({ ...event, text: shown });
