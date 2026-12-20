@@ -194,7 +194,7 @@ function runFake() {
     // main.js가 시작할 때 하는 일(설정값을 nativeTheme에 둔다). 가짜 IPC 쪽은 main이 없으니 여기서 한다.
     applyColorScheme(nativeTheme, process.env.AGORA_SMOKE_THEME === "dark" ? "dark" : "light");
     const { createFixtures } = require("./smoke-fixtures");
-    const { handlers, liveEvents, stepEvents, codeEvents, cliModeEvents } = await createFixtures(process.env.AGORA_SMOKE_THEME);
+    const { handlers, liveEvents, stepEvents, codeEvents, cliModeEvents, skillEvents } = await createFixtures(process.env.AGORA_SMOKE_THEME);
     // preload에 적힌 채널은 모두 답한다. 고정 자료가 없는 채널은 { ok: true }.
     const channels = new Set();
     for (const file of ["chat-preload.js", "settings-preload.js"]) {
@@ -293,6 +293,12 @@ function runFake() {
     // 대화 검색: 사이드바 검색 칸에 두 글자를 넣으면 입력이 멈춘 뒤(250ms) 결과 목록이 프로젝트 트리를 대신한다. 폭 1000만 찍는다.
     await shoot(chat, "chat-search", "(async () => { const box = document.getElementById('chat-search'); box.value = '기억'; box.dispatchEvent(new Event('input'));"
       + "await new Promise((resolve) => setTimeout(resolve, 700)); })()", [CHAT_WIDTHS[0]]);
+    // 스킬 공유(앞 장면의 검색 칸을 비워 트리로 돌린 뒤): 스킬을 붙인 사용자 메시지의 칩과, 입력창에 $rev를 친 뒤 뜬 스킬 목록(칩이 가려지지 않게 하나만 남긴다). 폭 1000만 찍는다.
+    for (const [channel, payload] of skillEvents) chat.webContents.send(channel, payload);
+    await until(() => js(chat, "!!document.querySelector('.message-skill')"), "스킬 칩");
+    await shoot(chat, "chat-skills", "(async () => { const box = document.getElementById('chat-search'); box.value = ''; box.dispatchEvent(new Event('input'));"
+      + "await new Promise((resolve) => setTimeout(resolve, 400)); chatScroll.scrollTop = chatScroll.scrollHeight; composerInput.focus(); composerInput.value = '$rev'; composerInput.setSelectionRange(4, 4);"
+      + "updateMentionPopup(); await new Promise((resolve) => setTimeout(resolve, 300)); })()", [CHAT_WIDTHS[0]]);
     chat.destroy();
 
     // 설정: 일반·계정·한도 탭.

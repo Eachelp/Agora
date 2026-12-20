@@ -292,7 +292,20 @@ async function createFixtures(theme = "default") {
     "```",
   ].join("\n");
   const codeEvents = [["chat:message", { sessionId: ROOM, message: { id: "m10", authorType: "agent", author: "claude", ts: at(11), text: CODE_REPLY } }]];
+  // 스킬 공유: 입력창 $ 목록이 읽는 가짜 스킬(실제 사용자 폴더는 읽지 않는다)과, 스킬이 붙은 사용자 메시지.
+  const skills = [
+    { name: "review", description: "변경된 코드를 읽고 버그와 빠진 시험을 찾아 알려 준다", provider: "claude", scope: "user" },
+    { name: "tdd", description: "실패하는 시험을 먼저 쓰고 통과시키는 순서로 기능을 만든다", provider: "claude", scope: "user" },
+    { name: "mattpocock-skills:diagnosing-bugs", description: "고치기 어려운 버그와 느려진 곳을 재현부터 좁혀 간다", provider: "claude", scope: "plugin" },
+    { name: "deploy-checklist", description: "배포 전에 확인할 것을 순서대로 짚는다", provider: "codex", scope: "user" },
+    { name: "translate-ko", description: "영어 문서를 한국어 말투에 맞춰 옮긴다", provider: "agy", scope: "user" },
+  ];
+  const skillEvents = [
+    ["chat:message", { sessionId: ROOM, message: { id: "m10", authorType: "user", author: "user", ts: at(11),
+      text: "@claude $review 지금 바꾼 부분을 봐 줘", skills: [skills[0]] } }],
+  ];
   const handlers = {
+    "chat:skills:list": () => ({ ok: true, skills }),
     "chat:state": () => ({ ok: true, ...state }),
     "chat:providers:refresh": () => ({ ok: true, ...providerPayload }),
     "chat:gemini-api-mode:set": () => ({ ok: true, ...cli.payload }),
@@ -313,7 +326,7 @@ async function createFixtures(theme = "default") {
   };
   // API 모드를 끈 뒤 main이 밀어 주는 참가자 목록.
   const cliModeEvents = [["chat:agents", { sessionId: ROOM, agents: cliAgents }]];
-  return { handlers, liveEvents, stepEvents, codeEvents, cliModeEvents };
+  return { handlers, liveEvents, stepEvents, codeEvents, cliModeEvents, skillEvents };
 }
 
 module.exports = { CUSTOM_UI_THEME, createFixtures };
