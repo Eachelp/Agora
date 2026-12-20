@@ -112,9 +112,12 @@ test("원본 출력은 실제 진단 파일로 기록되고 경로를 돌려준�
     const logPath = writer.close();
 
     assert.ok(logPath, "로그 경로가 반환되어야 합니다.");
-    // 스트림이 flush될 시간을 줍니다.
-    await new Promise((resolve) => setTimeout(resolve, 60));
-    const written = fs.readFileSync(logPath, "utf8");
+    // 스트림은 비동기로 닫힌다. 고정 대기는 부하가 크면 빈 파일을 읽으므로, 두 조각이 다 보일 때까지 최대 2초 기다린다.
+    let written = "";
+    for (const start = Date.now(); Date.now() - start < 2000; await new Promise((resolve) => setTimeout(resolve, 20))) {
+      written = fs.existsSync(logPath) ? fs.readFileSync(logPath, "utf8") : "";
+      if (written.includes("두 번째 조각")) break;
+    }
     assert.match(written, /첫 번째 조각/);
     assert.match(written, /두 번째 조각/);
   } finally {
