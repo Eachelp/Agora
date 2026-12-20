@@ -64,11 +64,11 @@ function failure(error) {
   return error.killed ? new Error(`git이 ${TIMEOUT_MS / 1000}초 안에 끝나지 않았습니다.`) : error;
 }
 
-// 새 파일의 앞 256KB를 "모두 추가된 줄"인 diff 글로 바꾼다. 읽기 전에 작업 폴더 밖으로 풀리는 경로(링크)를 막는다.
-async function readNewFile(root, file) {
+// 새 파일의 앞 256KB를 "모두 추가된 줄"인 diff 글로 바꾼다. 읽기 전에 작업 폴더(boundary, 실제 경로) 밖으로 풀리는 경로(링크)를 막는다.
+async function readNewFile(root, boundary, file) {
   try {
-    const [realRoot, real] = await Promise.all([fs.promises.realpath(root), fs.promises.realpath(path.join(root, file))]);
-    const inside = path.relative(realRoot, real);
+    const real = await fs.promises.realpath(path.join(root, file));
+    const inside = path.relative(boundary, real);
     if (!inside || inside === ".." || inside.startsWith(`..${path.sep}`) || path.isAbsolute(inside)) throw new Error("작업 폴더 밖으로 이어지는 파일은 열지 않습니다.");
     const stat = await fs.promises.stat(real);
     if (!stat.isFile()) throw new Error("파일이 아니라서 열지 않습니다.");
@@ -91,7 +91,7 @@ async function readNewFile(root, file) {
 
 // execFileImpl은 시험이 가짜 실행기를 넣는 자리다.
 function createWorkspaceGit(execFileImpl = execFile) {
-  // 폴더 → { root, files: Map(경로 → 상태 글자) }. diff는 가장 최근에 낸 목록에 있는 경로만 받는다.
+  // 폴더 → { root, boundary, files: Map(경로 → 상태 글자) }. diff는 가장 최근에 낸 목록에 있는 경로만 받는다.
   const listed = new Map();
 
   const run = (folder, command) => new Promise((resolve, reject) => {
@@ -122,9 +122,15 @@ function createWorkspaceGit(execFileImpl = execFile) {
       if (typeof counts.error.code === "number") return { kind: "no-commit" };
       throw counts.error;
     }
+    // status·numstat은 저장소 전체를 내므로, 하위 폴더가 작업 폴더면 그 안의 파일만 남긴다(경로는 저장소 맨 위 기준 그대로).
+    const [realRoot, boundary] = await Promise.all([fs.promises.realpath(root), fs.promises.realpath(folder)]);
+    const scope = path.relative(realRoot, boundary).split(path.sep).join("/");
+    const fold = process.platform === "win32" ? (text) => text.toLowerCase() : (text) => text;
     const stats = parseNumstat(counts.stdout, counts.truncated);
-    const files = parseStatus(changes.stdout, changes.truncated).map((file) => ({ ...file, added: stats.get(file.path)?.added ?? null, removed: stats.get(file.path)?.removed ?? null }));
-    listed.set(folder, { root, files: new Map(files.map((file) => [file.path, file.status])) });
+    const files = parseStatus(changes.stdout, changes.truncated)
+      .filter((file) => !scope || fold(file.path).startsWith(`${fold(scope)}/`))
+      .map((file) => ({ ...file, added: stats.get(file.path)?.added ?? null, removed: stats.get(file.path)?.removed ?? null }));
+    listed.set(folder, { root, boundary, files: new Map(files.map((file) => [file.path, file.status])) });
     return { kind: "ok", files, truncated: changes.truncated || counts.truncated };
   }
 
@@ -132,7 +138,7 @@ function createWorkspaceGit(execFileImpl = execFile) {
     const known = listed.get(folder);
     const code = typeof file === "string" ? known?.files.get(file) : undefined;
     if (!code) throw new Error("변경 목록에 없는 파일입니다. 새로 고친 뒤 다시 눌러 주세요.");
-    if (code === "?") return readNewFile(known.root, file);
+    if (code === "?") return readNewFile(known.root, known.boundary, file);
     const { stdout, truncated } = await run(known.root, COMMANDS.diff(file));
     return /^Binary files .* differ$/m.test(stdout) ? { kind: "binary" } : { kind: "text", diff: stdout, truncated };
   }

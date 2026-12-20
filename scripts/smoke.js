@@ -377,7 +377,7 @@ function runFake() {
 
 function hookReal() {
   const { app, BrowserWindow, Tray, dialog } = require("electron");
-  const { readSettingsFile } = require(path.join(ROOT, "src", "settings-file"));
+  const { readSettingsFile, writeSettingsFile } = require(path.join(ROOT, "src", "settings-file"));
   const trays = [];
   const removeTrays = () => trays.forEach((tray) => tray.isDestroyed() || tray.destroy());
   const errors = [];
@@ -424,6 +424,13 @@ function hookReal() {
     await pause(800);
     check();
     await capture(win.webContents, "real-chat.png");
+    // 변경 파일 패널 채널을 진짜 main으로 확인한다: 꺼져 있으면 거절하고, 설정 파일에서 켜면(main은 부를 때마다 읽는다) 안내를 돌려준다(이 프로젝트에는 작업 폴더가 없다).
+    const gitStatus = () => win.webContents.executeJavaScript("window.chatApi.gitStatus(activeSessionId)");
+    const refused = await gitStatus();
+    if (refused.ok !== false || !/꺼져 있습니다/.test(refused.error || "")) errors.push(`변경 파일 패널이 꺼져 있는데 거절하지 않았다: ${JSON.stringify(refused)}`);
+    writeSettingsFile(path.join(userData, "settings.json"), { gitPanel: true });
+    const answered = await gitStatus();
+    if (answered.ok !== true || answered.kind !== "no-workspace") errors.push(`변경 파일 패널을 켠 뒤의 답이 다르다: ${JSON.stringify(answered)}`);
     check(true);
     removeTrays();
     app.quit();

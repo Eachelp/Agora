@@ -279,6 +279,9 @@ test("새로 고침: 방을 옮길 때와 이 방의 실행이 끝날 때(열려
   assert.equal(app.requests.length, 4);
   await tick();
   assert.equal(app.panel().all("git-file").length, 3);
+  // 방에 들어온 때 실행 중이었는지 알 수 없어 바쁜 것으로 두므로, 처음 오는 한가하다는 알림에 한 번 더 읽는다.
+  turn("r1", { current: null, running: [] });
+  assert.equal(app.requests.length, 5);
 });
 
 test("너비: 손잡이를 끌거나 화살표 키로 바꾸고, 범위 안에서 기억하며, 창이 좁으면 겹침으로 바뀐다", async () => {

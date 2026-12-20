@@ -264,7 +264,7 @@
     if (on === Boolean(view)) return;
     if (on) {
       state.sessionId = activeSessionId;
-      state.busy = false;
+      state.busy = true;
       build();
       return;
     }
@@ -277,11 +277,12 @@
     view = null;
   }
 
-  // 방을 옮기면 보던 파일과 진행 표시를 버리고, 열려 있으면 새 방의 목록을 읽는다.
+  // 방을 옮기면 보던 파일을 버리고, 열려 있으면 새 방의 목록을 읽는다. 실행 중에 들어왔는지 알 수 없어 바쁜 것으로 두고(켤 때도 같다),
+  // 한가하다는 알림이 처음 오면 한 번 더 조용히 읽는다.
   function sync() {
     if (!view || state.sessionId === activeSessionId) return;
     state.sessionId = activeSessionId;
-    state.busy = false;
+    state.busy = true;
     state.selected = null;
     if (state.open) void refresh();
   }
