@@ -1079,7 +1079,8 @@ textarea:focus-visible {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 4px 10px;
   /* 질문이 길어 카드가 스크롤돼도 보내기·건너뛰기는 늘 보인다(카드 배경과 같은 불투명 면). */
   position: sticky;
   bottom: 0;
@@ -1093,15 +1094,16 @@ textarea:focus-visible {
   position: static;
 }
 
+/* 안내·오류 문구는 10em보다 좁아지면 접지 않고 단추 줄 위로 올라간다(.question-actions의 줄바꿈). */
 .question-missing {
-  flex: 1;
+  flex: 1 1 10em;
   min-width: 0;
   font-size: var(--fs-11-5);
   color: var(--muted);
 }
 
 .question-error {
-  flex: 1;
+  flex: 1 1 10em;
   min-width: 0;
   font-size: var(--fs-11-5);
   color: var(--danger-ink);
@@ -1200,6 +1202,22 @@ textarea:focus-visible {
   min-height: 32px;
   padding: 6px 0;
   line-height: 20px;
+}
+
+/* 글자가 커져 좁아지면 줄어드는 쪽은 입력 칸이다. 단추 글자가 줄바꿈되면 한 글자 폭까지 접힌다. */
+.composer-box .button {
+  white-space: nowrap;
+}
+
+/* 안내문은 입력 칸이 좁으면 두 줄로 접혀 아래가 잘린다. 글자 크기를 바꾼 화면에서만 한 줄에 두고, 넘치는 끝은 흐리게 한다
+   (기본 크기 화면의 배치는 그대로 둔다). text-overflow: ellipsis는 textarea 안내문에 쓰지 못한다: 안내문의 말줄임은 입력 칸이
+   만들어질 때 한 번 정해져, 글자 크기를 나중에 바꾸면 켜지지 않는다. */
+@container not style(--font-scale: 1) {
+  #composer-input::placeholder {
+    white-space: nowrap;
+    overflow: hidden;
+    mask-image: linear-gradient(to right, var(--ink) calc(100% - 2em), transparent);
+  }
 }
 
 .button {
