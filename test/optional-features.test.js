@@ -314,7 +314,7 @@ test("구역(기억의 작업 증거): 스위치를 켜면 안내만 생기고 �
   assert.equal(notes.length, 1);
   assert.match(notes[0], /git 저장소일 때만/);
   assert.match(notes[0], /\(관련 파일이 그 뒤 바뀜\)/);
-  assert.match(notes[0], /커밋하지 않은 변경이 있는 파일은 적지 않습니다/);
+  assert.match(notes[0], /커밋 여부와 상관없이 파일 내용으로 견줍니다/);
   assert.equal(ui.root.walk().some((element) => element.className.includes("optional-fields")), false);
   assert.equal(ui.run("optionalSettings()").memoryWorkEvidence, true);
   assert.equal(ui.run("optionalSettings()").gitPanel, false);

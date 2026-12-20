@@ -1,24 +1,45 @@
 "use strict";
 
-// 기억의 작업 증거(6-2b): 기억을 저장할 때 그 차례에 관찰된 변경 파일과 그때의 HEAD를 레코드 출처(source.work = { head, files })에 붙이고,
-// 기억을 고를 때 그 파일들이 그 HEAD 뒤 바뀌었는지 git(workspace-git.js)으로 읽는다. 기억을 지우거나 신뢰를 바꾸지는 않고, 표시만 한다.
+// 기억의 작업 증거(6-2b): 기억을 저장할 때 그 차례에 관찰된 변경 파일마다 내용 지문(sha1)을 레코드 출처(source.work = { files: { 경로: 지문 } })에 붙이고,
+// 기억을 고를 때 그 파일들의 지금 지문과 견줘 달라졌으면 표시한다. 기억을 지우거나 신뢰를 바꾸지는 않고, 표시만 한다.
+// 기준이 커밋(HEAD)이 아니라 저장할 때의 파일 내용이라, 에이전트가 커밋하지 않은 변경도 증거가 되고 커밋 기록이 바뀌어도(리베이스 등) 흔들리지 않는다.
+// git(workspace-git.js)은 저장소 맨 위 폴더를 묻는 데만 쓴다. 파일은 직접 읽으므로 고를 때 git 프로세스는 (폴더마다 처음 한 번 말고는) 뜨지 않는다.
 // 선택 기능(memoryWorkEvidence)이 꺼져 있으면 아무도 이 파일을 불러오지 않는다(project-memory.js가 켜졌을 때만 require한다).
+const crypto = require("node:crypto");
+const fs = require("node:fs");
 const path = require("node:path");
 
 const MAX_FILES = 10;
-// 텔레메트리가 모으는 변경 파일의 상한(chat-run-telemetry.js MAX_CHANGED_FILES). 커밋 전 변경이 있는 파일은 빠지므로 그보다 넉넉히 묻는다.
+// 텔레메트리가 모으는 변경 파일의 상한(chat-run-telemetry.js MAX_CHANGED_FILES). 없어졌거나 너무 큰 파일은 빠지므로 그만큼 넉넉히 읽는다.
 const MAX_TARGETS = 30;
+// 한 번에 확인하는 기억 수: 기억 탭은 한 번에 최대 300건을 넘기고 검색 칸을 칠 때마다 다시 부르므로 파일 읽기를 묶어 둔다.
+const MAX_CHECKED = 20;
+const MAX_BYTES = 2 * 1024 * 1024;
 const CHECK_MS = 200;
-const HEAD = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
+// 저장은 이 읽기를 기다린 뒤에 일어나므로 짧게 기다린다. 넘으면 칸 없이 저장한다.
+const CAPTURE_MS = 1000;
+const SHA1 = /^[0-9a-f]{40}$/;
 
 const isRelative = (file) => typeof file === "string" && file.length > 0 && file.length <= 180 && !file.includes("\0")
   && !file.split("/").includes("..") && !path.posix.isAbsolute(file) && !path.win32.isAbsolute(file);
 
-// 레코드에서 읽은 칸은 믿지 않는다(로그를 사람이 고쳤을 수 있고, git 인자로 가므로 HEAD는 16진수만 받는다). 모양이 틀리면 null이다.
-function cleanWork(work) {
-  if (typeof work?.head !== "string" || !HEAD.test(work.head) || !Array.isArray(work.files)) return null;
-  const files = work.files.filter(isRelative).slice(0, MAX_FILES);
-  return files.length ? { head: work.head, files } : null;
+// 레코드에서 읽은 칸은 믿지 않는다(로그를 사람이 고쳤을 수 있다). 맞는 [경로, 지문] 쌍만 남기고, 하나도 없으면 null이다.
+function cleanFiles(work) {
+  const files = work?.files;
+  if (!files || typeof files !== "object" || Array.isArray(files)) return null;
+  const pairs = Object.entries(files).filter(([file, sha]) => isRelative(file) && typeof sha === "string" && SHA1.test(sha)).slice(0, MAX_FILES);
+  return pairs.length ? pairs : null;
+}
+
+// 일반 파일의 내용 지문. 일반 파일이 아니거나(링크·폴더), 없거나, 너무 크거나, 읽을 수 없으면 null이다(고를 때 null은 지문이 달라진 것이다).
+async function fingerprint(file) {
+  try {
+    const info = await fs.promises.lstat(file);
+    if (!info.isFile() || info.size > MAX_BYTES) return null;
+    return crypto.createHash("sha1").update(await fs.promises.readFile(file)).digest("hex");
+  } catch {
+    return null;
+  }
 }
 
 const within = (promise, ms) => {
@@ -28,34 +49,53 @@ const within = (promise, ms) => {
 
 // git은 createWorkspaceGit()의 것이다. 아래 둘은 던지지 않는다: 확인하지 못하면 붙이지도, 표시하지도 않는다.
 function createWorkEvidence(git) {
-  // 저장할 때: 이 차례에 관찰된 변경 파일(changedFiles, 작업 폴더 기준 또는 절대 경로)에서 { head, files } 또는 null.
+  async function read(workspace, targets) {
+    // 작업 폴더가 링크(junction·subst)여도 git이 알려 주는 실제 경로와 견주도록, 폴더 안의 경로는 실제 폴더 기준으로 옮긴다.
+    const [root, base] = await Promise.all([git.repoRoot(workspace), fs.promises.realpath(workspace)]);
+    const real = (target) => {
+      const abs = path.resolve(workspace, target);
+      const inner = path.relative(workspace, abs);
+      return /^\.\.(?:[\\/]|$)/.test(inner) || path.isAbsolute(inner) ? abs : path.join(base, inner);
+    };
+    const files = [...new Set(targets.map((target) => path.relative(root, real(target)).split(path.sep).join("/")))].filter(isRelative);
+    const prints = await Promise.all(files.map((file) => fingerprint(path.join(root, file))));
+    const kept = files.flatMap((file, index) => (prints[index] ? [[file, prints[index]]] : [])).slice(0, MAX_FILES);
+    return kept.length ? { files: Object.fromEntries(kept) } : null;
+  }
+
+  // 저장할 때: 이 차례에 관찰된 변경 파일(changedFiles, 작업 폴더 기준 또는 절대 경로)에서 { files } 또는 null.
   async function capture(workspace, changedFiles) {
     if (!workspace || !Array.isArray(changedFiles)) return null;
     const targets = changedFiles.filter((file) => typeof file === "string" && file).slice(0, MAX_TARGETS);
     if (!targets.length) return null;
     try {
-      return cleanWork(await git.workHead(workspace, targets, MAX_FILES));
+      return await within(read(workspace, targets), CAPTURE_MS);
     } catch {
       return null;
     }
   }
 
-  // 고를 때: records 가운데 그 파일이 그 HEAD 뒤 바뀐 것의 id 집합. 같은 HEAD·같은 파일 묶음은 git을 한 번만 묻는다(한 번의 고르기 동안).
-  // git이 없거나, HEAD가 사라졌거나(리베이스 등), 0.2초 안에 다 끝나지 않으면 모두 바뀌지 않은 것으로 친다(그 턴은 표시 없이 지나간다).
+  // 고를 때: records 가운데 그 파일의 내용이 저장할 때와 달라진 것의 id 집합. 한 번의 고르기 동안 같은 파일은 한 번만 읽는다.
+  // 기억마다 따로 0.2초를 잰다. git이 없거나 저장소가 아니거나 0.2초 안에 끝나지 않은 기억은 바뀌지 않은 것으로 친다(표시 없이 지나간다).
   async function changedIds(workspace, records) {
-    const groups = new Map();
+    const checks = [];
     for (const record of workspace ? records : []) {
-      const work = cleanWork(record.source?.work);
-      if (!work) continue;
-      const key = [work.head, ...work.files].join("\0");
-      if (!groups.has(key)) groups.set(key, { work, ids: [] });
-      groups.get(key).ids.push(record.id);
+      const files = cleanFiles(record.source?.work);
+      if (files) checks.push({ id: record.id, files });
+      if (checks.length === MAX_CHECKED) break;
     }
-    if (!groups.size) return new Set();
-    const list = [...groups.values()];
-    // ponytail: 묶음마다 git을 따로 묻는다(묶음 수 × 2회). 고르기는 기억이 6건 안이라 괜찮지만, 기억 탭에서 증거가 모두 다른 기억이 많으면 한꺼번에 많이 띄운다. 문제가 되면 HEAD별로 파일을 합쳐 status를 한 번만 묻는다.
-    const answers = await within(Promise.all(list.map(({ work }) => git.workChanged(workspace, work, CHECK_MS).catch(() => false))), CHECK_MS);
-    return new Set(answers ? list.flatMap(({ ids }, index) => (answers[index] ? ids : [])) : []);
+    if (!checks.length) return new Set();
+    const root = git.repoRoot(workspace, CHECK_MS).catch(() => null);
+    const current = new Map();
+    const changedAt = async (top, files) => {
+      const now = await Promise.all(files.map(([file]) => {
+        if (!current.has(file)) current.set(file, fingerprint(path.join(top, file)));
+        return current.get(file);
+      }));
+      return files.some(([, sha], index) => now[index] !== sha);
+    };
+    const verdicts = await Promise.all(checks.map(({ files }) => within(root.then((top) => top && changedAt(top, files)), CHECK_MS)));
+    return new Set(checks.filter((_, index) => verdicts[index] === true).map(({ id }) => id));
   }
 
   return { capture, changedIds };

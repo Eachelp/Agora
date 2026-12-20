@@ -2,10 +2,11 @@
 
 // 6-2b 기억의 작업 증거의 배선(진입점 createChatFeature + 가짜 ipcMain, 가짜 실행기·가짜 git): 설정이 꺼져 있으면(options.memoryWorkEvidenceOn)
 // work-evidence.js·workspace-git.js를 불러오지 않고 git을 부르지 않으며 저장 레코드에 칸이 없다. 켜져 있으면 REMEMBER 줄이 붙은 차례에 관찰된
-// 변경 파일과 HEAD가 레코드 출처에 붙고, 그 파일이 그 뒤 바뀌면 다음 차례 프롬프트의 기억 줄과 기억 탭 목록에 표시가 붙는다.
+// 변경 파일의 내용 지문이 레코드 출처에 붙고, 그 파일의 내용이 그 뒤 달라지면 다음 차례 프롬프트의 기억 줄과 기억 탭 목록에 표시가 붙는다.
 // 첫 시험(꺼짐)이 두 모듈을 불러오기 전의 모듈 캐시를 본다. node --test는 파일마다 따로 돌고 이 파일은 그 모듈을 직접 불러오지 않는다.
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const crypto = require("node:crypto");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -13,7 +14,7 @@ const { createChatFeature } = require("../src/chat/chat-ipc");
 const { waitFor } = require("./question-helpers.cjs");
 
 const loaded = () => Object.keys(require.cache).filter((file) => /chat[\\/](?:work-evidence|workspace-git)\.js$/.test(file));
-const SHA = "c".repeat(40);
+const sha1 = (text) => crypto.createHash("sha1").update(text).digest("hex");
 const MEMORY = "배포는 승인을 받은 뒤에만 한다";
 
 function fakeRecord(id, name, aliases) {
@@ -25,21 +26,15 @@ function fakeRecord(id, name, aliases) {
   };
 }
 
-// 가짜 git: 저장소 맨 위는 workspace, HEAD는 SHA. since가 낸 글(changed)과 status가 낸 글(dirty)을 시험이 바꾼다.
+// 가짜 git: 저장소 맨 위 폴더를 workspace라고 답한다. 부르는 것은 이 질문뿐이어야 한다. hang이면 끝내 답하지 않는다.
 function fakeRepo(workspace) {
-  const state = { changed: "", dirty: "", hang: false, calls: [] };
+  const state = { hang: false, calls: [] };
   const impl = (file, args, options, callback) => {
     const command = args.slice(args.indexOf("--literal-pathspecs") + 1);
     state.calls.push(command);
-    let out = "";
-    if (command[0] === "rev-parse" && command.includes("--show-toplevel")) out = `true\n${workspace}\n`;
-    else if (command[0] === "rev-parse") out = `${SHA}\n`;
-    else if (command[0] === "status") out = state.dirty;
-    else if (command[0] === "diff") {
-      if (state.hang) return;
-      out = state.changed;
-    }
-    setImmediate(() => callback(null, out));
+    if (state.hang) return;
+    const known = command[0] === "rev-parse" && command.includes("--show-toplevel");
+    setImmediate(() => (known ? callback(null, `true\n${workspace}\n`) : callback(Object.assign(new Error("부르면 안 되는 명령"), { code: 1 }), "")));
   };
   return { state, impl };
 }
@@ -138,53 +133,66 @@ test("꺼짐: 변경 파일이 있어도 두 모듈을 불러오지 않고 git�
   assert.equal(ran, 0);
 });
 
-test("켬: 저장할 때 변경 파일과 HEAD가 붙고, 그 파일이 바뀐 뒤에는 프롬프트의 기억 줄과 기억 탭 목록에 표시가 붙으며, 확인하지 못하면 표시가 없다", async (t) => {
+test("켬: 저장할 때 아직 커밋하지 않은 변경 파일의 지문이 붙고, 그 파일의 내용이 달라진 뒤에는 프롬프트의 기억 줄과 기억 탭 목록에 표시가 붙는다", async (t) => {
   const probe = { current: null };
   const app = makeApp(t, { memoryWorkEvidenceOn: () => true, gitExecFile: (...args) => probe.current.impl(...args) });
   probe.current = fakeRepo(app.workspace);
   const git = probe.current;
+  const deploy = path.join(app.workspace, "src", "deploy.js");
+  fs.mkdirSync(path.dirname(deploy));
+  fs.writeFileSync(deploy, "v1\n");
   const sessionId = await app.setup();
 
   await app.ask(sessionId, "@claude 배포 규칙을 정리해 줘", remembering(app.workspace));
   const records = await app.saved(1);
   assert.equal(records.length, 1);
-  assert.deepEqual(records[0].source.work, { head: SHA, files: ["src/deploy.js"] });
+  assert.deepEqual(records[0].source.work, { files: { "src/deploy.js": sha1("v1\n") } }, "에이전트가 쓴 파일이 아직 커밋되지 않았어도 붙는다");
   assert.equal(records[0].workChanged, undefined, "바뀌지 않았다");
   assert.equal(loaded().length, 2, "켜진 뒤 처음 쓸 때 불러온다");
-  assert.ok(git.state.calls.every((command) => ["rev-parse", "status", "diff"].includes(command[0])), "읽기 명령뿐이다");
 
   const plain = memoryLines(await app.ask(sessionId, "@claude 배포 일정은 어떻게 돼?"));
   assert.equal(plain.length, 1);
   assert.doesNotMatch(plain[0], /관련 파일/);
 
-  git.state.changed = "src/deploy.js\0";
+  fs.writeFileSync(deploy, "v2\n");
   const marked = memoryLines(await app.ask(sessionId, "@claude 배포 일정은 어떻게 돼?"));
   assert.equal(marked.length, 1);
   assert.ok(marked[0].endsWith(`${MEMORY} (관련 파일이 그 뒤 바뀜)`), marked[0]);
   assert.equal((await app.list())[0].workChanged, true);
+  assert.deepEqual([...new Set(git.state.calls.map((command) => command[0]))], ["rev-parse"], "git은 맨 위 폴더를 묻는 것뿐이다");
+  assert.equal(git.state.calls.length, 1, "폴더마다 한 번만 묻는다");
 
-  // 0.2초 안에 끝나지 않으면 그 턴은 표시 없이 지나가고(기억은 그대로 실린다) 기억 탭도 표시하지 않는다.
-  git.state.hang = true;
-  const started = Date.now();
-  const slow = memoryLines(await app.ask(sessionId, "@claude 배포 일정은 어떻게 돼?"));
-  assert.equal(slow.length, 1);
-  assert.doesNotMatch(slow[0], /관련 파일/);
-  assert.equal((await app.list())[0].workChanged, undefined);
-  assert.ok(Date.now() - started < 3000);
+  fs.writeFileSync(deploy, "v1\n");
+  assert.equal((await app.list())[0].workChanged, undefined, "내용이 처음으로 돌아오면 표시가 사라진다");
 });
 
-test("켬: 변경 파일이 없는 차례, 커밋 전 변경이 있는 파일뿐인 차례, 작업 폴더가 git이 아닌 프로젝트는 칸 없이 저장한다", async (t) => {
+test("켬: git이 답하지 않으면 저장은 1초쯤 기다린 뒤 칸 없이 이루어지고, 기억은 사라지지 않는다", async (t) => {
   const probe = { current: null };
   const app = makeApp(t, { memoryWorkEvidenceOn: () => true, gitExecFile: (...args) => probe.current.impl(...args) });
   probe.current = fakeRepo(app.workspace);
+  probe.current.state.hang = true;
+  fs.mkdirSync(path.join(app.workspace, "src"));
+  fs.writeFileSync(path.join(app.workspace, "src", "deploy.js"), "v1\n");
+  const sessionId = await app.setup();
+  const started = Date.now();
+  await app.ask(sessionId, "@claude 배포 규칙을 정리해 줘", remembering(app.workspace));
+  const records = await app.saved(1);
+  assert.equal(records.length, 1);
+  assert.equal(Object.hasOwn(records[0].source, "work"), false);
+  assert.ok(Date.now() - started < 4000, "5초 시간 제한까지 기다리지 않는다");
+});
+
+test("켬: 변경 파일이 없는 차례와 작업 폴더가 git이 아닌 프로젝트는 칸 없이 저장한다", async (t) => {
+  const probe = { current: null };
+  const app = makeApp(t, { memoryWorkEvidenceOn: () => true, gitExecFile: (...args) => probe.current.impl(...args) });
+  probe.current = fakeRepo(app.workspace);
+  fs.mkdirSync(path.join(app.workspace, "src"));
+  fs.writeFileSync(path.join(app.workspace, "src", "deploy.js"), "v1\n");
   const sessionId = await app.setup();
   await app.ask(sessionId, "@claude 정리해 줘", { text: "네.\nREMEMBER: 사실 | 첫째 기억은 변경 파일이 없는 차례다" });
-  probe.current.state.dirty = " M src/deploy.js\0";
-  await app.ask(sessionId, "@claude 또 정리해 줘", { ...remembering(app.workspace), text: "네.\nREMEMBER: 사실 | 둘째 기억은 커밋 전 변경이 있는 파일뿐이다" });
-  probe.current.state.dirty = "";
   probe.current.impl = (file, args, options, callback) => setImmediate(() => callback(Object.assign(new Error("fatal"), { code: 128 }), ""));
-  await app.ask(sessionId, "@claude 마지막으로 정리해 줘", { ...remembering(app.workspace), text: "네.\nREMEMBER: 사실 | 셋째 기억은 git 폴더가 아닌 곳이다" });
-  const records = await app.saved(3);
-  assert.equal(records.length, 3);
+  await app.ask(sessionId, "@claude 마지막으로 정리해 줘", { ...remembering(app.workspace), text: "네.\nREMEMBER: 사실 | 둘째 기억은 git 폴더가 아닌 곳이다" });
+  const records = await app.saved(2);
+  assert.equal(records.length, 2);
   assert.ok(records.every((record) => !Object.hasOwn(record.source, "work")), JSON.stringify(records.map((record) => record.source)));
 });

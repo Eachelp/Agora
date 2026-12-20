@@ -130,7 +130,8 @@ function createProjectMemory(ctx) {
         } catch (error) {
           console.warn("[agora] 내장 기억 쓰임 기록 실패:", error?.message || error);
         }
-        // 작업 증거가 달린 프로젝트 기억이 골라졌을 때만 git으로 확인한다. 아니면 지금처럼 곧바로 푼다.
+        // 작업 증거가 달린 프로젝트 기억이 골라졌을 때만 파일을 읽어 확인한다. 아니면 지금처럼 곧바로 푼다.
+        // 뜻 찾기(위)의 0.2초와 이 확인의 0.2초는 따로 재므로, 둘 다 켜졌을 때 한 턴의 시작이 기다리는 시간은 늦어야 0.4초다.
         const render = (changed) => ({ block: renderMemoryBlock(picked, changed), reason: "", kind: "builtin" });
         const withWork = picked.filter((p) => p.scope !== "user" && p.record.source?.work).map((p) => p.record);
         const evidence = withWork.length ? workEvidence() : null;
@@ -149,37 +150,36 @@ function createProjectMemory(ctx) {
   const workspaceOfRoom = (sessionId) => ctx.canonicalWorkspaceForMeta(ctx.store.readMeta(sessionId));
 
   // 방 이음매 rememberMemory. AnchorMind는 v1.6.1 그대로, 내장은 이 답 앞의 사용자 메시지 최근 8개를 근거로 받아들인다(설계 5.1).
-  // changedFiles는 이 차례에 관찰된 변경 파일이다. 작업 증거(6-2b)가 켜져 있으면 git으로 HEAD를 읽은 뒤 저장하고(읽지 못하면 칸 없이 저장한다), 꺼져 있으면 바로 저장한다.
+  // changedFiles는 이 차례에 관찰된 변경 파일이다. 작업 증거(6-2b)가 켜져 있으면 그 파일의 내용 지문을 읽은 뒤 저장하고(최대 1초, 읽지 못하면 칸 없이 저장한다), 꺼져 있으면 바로 저장한다.
   function rememberMemoryFor(sessionId, items, messageId, changedFiles) {
     try {
       const { mode, coreProjectId } = roomMemory(sessionId);
       if (mode === "anchormind") return rememberChosen(sessionId, items, messageId);
       if (mode !== "builtin") return;
-      const evidence = coreProjectId && changedFiles?.length ? workEvidence() : null;
-      if (!evidence) return saveBuiltin(sessionId, coreProjectId, items, messageId, null);
-      evidence.capture(workspaceOfRoom(sessionId), changedFiles).then((work) => saveBuiltin(sessionId, coreProjectId, items, messageId, work));
-    } catch (error) {
-      memorySaved(sessionId, error);
-    }
-  }
-
-  function saveBuiltin(sessionId, coreProjectId, items, messageId, work) {
-    try {
+      // 근거 메시지와 출처는 지금 읽어 둔다. 작업 증거를 기다리는 동안 방이 닫혀도 같은 기억이 같은 등급으로 저장된다.
       const messages = ctx.getRoom(sessionId)?.messages || [];
       const at = messages.findIndex((message) => message.id === messageId);
       const userMessages = messages.slice(0, at < 0 ? messages.length : at).filter((message) => message.authorType === "user")
         .slice(-8).map((message) => ({ id: message.id, text: message.text }));
-      const results = acceptRemembered(ctx.ensureBuiltinMemory(), {
-        projectId: coreProjectId, items, userMessages, source: { sessionId, messageId, author: messages[at]?.author || null }, work,
-      });
-      memorySaved(sessionId);
-      // 사용자 등급은 덮지 못해 옆에 새로 남았다. 사람이 기억 탭에서 고치도록 방마다 한 번만 알린다(5.1의 4).
-      const conflict = results.find((result) => result.conflict)?.conflict;
-      const noticeKey = `builtin-conflict:${sessionId}`;
-      if (conflict && !ctx.saveFailureNoticed.has(noticeKey)
-        && ctx.showSystemNotice(`직접 쓰신 기억 #${conflict.slice(0, 8)}와 다른 내용이 대화에서 나왔습니다. 기억 탭에서 고쳐 주세요.`, sessionId)) {
-        ctx.saveFailureNoticed.add(noticeKey);
-      }
+      const source = { sessionId, messageId, author: messages[at]?.author || null };
+      const save = (work) => {
+        try {
+          const results = acceptRemembered(ctx.ensureBuiltinMemory(), { projectId: coreProjectId, items, userMessages, source, work });
+          memorySaved(sessionId);
+          // 사용자 등급은 덮지 못해 옆에 새로 남았다. 사람이 기억 탭에서 고치도록 방마다 한 번만 알린다(5.1의 4).
+          const conflict = results.find((result) => result.conflict)?.conflict;
+          const noticeKey = `builtin-conflict:${sessionId}`;
+          if (conflict && !ctx.saveFailureNoticed.has(noticeKey)
+            && ctx.showSystemNotice(`직접 쓰신 기억 #${conflict.slice(0, 8)}와 다른 내용이 대화에서 나왔습니다. 기억 탭에서 고쳐 주세요.`, sessionId)) {
+            ctx.saveFailureNoticed.add(noticeKey);
+          }
+        } catch (error) {
+          memorySaved(sessionId, error);
+        }
+      };
+      const evidence = coreProjectId && changedFiles?.length ? workEvidence() : null;
+      if (!evidence) return save(null);
+      evidence.capture(workspaceOfRoom(sessionId), changedFiles).then(save);
     } catch (error) {
       memorySaved(sessionId, error);
     }

@@ -1,7 +1,7 @@
 "use strict";
 
 // 변경 파일 패널(6-2a)의 git 읽기: 작업 폴더의 변경 파일 목록과 파일 하나의 diff. 저장소를 바꾸는 git 명령은 부르지 않는다.
-// 기억의 작업 증거(6-2b)도 같은 읽기 도구로 HEAD와 그 뒤 바뀐 파일을 본다.
+// 기억의 작업 증거(6-2b)도 같은 도구로 저장소 맨 위 폴더를 묻는다.
 // 선택 기능이 꺼져 있으면 아무도 이 파일을 불러오지 않는다(channels-git.js·project-memory.js가 켜졌을 때만 require한다).
 // 출처 일부: CodePet src/chat/chat-workspace-git.js (0954842), MIT — 상태·numstat 해석.
 
@@ -12,7 +12,7 @@ const path = require("node:path");
 const TIMEOUT_MS = 5000;
 const MAX_BYTES = 256 * 1024;
 
-// 부르는 git 명령은 이 여섯 가지뿐이다(시험이 실행 인자를 이 목록과 견준다). head·since는 작업 증거(6-2b)가 쓴다. 폴더(-C)와 경로를 글자 그대로 읽는 규칙은 모두 앞에 붙는다.
+// 부르는 git 명령은 이 네 가지뿐이다(시험이 실행 인자를 이 목록과 견준다). 폴더(-C)와 경로를 글자 그대로 읽는 규칙은 모두 앞에 붙는다.
 // 하위 폴더가 작업 폴더여도 status·numstat의 경로는 저장소 맨 위 기준이라, 맨 위 폴더(--show-toplevel)를 받아 그 뒤 명령의 폴더로 쓴다.
 // diff 둘은 저장소 설정이 정한 외부 diff·textconv 프로그램을 돌리지 않게 막는다.
 const COMMANDS = Object.freeze({
@@ -20,8 +20,6 @@ const COMMANDS = Object.freeze({
   status: ["status", "--porcelain=v1", "-z", "--untracked-files=all"],
   numstat: ["diff", "--no-ext-diff", "--no-textconv", "--numstat", "-z", "HEAD"],
   diff: (file) => ["diff", "--no-ext-diff", "--no-textconv", "--no-color", "HEAD", "--", file],
-  head: ["rev-parse", "--verify", "HEAD"],
-  since: (head, files) => ["diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--name-only", "-z", head, "HEAD", "--", ...files],
 });
 
 // 이 PC의 파일 이름 비교: Windows는 대소문자를 가리지 않는다.
@@ -148,15 +146,15 @@ function createWorkspaceGit(execFileImpl = execFile) {
     return /^Binary files .* differ$/m.test(stdout) ? { kind: "binary" } : { kind: "text", diff: stdout, truncated };
   }
 
-  // 작업 증거(6-2b). 저장소 맨 위 폴더는 폴더마다 처음 한 번만 묻는다. 아래 둘은 git이 없거나 저장소가 아니거나 시간이 지나면 던진다.
+  // 작업 증거(6-2b)가 쓰는 저장소 맨 위 폴더(실제 경로). 폴더마다 처음 한 번만 묻고, git이 없거나 저장소가 아니거나 시간이 지나면 던진다.
   const tops = new Map();
-  function top(folder, timeout) {
+  function repoRoot(folder, timeout) {
     if (!tops.has(folder)) {
       // 동시에 여럿이 물어도 git은 한 번만 부르도록 약속(Promise)을 둔다. 실패한 답은 두지 않는다.
       tops.set(folder, run(folder, COMMANDS.inside, timeout).then(({ stdout }) => {
         const [flag, root] = stdout.split("\n");
         if (flag !== "true" || !root) throw new Error("git 작업 트리가 아닙니다.");
-        return root;
+        return fs.promises.realpath(root);
       }).catch((error) => {
         tops.delete(folder);
         throw error;
@@ -164,29 +162,8 @@ function createWorkspaceGit(execFileImpl = execFile) {
     }
     return tops.get(folder);
   }
-  const stateOf = (root, files, timeout) => run(root, [...COMMANDS.status, "--", ...files], timeout);
 
-  // 기억에 적을 { head, files }: files는 targets(작업 폴더 기준 또는 절대 경로) 가운데 저장소 안에 있고 커밋 전 변경이 없는 것(맨 위 기준 상대 경로, 최대 limit개)이다.
-  // 기준이 HEAD뿐이라 저장할 때 이미 있던 변경은 늘 "그 뒤 바뀜"으로 보이기 때문에 뺀다. 남는 파일이 없으면 null이다.
-  async function workHead(folder, targets, limit) {
-    const root = await top(folder);
-    const files = [...new Set(targets.map((target) => path.relative(root, path.resolve(folder, target)).split(path.sep).join("/")))]
-      .filter((file) => file && file !== ".." && !file.startsWith("../") && !path.isAbsolute(file));
-    if (!files.length) return null;
-    const [head, state] = await Promise.all([run(root, COMMANDS.head), stateOf(root, files)]);
-    const dirty = new Set(parseStatus(state.stdout, state.truncated).map((file) => fold(file.path)));
-    const clean = files.filter((file) => !dirty.has(fold(file))).slice(0, limit);
-    return clean.length ? { head: head.stdout.trim(), files: clean } : null;
-  }
-
-  // 그 HEAD 뒤 이 파일들 가운데 바뀐 것이 있는가: 커밋된 변경(since)과 작업 트리의 변경(status). 경로를 붙여 물으므로 출력이 있으면 바뀐 것이다.
-  async function workChanged(folder, { head, files }, timeout) {
-    const root = await top(folder, timeout);
-    const [committed, state] = await Promise.all([run(root, COMMANDS.since(head, files), timeout), stateOf(root, files, timeout)]);
-    return committed.stdout.length > 0 || parseStatus(state.stdout, state.truncated).length > 0;
-  }
-
-  return { status, diff, workHead, workChanged };
+  return { status, diff, repoRoot };
 }
 
 module.exports = { createWorkspaceGit, parseStatus, parseNumstat };
