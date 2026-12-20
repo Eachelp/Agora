@@ -26,7 +26,8 @@ function fakeShell(openPathResult = "") {
 }
 
 function tempDir(t) {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "agora-links-")));
+  // native여야 8.3 짧은 이름(CI의 RUNNER~1)이 src의 fsp.realpath처럼 풀린다.
+  const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "agora-links-")));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }));
   return dir;
 }
