@@ -49,6 +49,7 @@ const INVOKE = Object.freeze({
   SESSIONS_SEARCH: "chat:sessions:search",
   SESSIONS_EXPORT: "chat:sessions:export",
   SEND: "chat:send",
+  SKILLS_LIST: "chat:skills:list",
   STOP: "chat:stop",
   TURN_INTERJECT: "chat:turn:interject",
   TURN_CANCEL: "chat:turn:cancel",
@@ -154,6 +155,7 @@ contextBridge.exposeInMainWorld("chatApi", {
 
   send: (sessionId, text, attachmentIds, independent = false) =>
     ipcRenderer.invoke(INVOKE.SEND, { sessionId, text, attachmentIds, independent }),
+  listSkills: (sessionId) => ipcRenderer.invoke(INVOKE.SKILLS_LIST, { sessionId }),
   stop: (sessionId) => ipcRenderer.invoke(INVOKE.STOP, { sessionId }),
   turnInterject: (sessionId) => ipcRenderer.invoke(INVOKE.TURN_INTERJECT, { sessionId }),
   turnCancel: (sessionId, turnId) =>

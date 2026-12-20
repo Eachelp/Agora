@@ -429,8 +429,11 @@ ${memoryFull.slice(-budget)}`
       }
       lines.push("=== 최근 대화 ===");
     }
+    // 붙인 스킬($이름)의 지침은 대화 창 안에서 가장 나중에 붙인 메시지 것만 싣는다. 메시지마다 쌓이면 매 차례 프롬프트가 불어난다.
+    const skillHolder = isDiscussionSummary ? null : recent.findLast((message) => message.skills?.length > 0);
     for (const message of recent) {
       lines.push(`[${speakerLabel(message, agentsById)}] ${String(message.text || "")}${attachmentSuffix(message)}`);
+      if (message === skillHolder) for (const skill of message.skills) lines.push(skill.block);
     }
     if (conversationWindow?.compacted) lines.push("=== 최근 대화 끝 ===");
     lines.push("=== 대화 끝 ===");

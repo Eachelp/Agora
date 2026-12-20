@@ -3,9 +3,11 @@
 // 대화 진행 채널: 보내기, 멈추기, 끼어들기, 답변 대기, 토론, 넘기기, 승인, 질문 답.
 // ctx는 createChatFeature(chat-ipc.js)가 넘기는 공용 상태와 함수다. let 상태는 접근자라 늘 지금 값을 읽는다.
 
+const os = require("node:os");
 const { GROUP_ALIASES } = require("../chat-agents");
 const { hasLegacyRoleMention, parseMentions } = require("../chat-mention");
 const { clampDiscussionTurnBudget } = require("../chat-room");
+const { attachSkills, discoverSkills, publicSkill } = require("../chat-skills");
 const { DISCUSSION_PRESETS } = require("../../agora/discussion-protocol");
 const { publicMeta } = require("./rooms");
 
@@ -13,7 +15,25 @@ const { publicMeta } = require("./rooms");
 const LEGACY_ROLE_NOTICE =
   "역할 호출·팀 실행은 없어졌습니다. @claude / @gpt / @gemini로 직접 부르거나 @모두를 쓰세요.";
 
+// 스킬을 찾는 곳: 사용자 폴더와 이 방 프로젝트의 작업 폴더. env·home은 시험이 임시 폴더로 바꾼다.
+function skillOptions(ctx, sessionId) {
+  return {
+    env: ctx.options.env || process.env,
+    home: ctx.options.home || os.homedir(),
+    workspace: ctx.canonicalWorkspaceForMeta(ctx.store.readMeta(sessionId)),
+  };
+}
+
 function registerConversationChannels(ctx) {
+  // 입력창 $ 목록. 항목에는 경로가 없다(스킬 파일은 main만 읽는다).
+  ctx.ipcMain.handle(
+    "chat:skills:list",
+    ctx.wrap(async ({ sessionId }) => {
+      ctx.requireSession(sessionId);
+      return { skills: discoverSkills(skillOptions(ctx, sessionId)).map(publicSkill) };
+    })
+  );
+
   ctx.ipcMain.handle(
     "chat:send",
     ctx.wrap(async ({ sessionId, text, attachmentIds, independent }) => {
@@ -41,6 +61,8 @@ function registerConversationChannels(ctx) {
         text,
         attachments,
         independent,
+        // 글의 $이름은 여기서 풀어 읽는다. 화면이 내용·경로를 실어 보내는 길은 없다.
+        skills: attachSkills(text, skillOptions(ctx, sessionId)),
       });
       if (!entry) throw new Error("보낼 내용이 없습니다.");
       return {};

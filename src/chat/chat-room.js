@@ -254,12 +254,15 @@ class ChatRoom extends EventEmitter {
     const trimmed = String(payload.text || "").trim();
     const attachments = Array.isArray(payload.attachments) ? payload.attachments : [];
     const independent = Boolean(payload.independent);
+    // 입력창에서 $이름으로 붙인 스킬(chat-skills.js). 글은 그대로 두고 따로 싣는다: 본문의 @호출·기억 검색·제목에 섞이지 않게.
+    const skills = Array.isArray(payload.skills) ? payload.skills : [];
     if (!trimmed && attachments.length === 0) return null;
     const entry = this.appendMessage({
       authorType: "user",
       author: "user",
       text: trimmed,
       ...(attachments.length > 0 ? { attachments } : {}),
+      ...(skills.length > 0 ? { skills } : {}),
     });
     entry.turnRootId = entry.id;
 
