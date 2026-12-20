@@ -306,6 +306,11 @@ function runFake() {
       + "localStorage.setItem('agora.chat.archiveOpen', JSON.stringify(['p-agora'])); renderProjects();"
       + "projectListEl.querySelector('[data-session-id=smoke-room-2]').classList.add('is-drop-before'); })()", [CHAT_WIDTHS[0]]);
     await js(chat, "(async () => { sessionsByProject = (await window.chatApi.state()).sessionsByProject; localStorage.removeItem('agora.chat.archiveOpen'); renderProjects(); })()");
+    // 스레드 분기: 마지막 AI 답의 ⋯ 메뉴를 연 모습(숨은 창은 마우스를 올리거나 초점을 줄 수 없어 동작 줄을 인라인으로 보이게 한다). 앞 장면의 입력창 글과 스킬 목록을 걷고 찍은 뒤 메뉴·인라인 스타일도 되돌린다. 폭 1000만 찍는다.
+    await shoot(chat, "chat-fork-menu", "(async () => { composerInput.value = ''; closeMentionPopup(); closePopover();"
+      + "const buttons = [...document.querySelectorAll('#message-list .message:not(.is-user):not(.is-system) .message-menu-button')]; const button = buttons[buttons.length - 1];"
+      + "button.scrollIntoView({ block: 'center' }); button.parentElement.style.cssText = 'visibility: visible; opacity: 1'; button.click(); await new Promise((resolve) => setTimeout(resolve, 300)); })()", [CHAT_WIDTHS[0]]);
+    await js(chat, "closePopover(); document.querySelector('.message-actions[style]').removeAttribute('style')");
     chat.destroy();
 
     // 설정: 일반·계정·한도 탭.
