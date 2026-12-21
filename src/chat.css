@@ -150,26 +150,28 @@ textarea:focus-visible {
 /* --- 방 헤더 --- */
 .room-bar {
   flex: none;
-  /* 한 줄: 왼쪽에 방 이름·작업 폴더·권한, 오른쪽에 오케스트레이터·토론·⋯.
-     자리가 모자라면 방 이름이 먼저 줄고(.room-info의 flex-shrink), 그다음에 폴더 이름이 준다.
-     권한 칸과 동작 단추는 줄지 않는다. 그 아래로 내려가면 줄을 바꾼다(아래 @container).
-     참가자 칩은 입력창 아래 도구 줄로 옮겼다. */
-  display: flex;
+  /* 두 줄: 1행은 방 이름과 동작 단추(오케스트레이터·토론·⋯), 2행은 작업 폴더·권한과 참가자 칩.
+     참가자는 "지금 이 방에 누가 있나"라 작업 폴더·권한과 같은 줄이 맞다. 자리가 모자라면 방 이름과 폴더 이름이 줄고,
+     그보다 좁으면 한 칸씩 쌓는다(아래 @container). DOM 순서가 곧 화면 순서라 Tab 순서도 같다. */
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "info buttons"
+    "controls chips";
   align-items: center;
-  gap: 8px 12px;
+  gap: 8px 16px;
   padding: 12px 24px;
   background: var(--surface);
   border-bottom: 1px solid var(--line);
 }
 
-/* 제목 칸. 사이드바가 접히면 제목 앞에 펼치기 버튼(#sidebar-open)이 선다.
-   flex-shrink가 100이라 모자란 폭을 다른 칸보다 훨씬 먼저 가져가 줄어든다. 96px 아래로는 줄지 않는다. */
+/* 제목 칸. 사이드바가 접히면 제목 앞에 펼치기 버튼(#sidebar-open)이 선다. */
 .room-info {
-  flex: 0 100 auto;
+  grid-area: info;
   display: flex;
   align-items: center;
   gap: 10px;
-  min-width: 96px;
+  min-width: 0;
 }
 
 .room-title-button {
@@ -230,19 +232,28 @@ textarea:focus-visible {
   padding: 3px 8px;
 }
 
-/* 참가자 칩: 누르면 그 에이전트의 모델·추론 설정이 열린다. 입력창 아래 도구 줄에만 선다.
-   560 폭의 한 줄(카드 안쪽 294px)에 첨부와 칩 셋이 들고, 1000 폭에서 세 칩·응답 방식·잠깐/중지/전송이 한 줄에 들도록 작게 그린다. */
+.agent-chips {
+  grid-area: chips;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 6px;
+}
+
+/* 참가자 칩: 누르면 그 에이전트의 모델·추론 설정이 열린다. 옆의 작업 폴더·권한 칸과
+   같은 높이·모서리를 써서 한 줄의 컨트롤로 읽힌다. */
 .agent-chip {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  min-height: 28px;
-  padding: 2px 6px 2px 3px;
+  gap: 6px;
+  min-height: 30px;
+  padding: 3px 10px 3px 4px;
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
   background: var(--surface);
   color: var(--ink-soft);
-  font-size: var(--fs-11-5);
+  font-size: var(--fs-12);
   font-weight: 500;
   user-select: none;
   transition: border-color var(--dur-120) var(--ease-out), background-color var(--dur-120) var(--ease-out);
@@ -1158,11 +1169,12 @@ textarea:focus-visible {
   border-top: none;
 }
 
-/* 입력창 위에 붙는 줄들(답변 대기 · 첨부 · 확인 항목)은 입력창과 같은
+/* 입력창 위에 붙는 줄들(답변 대기 · 첨부 · 응답 방식 · 확인 항목)은 입력창과 같은
    폭으로 가운데 선다. 예전에는 760px·전체 폭이 섞여 왼쪽 끝선이 줄마다 달랐다. */
 .awaiting-row,
 .question-row,
-.attachment-row {
+.attachment-row,
+.response-mode-bar {
   width: 100%;
   max-width: 820px;
   margin-left: auto;
@@ -1210,7 +1222,7 @@ textarea:focus-visible {
   line-height: 20px;
 }
 
-/* 도구 줄: 첨부 · 참가자 칩 · 응답 방식 묶음, 오른쪽 끝에 잠깐·중지·전송. 폭이 모자라면 칸 단위로 줄을 바꾼다. */
+/* 도구 줄: 왼쪽에 첨부, 오른쪽 끝에 잠깐·중지·전송. 폭이 모자라면(글자 크기를 키운 때) 칸 단위로 줄을 바꾼다. */
 .composer-tools {
   display: flex;
   flex-wrap: wrap;
@@ -1225,19 +1237,8 @@ textarea:focus-visible {
   gap: 4px;
 }
 
-/* 칩 칸은 껍데기만 걷어(display: contents) 칩이 도구 줄의 칸으로 직접 서게 한다. 폭이 모자라도(글자 크기를 키운 때) 칩 단위로만
-   줄이 바뀌고, 칩 칸 전체가 첨부 단추를 홀로 남기고 다음 줄로 밀려나지 않는다. */
-.agent-chips {
-  display: contents;
-}
-
-.composer-tools .agent-avatar {
-  width: 20px;
-  height: 20px;
-}
-
-/* 카드 안의 단추(잠깐·중지·전송)는 도구 줄의 칩과 같은 28px이다. 실행 중에 셋이 모두 서도 세 칩·응답 방식과 한 줄에 들어,
-   실행을 시작·마칠 때 카드 높이가 오르내리지 않는다. 단추 글자가 줄바꿈되면 한 글자 폭까지 접히므로 줄바꿈은 막는다. */
+/* 카드 안의 단추(잠깐·중지·전송)는 첨부 단추와 같은 28px이라, 실행을 시작·마칠 때 카드 높이가 오르내리지 않는다.
+   단추 글자가 줄바꿈되면 한 글자 폭까지 접히므로 줄바꿈은 막는다. */
 .composer-box .button {
   min-height: 28px;
   padding: 0 10px;
@@ -2380,24 +2381,25 @@ textarea:focus-visible {
 }
 
 /* --- 헤더 컨트롤 --- */
-/* 이 세션이 무엇을 보고 있는지 (폴더·권한). 자리가 모자라면 방 이름 다음으로 줄어, 폴더 이름만 말줄임이 된다. */
+/* 이 세션이 무엇을 보고 있는지 (폴더·권한). 자리가 모자라면 폴더 이름만 말줄임이 된다. */
 .room-controls-context {
+  grid-area: controls;
   display: flex;
   align-items: center;
   gap: 6px;
   min-width: 0;
 }
 
-/* 실행 버튼 묶음은 항상 오른쪽 끝에 고정한다. */
+/* 실행 버튼 묶음은 1행 오른쪽 끝에 고정한다. */
 .room-controls-actions {
-  margin-left: auto;
+  grid-area: buttons;
+  justify-self: end;
   display: flex;
   align-items: center;
   gap: 6px;
-  flex: none;
 }
 
-/* 상단 줄 컨트롤(작업공간 · 권한 · 동작 단추)은 높이 30px, 모서리 8px 하나로 맞춘다. */
+/* 상단 줄 컨트롤(작업공간 · 권한 · 동작 단추 · 참가자 칩)은 높이 30px, 모서리 8px 하나로 맞춘다. */
 .chip-button,
 #permission-select {
   min-height: 30px;
@@ -2473,16 +2475,20 @@ textarea:focus-visible {
   background: var(--accent-strong);
 }
 
-/* 한 줄 최소 폭: 안쪽 여백 48 + 방 이름 96 + 폴더 76 + 권한 129 + 기억 상태 61 + 오케스트레이터 172 + 토론 82 + ⋯ 30 + 칸 사이 간격.
-   이보다 좁으면 방 이름이 한 줄을 다 쓰고, 폴더·권한과 동작 단추는 자리가 있으면 이어 서고 모자라면 줄을 바꾼다(560 폭에서 사이드바를 빼면 340px 안팎).
-   DOM 순서가 곧 화면 순서라 Tab 순서도 같다. */
-@container chat-main (max-width: 744px) {
+/* 두 줄 최소 폭: 안쪽 여백 48 + 왼쪽 열(폴더 76 + 권한 129 + 간격 6) + 열 사이 16 + 오른쪽 열(켜진 오케스트레이터 172 + 토론 82 + 패널 ▤ 30 + ⋯ 30 + 간격 18).
+   참가자 칩 셋은 오른쪽 열보다 좁다. 이보다 좁으면 한 칸씩 쌓아 왼쪽에 붙인다(560 폭에서 사이드바를 빼면 대화 쪽은 340px 안팎). */
+@container chat-main (max-width: 616px) {
   .room-bar {
-    flex-wrap: wrap;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "info" "buttons" "controls" "chips";
   }
 
-  .room-info {
-    flex: 1 0 100%;
+  .room-controls-actions {
+    justify-self: start;
+  }
+
+  .agent-chips {
+    justify-content: flex-start;
   }
 }
 
@@ -2834,7 +2840,7 @@ textarea:focus-visible {
 }
 
 /* 첨부(클립)는 입력창 면 안에 있다. 자기 테두리를 또 그리면 입력창 안의 상자가
-   된다. 평소에는 아이콘만 두고 hover에서만 바탕을 준다. 도구 줄의 칩과 같은 28px이다. */
+   된다. 평소에는 아이콘만 두고 hover에서만 바탕을 준다. 도구 줄의 단추와 같은 28px이다. */
 .composer-box .icon-button {
   width: 28px;
   height: 28px;
@@ -2854,15 +2860,20 @@ textarea:focus-visible {
   gap: 6px;
 }
 
-/* 도구 줄의 한 칸. 앞의 칩과는 조금 더 벌려 나눈다(선을 그으면 줄이 바뀐 곳에서 줄 끝·줄 머리에 홀로 남는다).
-   자리가 모자라면 글자를 쪼개지 않고 묶음 안에서 줄이 바뀐다. */
+/* 입력창 카드 바로 위의 한 줄. 자리가 모자라면 글자를 쪼개지 않고 묶음 단위로 다음 줄로 내려간다. */
 .response-mode-bar {
+  margin-bottom: 8px;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 6px;
-  min-width: 0;
-  margin-left: 4px;
+  gap: 4px 8px;
+}
+
+.response-mode-label {
+  font-size: var(--fs-11-5);
+  font-weight: 500;
+  color: var(--muted);
+  white-space: nowrap;
 }
 
 /* 둘 중 하나만 고르는 값(이어 발언 / 독립 발언)은 붙은 한 묶음으로 그린다.
@@ -2877,7 +2888,7 @@ textarea:focus-visible {
 
 .segmented .mode-chip {
   min-height: 24px;
-  padding: 0 8px;
+  padding: 0 10px;
   white-space: nowrap;
   border: 0;
   border-radius: var(--radius-xs);
@@ -3775,17 +3786,6 @@ h6.md-heading { font-size: var(--fs-13); }
 .side-panel-button[aria-expanded="true"] {
   background: var(--hover);
   color: var(--ink);
-}
-
-/* 단추가 하나 더 서면 한 줄 최소 폭이 36px 늘어 744 대신 780이 된다(단추 30 + 칸 사이 6). */
-@container chat-main (max-width: 780px) {
-  .room-bar:has(.side-panel-button) {
-    flex-wrap: wrap;
-  }
-
-  .room-bar:has(.side-panel-button) .room-info {
-    flex: 1 0 100%;
-  }
 }
 
 /* 왼쪽 가장자리의 보이지 않는 손잡이. 끌면 너비가 바뀌고, hover·포커스에서만 선이 보인다. */

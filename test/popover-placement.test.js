@@ -1,6 +1,6 @@
 "use strict";
 
-// 팝오버 자리 잡기(openPopoverAt): 입력창 아래 도구 줄의 칩처럼 창 아래쪽 단추는 팝오버가 위로 열린다.
+// 팝오버 자리 잡기(openPopoverAt): 창 아래쪽 단추(메시지 끝의 ⋯ 등)는 팝오버가 위로 열린다.
 // 위로 열 때는 아래 끝을 단추에 붙여, 열린 뒤 내용이 자라도(알림 등) 단추를 덮거나 창 아래로 나가지 않게 한다.
 const test = require("node:test");
 const assert = require("node:assert/strict");

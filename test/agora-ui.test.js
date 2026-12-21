@@ -353,7 +353,7 @@ test("Agora 채팅 화면은 기능 라벨을 간결하게 유지한다", () => 
   assert.doesNotMatch(css, /btn-settings/);
 });
 
-test("작업공간은 창 전체를 쓰고 헤더는 한 줄이다", () => {
+test("작업공간은 창 전체를 쓰고 헤더는 두 줄이다", () => {
   const html = read("src/chat.html");
   const css = read("src/chat.css");
   const renderer = chatRendererSource();
@@ -362,16 +362,21 @@ test("작업공간은 창 전체를 쓰고 헤더는 한 줄이다", () => {
   assert.match(css, /\.workspace-shell \{[^}]*margin: 0/);
   assert.match(css, /\.workspace-shell \{[^}]*border: 0/);
   assert.match(css, /\.workspace-shell \{[^}]*border-radius: 0/);
-  // 헤더는 한 줄이다: 왼쪽 방 이름·작업 폴더·권한, 오른쪽 오케스트레이터·토론 시작·⋯. 참가자 칩과 프로젝트 기록은 헤더에 없다.
+  // 헤더는 두 줄이다: 1행 방 이름 / 오케스트레이터·토론 시작·⋯, 2행 작업 폴더·권한 / 참가자 칩. 프로젝트 기록은 ⋯ 메뉴에 있다.
   const bar = html.slice(html.indexOf('<header class="room-bar">'), html.indexOf("</header>"));
-  const order = ["session-title", "btn-workspace", "permission-select", "btn-orchestrator", "btn-discussion", "btn-room-menu"]
+  const order = ["session-title", "btn-orchestrator", "btn-discussion", "btn-room-menu", "btn-workspace", "permission-select", "agent-chips"]
     .map((id) => bar.indexOf(`id="${id}"`));
-  assert.ok(order.every((at, i) => at > 0 && (i === 0 || at > order[i - 1])), "헤더 요소가 화면 순서(왼쪽에서 오른쪽)대로 놓여야 Tab 순서가 같다");
-  assert.doesNotMatch(bar, /id="(btn-workflow|agent-chips|enforcement-hint)"/);
-  declares(css, ".room-bar", "display", "flex");
-  declares(css, ".room-info", "flex", "0 100 auto");
-  declares(css, ".room-controls-actions", "margin-left", "auto");
-  assert.doesNotMatch(css, /grid-area: (info|buttons|controls|chips)|\.room-actions|\.room-controls \{|\.enforcement-hint/);
+  assert.ok(order.every((at, i) => at > 0 && (i === 0 || at > order[i - 1])), "헤더 요소가 화면 순서(위에서 아래·왼쪽에서 오른쪽)대로 놓여야 Tab 순서가 같다");
+  assert.doesNotMatch(bar, /id="(btn-workflow|enforcement-hint)"/);
+  declares(css, ".room-bar", "display", "grid");
+  declares(css, ".room-bar", "grid-template-areas", '"info buttons" "controls chips"');
+  declares(css, ".room-info", "grid-area", "info");
+  declares(css, ".room-controls-actions", "grid-area", "buttons");
+  declares(css, ".room-controls-actions", "justify-self", "end");
+  declares(css, ".room-controls-context", "grid-area", "controls");
+  declares(css, ".agent-chips", "grid-area", "chips");
+  declares(css, ".agent-chips", "justify-content", "flex-end");
+  assert.doesNotMatch(css, /\.room-actions|\.room-controls \{|\.enforcement-hint/);
   assert.match(css, /\.chat-main \{[^}]*margin: 0/);
   // 세로 레일을 걷어냈으므로 레일 치수 규칙도 남기지 않는다.
   assert.doesNotMatch(css, /app-rail/);
@@ -388,39 +393,45 @@ test("작업공간은 창 전체를 쓰고 헤더는 한 줄이다", () => {
   declares(css, ".composer", "background", "var(--surface)");
 });
 
-// 한 줄에 드는지는 창 폭이 아니라 대화 쪽 폭이 정한다(사이드바는 끌어서 폭을 바꾼다). 560 폭이면 사이드바를 빼고 대화 쪽이 340px 안팎이다.
-// 한 줄일 때 두 동작 단추와 권한 칸은 줄어들지 않는다(줄면 ⋯가 창 밖으로 나가거나 글자가 잘린다). 줄어드는 것은 방 이름, 그다음 폴더 이름이다.
-test("헤더는 대화 쪽 폭이 모자라면 줄을 바꾸고 방 이름이 한 줄을 쓴다", () => {
+// 두 줄에 드는지는 창 폭이 아니라 대화 쪽 폭이 정한다(사이드바는 끌어서 폭을 바꾼다). 560 폭이면 사이드바를 빼고 대화 쪽이 340px 안팎이다.
+// 두 줄일 때 권한 칸은 줄어들지 않는다(줄면 '대화만 (도'로 잘린다). 줄어드는 것은 방 이름과 폴더 이름이다.
+test("헤더는 대화 쪽 폭이 모자라면 한 칸씩 쌓아 왼쪽에 붙인다", () => {
   const css = read("src/chat.css");
   declares(css, ".chat-main", "container", "chat-main / inline-size");
-  const wrapped = css.slice(css.indexOf("@container chat-main (max-width:"));
-  assert.match(wrapped, /\.room-bar \{[^}]*flex-wrap: wrap/);
-  assert.match(wrapped, /\.room-info \{[^}]*flex: 1 0 100%/);
-  declares(css, ".room-controls-actions", "flex", "none");
+  const at = css.indexOf("@container chat-main (max-width:");
+  const stacked = css.slice(at, css.indexOf("\n}\n", at));
+  assert.match(stacked, /\.room-bar \{[^}]*grid-template-columns: minmax\(0, 1fr\);[^}]*grid-template-areas: "info" "buttons" "controls" "chips"/);
+  assert.match(stacked, /\.room-controls-actions \{[^}]*justify-self: start/);
+  assert.match(stacked, /\.agent-chips \{[^}]*justify-content: flex-start/);
   declares(css, "#permission-select", "flex", "none");
   assert.ok(valuesOf(css, ".workspace-button", "min-width").length > 0, "폴더 칸은 줄어도 바닥 폭이 있어 아이콘만 남지 않는다");
   assert.ok(valuesOf(css, ".room-controls-actions .orchestrator-chip", "max-width").length > 0, "켜진 오케스트레이터 칩의 긴 글자는 폭을 묶어 말줄임으로 줄인다");
   const media = css.indexOf("@media (max-width: 760px)");
-  assert.doesNotMatch(css.slice(media, media + 400), /flex-wrap/, "줄 바꿈은 창 폭 미디어 쿼리가 아니라 컨테이너 쿼리가 맡는다");
+  assert.doesNotMatch(css.slice(media, media + 400), /grid-template/, "쌓기는 창 폭 미디어 쿼리가 아니라 컨테이너 쿼리가 맡는다");
 });
 
-test("참가자 칩·응답 방식·잠깐/중지/전송은 입력창 카드 안의 도구 줄에 화면 순서대로 있다", () => {
+test("응답 방식 줄은 입력창 카드 위에 따로 서고, 카드 안 도구 줄에는 첨부와 잠깐/중지/전송만 있다", () => {
   const html = read("src/chat.html");
   const css = read("src/chat.css");
+  // 응답 방식 줄: '@all 응답 방식' 이름표 · 이어/독립 발언 · AI끼리 계속 부르기. 입력창 카드보다 앞(위)에 있다.
+  const bar = html.slice(html.indexOf('id="response-mode-bar"'), html.indexOf('id="composer-box"'));
+  const barOrder = ["response-mode-label", "btn-mode-sequential", "btn-mode-independent", "keep-calling-toggle"].map((id) => bar.indexOf(`id="${id}"`));
+  assert.ok(barOrder.every((at, i) => at > 0 && (i === 0 || at > barOrder[i - 1])), "응답 방식 줄 요소가 화면 순서대로 있어야 한다");
+  assert.match(bar, /class="segmented" role="group" aria-labelledby="response-mode-label"/);
+  assert.match(bar, />@all 응답 방식</);
+  declares(css, ".response-mode-bar", "max-width", "820px");
+  declares(css, ".response-mode-bar", "margin-bottom", "8px");
+  // 카드는 위 입력 칸, 아래 도구 줄(첨부 · 잠깐/중지/전송)이다. 참가자 칩과 응답 방식은 카드 안에 없다.
   const box = html.slice(html.indexOf('id="composer-box"'), html.indexOf("</footer>"));
-  const order = ["composer-input", "btn-attach", "agent-chips", "response-mode-bar", "btn-mode-sequential", "btn-mode-independent", "keep-calling-toggle", "btn-interject", "btn-stop", "btn-send"]
-    .map((id) => box.indexOf(`id="${id}"`));
+  const order = ["composer-input", "btn-attach", "btn-interject", "btn-stop", "btn-send"].map((id) => box.indexOf(`id="${id}"`));
   assert.ok(order.every((at, i) => at > 0 && (i === 0 || at > order[i - 1])), "카드 안 요소가 위에서 아래·왼쪽에서 오른쪽 순서여야 Tab 순서가 같다");
-  // 응답 방식 줄은 입력창 위에 따로 남지 않는다. 카드는 위 입력 칸, 아래 도구 줄이다.
-  assert.ok(html.indexOf('id="response-mode-bar"') > html.indexOf('id="composer-box"'));
+  assert.doesNotMatch(box, /id="(agent-chips|response-mode-bar|keep-calling-toggle)"/);
   declares(css, ".composer-box", "flex-direction", "column");
   declares(css, ".composer-tools", "flex-wrap", "wrap");
   declares(css, ".composer-actions", "margin-left", "auto");
-  declares(css, ".agent-chips", "display", "contents");
-  // 칩은 도구 줄에만 있어 기본 규칙이 곧 도구 줄 크기다(덮어쓰는 규칙을 따로 두지 않는다). 앞 칩과의 구분은 줄이 바뀌어도 남지 않게 선 없이 간격으로만 둔다.
-  assert.doesNotMatch(css, /\.composer-tools \.agent-chip/);
-  declares(css, ".agent-chip", "min-height", "28px");
-  assert.doesNotMatch(css, /\.response-mode-bar \{[^}]*border-left/);
+  // 참가자 칩은 머리줄의 폴더·권한 칸과 같은 30px이다. 도구 줄 크기로 덮어쓰는 규칙은 남기지 않는다.
+  assert.doesNotMatch(css, /\.composer-tools \.agent-(chip|avatar)/);
+  declares(css, ".agent-chip", "min-height", "30px");
   // 입력 칸은 카드 폭 전체이고 높이는 composer.js가 정한다(flex로 늘이지 않는다).
   declares(css, "#composer-input", "width", "100%");
   declares(css, "#composer-input", "flex", "none");

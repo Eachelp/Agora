@@ -360,8 +360,8 @@ function runFake() {
     for (const [channel, payload] of limitEvents) chat.webContents.send(channel, payload);
     await until(() => js(chat, "[...document.querySelectorAll('.discussion-summary-button')].some((button) => button.textContent === '넘기기')"), "한도 넘기기 제안");
     await shoot(chat, "chat-limit-handoff", "(async () => { composerInput.value = ''; closeMentionPopup(); chatScroll.scrollTop = chatScroll.scrollHeight; })()", [CHAT_WIDTHS[0]]);
-    // 머리줄이 가장 긴 때(오케스트레이터가 켜짐). 980은 한 줄이 마지막으로 드는 폭(대화 쪽 760 ≥ 한 줄 최소 744), 800은 줄을 바꾼 폭이다.
-    await shoot(chat, "chat-header", "(() => { orchestratorChip.classList.add('is-active'); orchestratorChip.textContent = '오케스트레이터 · @claude(claude-opus-4-8)'; chatScroll.scrollTop = 0; })()", [980, 800]);
+    // 머리줄이 가장 긴 때(오케스트레이터가 켜짐). 840은 두 줄이 마지막으로 드는 폭(대화 쪽 620 > 두 줄 최소 616), 800은 한 칸씩 쌓은 폭이다.
+    await shoot(chat, "chat-header", "(() => { orchestratorChip.classList.add('is-active'); orchestratorChip.textContent = '오케스트레이터 · @claude(claude-opus-4-8)'; chatScroll.scrollTop = 0; })()", [840, 800]);
     chat.destroy();
 
     // 설정: 일반·계정·한도 탭.

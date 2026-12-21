@@ -262,7 +262,7 @@ test("닫기: Esc와 닫기 단추는 패널을 닫고 초점을 머리줄 단�
   assert.equal(app.button().focused, 2);
 });
 
-test("배선: main은 스위치와 화면 신호만 이어 주고, preload 채널이 채널 모듈과 맞고, 머리줄 한 줄 최소 폭이 단추만큼 늘어난다", () => {
+test("배선: main은 스위치와 화면 신호만 이어 주고, preload 채널이 채널 모듈과 맞고, 머리줄 두 줄 최소 폭이 패널 단추 자리까지 센다", () => {
   const main = readSource("src/main.js");
   assert.match(main, /showAwaiting: settings\.showAwaiting !== false,\n(?:.*\n)?\s+gitPanel: optionalState\(settings\)\.gitPanel,/);
   assert.doesNotMatch(main, /workspace-git/, "main.js는 git 코드를 직접 불러오지 않는다");
@@ -276,14 +276,13 @@ test("배선: main은 스위치와 화면 신호만 이어 주고, preload 채�
   assert.match(preload, /gitDiff: \(sessionId, path\) => ipcRenderer\.invoke\(INVOKE\.GIT_DIFF, \{ sessionId, path \}\)/);
   for (const channel of ["chat:git:status", "chat:git:diff"]) assert.ok(readSource("src/chat/ipc/channels-git.js").includes(`"${channel}"`), channel);
 
-  // 한 줄 최소 폭: 단추가 없을 때 744, 있을 때 744 + 단추 너비 + 칸 사이 간격.
+  // 두 줄 최소 폭(이보다 좁으면 한 칸씩 쌓는다)은 패널 단추가 설 자리(30 + 칸 사이 6)까지 넣어 센 한 값이다. 단추가 있을 때만 쓰는 둘째 기준은 두지 않는다.
   const css = readSource("src/chat.css");
-  const pixels = (selector, property) => Number(new RegExp(`${selector.replace(/[.]/g, "\\.")} \\{[^}]*?\\b${property}: (\\d+)px`).exec(css)?.[1]);
-  const one = Number(/@container chat-main \(max-width: (\d+)px\) \{\n\s+\.room-bar \{\n\s+flex-wrap: wrap;/.exec(css)?.[1]);
-  const withButton = Number(/@container chat-main \(max-width: (\d+)px\) \{\n\s+\.room-bar:has\(\.side-panel-button\) \{\n\s+flex-wrap: wrap;/.exec(css)?.[1]);
-  assert.equal(one, 744);
-  assert.equal(withButton, one + pixels(".room-menu-button", "width") + pixels(".room-controls-actions", "gap"));
-  assert.match(css, /\.room-bar:has\(\.side-panel-button\) \.room-info \{\n\s+flex: 1 0 100%;/);
+  const stacks = [...css.matchAll(/@container chat-main \(max-width: (\d+)px\) \{\n\s+\.room-bar \{\n\s+grid-template-columns: minmax\(0, 1fr\);/g)];
+  assert.equal(stacks.length, 1);
+  assert.equal(Number(stacks[0][1]), 616);
+  assert.match(css, /두 줄 최소 폭:[^*]*패널 ▤ 30 \+ ⋯ 30/);
+  assert.doesNotMatch(css, /\.room-bar:has\(\.side-panel-button\)/);
   assert.match(css, /\.side-panel\.is-overlay \{\n\s+position: absolute;/);
   assert.match(css, /\.workspace-shell \{\n(?:.*\n)*?\s+position: relative;/);
 });

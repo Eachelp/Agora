@@ -32,7 +32,7 @@ function renderHeader() {
     const label = ENFORCEMENT_LABEL[info.enforcement] || info.enforcement;
     hints.push(`${provider.name}: ${label}`);
   }
-  // 한 줄 머리줄에는 적용 방식을 글로 두지 않고, 공급자별 적용 방식을 권한 선택 칸의 툴팁으로 둔다.
+  // 머리줄에는 적용 방식을 글로 두지 않고, 공급자별 적용 방식을 권한 선택 칸의 툴팁으로 둔다.
   const enforcementDetail = hints.length > 0 ? `적용 방식 — ${hints.join(" · ")}` : "";
   permissionSelect.title = enforcementDetail || "이 채팅에서 도구에 허용할 범위입니다";
 

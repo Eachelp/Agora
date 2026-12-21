@@ -53,7 +53,7 @@ function openPopoverAt(rect, build) {
   const spaceAbove = rect.top - margin;
   popover.style.left = `${left}px`;
   if (popRect.height > spaceBelow && popRect.height <= spaceAbove) {
-    // 입력창 아래 도구 줄의 칩처럼 창 아래쪽 단추는 팝오버가 위로 열린다. 아래 끝을 단추 위에 붙이고 높이를 위쪽 빈자리로 묶어,
+    // 창 아래쪽 단추(메시지 끝의 ⋯ 등)는 팝오버가 위로 열린다. 아래 끝을 단추 위에 붙이고 높이를 위쪽 빈자리로 묶어,
     // 열린 뒤 내용이 자라도(알림·긴 목록) 단추를 덮거나 창 아래로 나가지 않고 위로 자라게 한다.
     popover.style.top = "auto";
     popover.style.bottom = `${viewportHeight - rect.top + 6}px`;
