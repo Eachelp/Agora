@@ -77,7 +77,9 @@ function modelOptionsFor(def, models) {
     const reportedLabel = typeof entry === "string" ? "" : String(entry?.label || "").trim();
     // 앱이 아는 모델은 정해 둔 라벨(한글 표기)을 그대로 씁니다.
     const known = (def.modelOptions || []).find((option) => option.id === id);
-    if (known) return { ...known, efforts: [...(known.efforts || [])] };
+    // CLI가 함께 알려 준 실제 모델(Claude 별칭)은 실어 둔다. 표시명은 publicModelLabel이 이것으로 정한다.
+    const resolved = entry?.resolvedModel ? { resolvedModel: entry.resolvedModel } : {};
+    if (known) return { ...known, efforts: [...(known.efforts || [])], ...resolved };
     // 앱이 모르는 새 모델은 CLI가 알려 준 표시명을 라벨로 씁니다(없으면 id).
     // 접는 공급자는 `agy models`가 새 모델을 먼저 알려도 지원 여부를 추측해 잘못된 --effort를
     // 붙이지 않습니다. 노력 단계는 아래 접기가 보고된 변형 id에서만 읽습니다.

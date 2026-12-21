@@ -169,7 +169,7 @@ function parseClaudeHelpModels(helpText) {
   return ["default", ...known, ...discovered];
 }
 
-// CLI가 알려 준 모델 목록(claude-model-catalog.js의 { id, label })으로 탐지 목록(models)을 만듭니다.
+// CLI가 알려 준 모델 목록(claude-model-catalog.js의 { id, label, resolvedModel? })으로 탐지 목록(models)을 만듭니다.
 // CLI가 말하지 않은 알려진 별칭은 지우지 않고 뒤에 남깁니다. 위 도움말 파싱과 같은 이유입니다: 목록이 그 계정에서
 // 고를 수 있는 것의 전부라는 보장이 없고, 빠뜨린 별칭을 골라 둔 방이 목록에서 사라지면 resolvedModel이
 // 아무 안내 없이 다른 모델로 옮겨 놓습니다. CLI 목록을 앞에 두므로 CLI가 권하는 순서가 먼저 보입니다.
@@ -184,20 +184,24 @@ function claudeCatalogModels(reported) {
 // Claude 별칭(fable/opus/sonnet/haiku)의 표시명은 여기 한 곳에서만 정합니다. 앞선 것이
 // 이깁니다.
 //   1) 환경변수로 덮어쓴 값: 대개 지금 실행하면 CLI가 쓰는 모델.
-//   2) 실행에서 마지막으로 확인한 모델: 계정·게이트웨이 사정까지 반영된 실제 값. 단,
+//   2) CLI가 모델 목록에서 알려 준 실제 모델(option.resolvedModel). 새 모델이 나와도 아래
+//      추측표를 고치지 않고 따라갑니다. 목록을 못 받은 옛 CLI에는 없습니다.
+//   3) 실행에서 마지막으로 확인한 모델: 계정·게이트웨이 사정까지 반영된 실제 값. 단,
 //      확인한 뒤로 별칭이 옮겨 갔을 수 있으면 건너뜁니다(claudeObservationHolds).
-//   3) CLI 버전으로 추측한 값: 아직 돌려 보지 않은 별칭의 힌트.
-//   4) 계열명(option.label).
-// 예전에는 1·3만 여기서 정하고 2는 chat-ipc가 나중에 덧씌웠습니다. 그래서 덧씌우는
+//   4) CLI 버전으로 추측한 값: 아직 돌려 보지 않은 별칭의 힌트.
+//   5) 계열명(option.label).
+// 예전에는 1·4만 여기서 정하고 3은 chat-ipc가 나중에 덧씌웠습니다. 그래서 덧씌우는
 // 단계를 빠뜨린 경로(앱을 켠 첫 화면)는 확인한 값을 잃었고, 덧씌운 경로는 환경변수로
 // 고정한 값까지 예전 확인값으로 가렸습니다.
 function claudeAliasDisplayLabel(record, alias, observations) {
   if (!Object.hasOwn(CLAUDE_ALIAS_LABELS, alias)) return null;
+  const reported = record.modelOptions?.find((option) => option.id === alias)?.resolvedModel;
   const observation = observations?.[alias];
   const observedLabel = observation && claudeObservationHolds(record, alias, observation)
     ? claudeResolvedModelLabel(alias, observation.model)
     : null;
   return record.claudeAliasOverrideLabels?.[alias]
+    || claudeResolvedModelLabel(alias, reported)
     || observedLabel
     || record.claudeAliasLabels?.[alias]
     || null;
@@ -293,13 +297,13 @@ function claudeRecordLabels({ version, apiProvider, env }) {
 
 // 탐지 서비스가 쓰는 설명: 로그인 확인 출력 읽기(readAuthStatus), 실행 확인 뒤 기록에 더할 칸(recordFields),
 // 화면에 보일 모델 표시명(publicModelLabel: 별칭을 실제 모델 이름으로), 로그인한 계정에 CLI가 알려 준 모델 목록을 하루 동안 믿는 시간(catalogTtlMs. 그 밖의 목록은 기본 수명),
-// 저장해 둔 목록을 다시 쓸 수 있는 목록 규칙의 버전(catalogVersion: 도움말 별칭 목록이던 예전 저장분은 쓰지 않는다).
+// 저장해 둔 목록을 다시 쓸 수 있는 목록 규칙의 버전(catalogVersion: 도움말 별칭 목록이던 저장분과, 별칭의 실제 모델이 빠진 cli-list-1은 쓰지 않는다).
 const detection = Object.freeze({
   readAuthStatus: readClaudeAuthStatus,
   recordFields: claudeRecordLabels,
   publicModelLabel: claudeAliasDisplayLabel,
   catalogTtlMs: 24 * 60 * 60 * 1000,
-  catalogVersion: "cli-list-1",
+  catalogVersion: "cli-list-2",
 });
 
 // --- 명령 인자 ---

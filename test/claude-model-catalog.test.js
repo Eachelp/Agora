@@ -89,6 +89,25 @@ test("모델마다 id와 표시명만 남기고 default·안전하지 않은 id�
   assert.doesNotMatch(JSON.stringify(catalog), /private/);
 });
 
+test("별칭이 가리키는 실제 모델은 resolvedModel로 남기고, id와 같거나 이상한 값은 싣지 않는다", async () => {
+  const child = makeChild();
+  const pending = probe(child);
+  child.pushLine(reply([
+    { value: "opus", displayName: "Opus 5.6", resolvedModel: "claude-opus-5-6" },
+    { value: "sonnet", displayName: "Sonnet 5.6", resolvedModel: "claude-sonnet-5-6[1m]" },
+    { value: "claude-opus-5-5", displayName: "Opus 5.5", resolvedModel: "claude-opus-5-5" },
+    { value: "fable", displayName: "Fable", resolvedModel: "bad & model" },
+    { value: "haiku", displayName: "Haiku", resolvedModel: 7 },
+  ]));
+  assert.deepEqual(await pending, [
+    { id: "opus", label: "Opus 5.6", resolvedModel: "claude-opus-5-6" },
+    { id: "sonnet", label: "Sonnet 5.6", resolvedModel: "claude-sonnet-5-6" },
+    { id: "claude-opus-5-5", label: "Opus 5.5" },
+    { id: "fable", label: "Fable" },
+    { id: "haiku", label: "Haiku" },
+  ]);
+});
+
 test("응답을 받으면 stdin을 닫고 자식을 끝낸다", async () => {
   const child = makeChild();
   const pending = probe(child);

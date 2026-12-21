@@ -14,7 +14,8 @@ const MODEL_ID = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,63}$/;
 const REQUEST_ID = "agora-catalog";
 const MAX_OUTPUT_BYTES = 1024 * 1024;
 
-// 응답의 models에서 { id, label }만 남긴다. 계정 정보 같은 다른 칸은 버리고, "default"는 Agora의 항목을 쓰므로 뺀다.
+// 응답의 models에서 { id, label, resolvedModel? }만 남긴다. 계정 정보 같은 다른 칸은 버리고, "default"는 Agora의 항목을 쓰므로 뺀다.
+// resolvedModel은 별칭(opus)이 지금 가리키는 실제 모델 id다. 고정 버전처럼 id와 같으면 싣지 않는다. 끝의 컨텍스트 표시([1m])는 뗀다.
 function parseClaudeModels(rows) {
   if (!Array.isArray(rows)) return [];
   const seen = new Set();
@@ -24,12 +25,17 @@ function parseClaudeModels(rows) {
     if (typeof id !== "string" || id === "default" || !MODEL_ID.test(id) || seen.has(id)) continue;
     seen.add(id);
     const label = typeof row.displayName === "string" ? row.displayName.trim().slice(0, 80) : "";
-    models.push({ id, label: label || id });
+    const resolvedModel = typeof row.resolvedModel === "string" ? row.resolvedModel.trim().replace(/\[[^\]]+\]$/, "") : "";
+    models.push({
+      id,
+      label: label || id,
+      ...(resolvedModel !== id && MODEL_ID.test(resolvedModel) ? { resolvedModel } : {}),
+    });
   }
   return models;
 }
 
-// 돌려주는 값: [{ id, label }] | null(실패·빈 목록). 던지지 않는다.
+// 돌려주는 값: [{ id, label, resolvedModel? }] | null(실패·빈 목록). 던지지 않는다.
 function probeClaudeModelCatalog(commandPath, needsShell, timeoutMs = MODEL_PROBE_TIMEOUT_MS, deps = {}) {
   return new Promise((resolve) => {
     let child;

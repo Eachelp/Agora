@@ -489,6 +489,42 @@ test("Claude 모델 목록은 CLI가 알려 준 것을 쓰고, 알려진 별칭 
   assert.equal(roomAgentFromCapability(claude, { model: "haiku" }, "chat").model, "haiku");
 });
 
+// 2026-12-22: opus가 5.6으로 옮겨 갔는데 예전 실행 기록(5.5)이 이름표를 정해, 고정 버전 5.5와 같은 이름이 두 줄 보였다.
+test("Claude 별칭 이름표는 CLI가 알려 준 실제 모델을 예전 실행 기록보다 먼저 쓰고, 캐시에서 다시 읽어도 같다", async () => {
+  const cacheStore = {};
+  let probes = 0;
+  const start = () => makeClaudeService({
+    cacheStore,
+    probes: { [CLAUDE_PATH]: "2.1.354\n" },
+    claudeModelProbe: async () => {
+      probes += 1;
+      return [
+        { id: "opus", label: "Opus 5.6", resolvedModel: "claude-opus-5-6" },
+        { id: "claude-opus-5-5", label: "Opus 5.5" },
+        { id: "sonnet", label: "Sonnet" },
+      ];
+    },
+  }).service;
+  const claudeObservations = {
+    opus: { model: "claude-opus-5-5", cliVersion: "2.1.352" },
+    sonnet: { model: "claude-sonnet-5-5", cliVersion: "2.1.352" },
+  };
+  const labels = (records) => Object.fromEntries(toPublicProviders(records, { claudeObservations })
+    .find((record) => record.id === "claude").modelOptions.map((option) => [option.id, option.label]));
+  for (const records of [await start().discover(), await start().discover()]) {
+    const shown = labels(records);
+    assert.equal(shown.opus, "Opus 5.6");
+    assert.equal(shown["claude-opus-5-5"], "Opus 5.5");
+    assert.equal(shown.sonnet, "Sonnet 5.5", "CLI가 실제 모델을 말하지 않은 별칭은 실행 기록을 쓴다");
+  }
+  assert.equal(probes, 1, "두 번째는 캐시에서 읽는다");
+
+  // 실제 모델이 빠진 예전 저장분(cli-list-1)은 하루를 기다리지 않고 다시 받는다.
+  cacheStore.value[`claude:${CLAUDE_PATH}`].modelOptionsVersion = "cli-list-1";
+  assert.equal(labels(await start().discover()).opus, "Opus 5.6");
+  assert.equal(probes, 2);
+});
+
 test("모델 목록 조회가 실패하면 지금처럼 claude --help 목록으로, 그것도 안 되면 고정 목록으로 돌아간다", async () => {
   const viaHelp = makeClaudeService({ claudeModelProbe: async () => null });
   const helped = claudeRecord(await viaHelp.service.discover());
@@ -754,11 +790,21 @@ test("Claude 로그인 확인 출력에서 로그아웃과 API 공급자를 읽�
 
 // 표시명 우선순위는 toPublicProviders 한 곳에서 정한다. 예전에는 실행에서 확인한 값을
 // chat-ipc가 나중에 덧씌워서, 환경변수로 고정한 별칭까지 예전 확인값으로 가려졌다.
-test("Claude 별칭 표시명은 환경변수 > 실행에서 확인한 값 > CLI 버전 추측 순으로 정한다", async () => {
+test("Claude 별칭 표시명은 환경변수 > CLI가 알려 준 실제 모델 > 실행에서 확인한 값 > CLI 버전 추측 순으로 정한다", async () => {
   const { records, labels } = await discoverClaude({
     env: { ANTHROPIC_DEFAULT_SONNET_MODEL: "claude-sonnet-4-6[1m]" },
   });
   const seenNow = (model) => ({ model, cliVersion: "2.1.285", apiProvider: "firstParty" });
+
+  // CLI가 별칭의 실제 모델을 알려 줬어도 환경변수로 고정한 별칭은 고정한 값이다.
+  const reported = records.map((record) => (record.id !== "claude" ? record : {
+    ...record,
+    modelOptions: record.modelOptions.map((option) => ({ ...option, resolvedModel: `claude-${option.id}-5-6` })),
+  }));
+  const shown = toPublicProviders(reported, { claudeObservations: { opus: seenNow("claude-opus-5-5") } })
+    .find((record) => record.id === "claude").modelOptions;
+  assert.equal(shown.find((option) => option.id === "opus").label, "Opus 5.6");
+  assert.equal(shown.find((option) => option.id === "sonnet").label, "Sonnet 4.6");
 
   // 확인한 값이 없으면 추측값이고, 환경변수로 고정한 sonnet은 그 값이다.
   assert.deepEqual(labels(undefined), {
