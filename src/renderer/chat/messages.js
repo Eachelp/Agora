@@ -205,6 +205,53 @@ function renderTextWithMentions(container, text) {
   renderMathIfAvailable(container);
 }
 
+// 보낸 글을 쓴 본문과 접어 보낸 붙여넣기 글들로 나눈다. composer.js의 withPastedTexts가 이은 [붙여넣은 글 1], [붙여넣은 글 2] … 머리를
+// 차례대로 찾는다. 머리는 저장된 글에 그대로 있으므로 예전 대화도 똑같이 접힌다.
+function splitPastedTexts(text) {
+  const headAt = (number, from) => {
+    const head = `[붙여넣은 글 ${number}]\n`;
+    if (from === 0 && text.startsWith(head)) return { at: 0, start: head.length };
+    const at = text.indexOf(`\n\n${head}`, from);
+    return at < 0 ? null : { at, start: at + 2 + head.length };
+  };
+  let head = headAt(1, 0);
+  if (!head) return { body: text, pastes: [] };
+  const body = text.slice(0, head.at);
+  const pastes = [];
+  while (head) {
+    const next = headAt(pastes.length + 2, head.start);
+    pastes.push(text.slice(head.start, next ? next.at : text.length));
+    head = next;
+  }
+  return { body, pastes };
+}
+
+// 내 말풍선. 접어 보낸 긴 글은 여기서도 칩으로 접어 두고, 누르면 그 자리에 높이가 정해진 상자로 펼치고 다시 누르면 접는다.
+function renderUserText(container, text) {
+  const { body, pastes } = splitPastedTexts(String(text || ""));
+  renderTextWithMentions(container, body);
+  pastes.forEach((paste, index) => {
+    const row = document.createElement("div");
+    row.className = "message-attachments";
+    const pill = document.createElement("span");
+    pill.className = "attachment-pill is-paste";
+    const open = makePasteOpenButton(paste, index, "누르면 펼치거나 접습니다");
+    open.setAttribute("aria-expanded", "false");
+    const box = document.createElement("div");
+    box.className = "pasted-text";
+    box.hidden = true;
+    open.addEventListener("click", () => {
+      // 긴 글은 처음 펼칠 때 그린다.
+      if (!box.textContent) renderTextWithMentions(box, paste);
+      box.hidden = !box.hidden;
+      open.setAttribute("aria-expanded", String(!box.hidden));
+    });
+    pill.append(open);
+    row.append(pill);
+    container.append(row, box);
+  });
+}
+
 // 예전 대화에는 캐릭터 이모티콘 이미지가 섞인 contentParts가 저장되어 있을 수 있습니다.
 // 캐릭터 이미지 렌더링은 더 이상 하지 않지만, 텍스트 조각만 이어붙여
 // 예전 대화를 열었을 때 내용이 비지 않도록 호환성을 유지합니다.
@@ -470,7 +517,7 @@ function renderMessage(message) {
   if (message.error) {
     renderFailedMessage(bubble, message);
   } else if (isUser) {
-    renderTextWithMentions(bubble, message.text);
+    renderUserText(bubble, message.text);
   } else {
     bubble.classList.add("is-rich");
     renderAgentMessageContent(bubble, message);

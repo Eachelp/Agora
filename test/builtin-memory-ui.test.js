@@ -298,7 +298,7 @@ test("[기억하기]는 is-memory로 보이고 내장 팝오버를 연다", asyn
   let result = { ok: true, action: "added" };
   const bubble = load({
     activeProjectEntry: () => entry, activeProjectId: "p", activeSessionId: "room-a", sessionMeta: { id: "room-a" }, agentById: () => null, chatOnlyBlock: () => null,
-    formatTime: () => "12:00", renderTextWithMentions: (node, text) => { node.textContent = text; }, renderAgentMessageContent: (node, message) => { node.textContent = message.text; },
+    formatTime: () => "12:00", renderUserText: (node, text) => { node.textContent = text; }, renderAgentMessageContent: (node, message) => { node.textContent = message.text; },
     renderFailedMessage: (node, message) => { node.textContent = message.text; }, makeAgentAvatar: () => new UiNode("span"),
     window: { chatApi: { memoriesAdd: async (...args) => { added.push(args); return result; } } },
   });

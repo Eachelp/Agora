@@ -2786,7 +2786,7 @@ textarea:focus-visible {
   color: var(--muted);
 }
 
-.failure-partial-text {
+.failure-partial-text, .pasted-text {
   margin-top: 6px;
   max-height: 260px;
   overflow: auto;
@@ -3028,7 +3028,7 @@ textarea:focus-visible {
   color: var(--danger);
 }
 
-/* 접어 둔 긴 붙여넣기 글(Ctrl+V). 첨부 칩과 같은 모양이고, 글 부분을 누르면 입력창에 펼친다. */
+/* 접어 둔 긴 붙여넣기 글(Ctrl+V). 첨부 칩과 같은 모양이고, 글 부분을 누르면 입력창에(보낸 메시지에서는 그 자리에 .pasted-text로) 펼친다. */
 .attachment-pill.is-paste {
   max-width: 340px;
 }

@@ -64,7 +64,7 @@ function loadComposer() {
     rendererDeclarations("call", "pendingNotices", "switchActiveSession", "forgetRoom", "restoreFailedDraft"),
     rendererDeclarations(
       "renderPendingAttachments", "renderComposerPastes", "onComposerPaste", "foldedPasteText", "pastedAttachmentFiles", "pasteAttachments",
-      "makePastePill", "removeComposerPaste", "expandComposerPaste", "withPastedTexts", "restoreFailedPastes", "sendCurrentMessage",
+      "makePastePill", "makePasteOpenButton", "splitPastedTexts", "renderUserText", "removeComposerPaste", "expandComposerPaste", "withPastedTexts", "restoreFailedPastes", "sendCurrentMessage",
     ),
     rendererSection('composerInput.addEventListener("paste"', "// --- 멘션 자동완성 ---"),
   ].join("\n"), context);
@@ -218,4 +218,35 @@ test("스냅숏 없이 방만 바뀌어도 칩은 새 방 것으로 바뀌고, �
   stale.byClass("attachment-remove")[0].click();
   assert.equal(ui.composerPastes.has("room-a"), false, "×는 그 칩의 방에서 뺀다");
   assert.equal(chips(ui).length, 1, "다른 방의 칩을 빼도 지금 방 칩은 그대로다");
+});
+
+test("보낸 메시지에서도 붙여넣은 글은 칩으로 접혀 있고, 누르면 그 자리에서 펼치고 다시 누르면 접는다", () => {
+  const { ui } = loadComposer();
+  ui.renderTextWithMentions = (container, text) => { container.append(Object.assign(new FakeNode("span"), { className: "drawn", own: text })); };
+  const drawn = (node) => node.byClass("drawn").map((entry) => entry.own);
+  const draw = (body, pastes) => {
+    const bubble = new FakeNode("div");
+    ui.renderUserText(bubble, ui.withPastedTexts(body, pastes.map((text) => ({ text }))));
+    return bubble;
+  };
+
+  const bubble = draw("이 로그 봐 줘", [LONG_A, LONG_B]);
+  assert.deepEqual(drawn(bubble), ["이 로그 봐 줘"], "처음에는 쓴 본문만 보인다");
+  assert.deepEqual(bubble.byClass("attachment-name").map((name) => name.textContent.split(" · ")[0]), ["붙여넣은 글 1", "붙여넣은 글 2"]);
+  const [, open] = bubble.byClass("paste-open");
+  const [first, second] = bubble.byClass("pasted-text");
+  open.click();
+  assert.deepEqual(drawn(second), [LONG_B], "보낸 글 그대로 펼친다");
+  assert.deepEqual([first.hidden, second.hidden, open.getAttribute("aria-expanded")], [true, false, "true"]);
+  open.click();
+  open.click();
+  assert.deepEqual([second.hidden, drawn(second).length], [false, 1], "다시 펼쳐도 글을 두 번 그리지 않는다");
+  open.click();
+  assert.deepEqual([second.hidden, open.getAttribute("aria-expanded")], [true, "false"]);
+
+  const only = draw("", [LONG_C]);
+  only.byClass("paste-open")[0].click();
+  assert.deepEqual(drawn(only.byClass("pasted-text")[0]), [LONG_C], "본문 없이 붙여넣은 글만 보낸 메시지");
+  const plain = draw("[붙여넣은 글 1]은 글 속의 말이다\n\n둘째 문단", []);
+  assert.deepEqual([drawn(plain), plain.byClass("paste-open").length], [["[붙여넣은 글 1]은 글 속의 말이다\n\n둘째 문단"], 0], "보통 글은 접지 않는다");
 });

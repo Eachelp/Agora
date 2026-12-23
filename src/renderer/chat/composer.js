@@ -77,11 +77,25 @@ function makePastePill(paste, index) {
   const sessionId = activeSessionId;
   const pill = document.createElement("span");
   pill.className = "attachment-pill is-paste";
+  const open = makePasteOpenButton(paste.text, index, "누르면 입력창에 펼칩니다");
+  open.addEventListener("click", () => expandComposerPaste(sessionId, paste));
+  const remove = document.createElement("button");
+  remove.type = "button";
+  remove.className = "attachment-remove";
+  remove.textContent = "×";
+  remove.title = "붙여넣은 글 빼기";
+  remove.addEventListener("click", () => removeComposerPaste(sessionId, paste));
+  pill.append(open, remove);
+  return pill;
+}
+
+// 칩의 글 부분(번호·글자 수·첫머리). 입력창 위 칩과 보낸 메시지의 칩(messages.js)이 같이 쓴다.
+function makePasteOpenButton(text, index, hint) {
   const open = document.createElement("button");
   open.type = "button";
   open.className = "paste-open";
-  const lines = paste.text.split("\n");
-  open.title = `${lines.length.toLocaleString("ko-KR")}줄 · 누르면 입력창에 펼칩니다`;
+  const lines = text.split("\n");
+  open.title = `${lines.length.toLocaleString("ko-KR")}줄 · ${hint}`;
   const icon = document.createElement("span");
   icon.className = "attachment-icon";
   icon.textContent = "글";
@@ -92,17 +106,9 @@ function makePastePill(paste, index) {
   const head = chars.length > 20 ? `${chars.slice(0, 20).join("")}…` : first;
   const name = document.createElement("span");
   name.className = "attachment-name";
-  name.textContent = `붙여넣은 글 ${index + 1} · ${paste.text.length.toLocaleString("ko-KR")}자 · "${head}"`;
+  name.textContent = `붙여넣은 글 ${index + 1} · ${text.length.toLocaleString("ko-KR")}자 · "${head}"`;
   open.append(icon, name);
-  open.addEventListener("click", () => expandComposerPaste(sessionId, paste));
-  const remove = document.createElement("button");
-  remove.type = "button";
-  remove.className = "attachment-remove";
-  remove.textContent = "×";
-  remove.title = "붙여넣은 글 빼기";
-  remove.addEventListener("click", () => removeComposerPaste(sessionId, paste));
-  pill.append(open, remove);
-  return pill;
+  return open;
 }
 
 // 칩을 뺀다. 그 방이 지금 방이면 다시 그리고, 누른 단추가 사라져 초점이 떨어지지 않게 입력창으로 돌린다.

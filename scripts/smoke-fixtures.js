@@ -125,7 +125,7 @@ const messages = [
       incomplete: false, reason: "concluded", failures: [], participants: ["claude", "codex"] } },
   { id: "m8", authorType: "agent", author: "agy", ts: at(7), error: true, failureKind: "timeout",
     text: "응답이 없어 실행을 멈췄습니다.", partialText: "목록을 정리하는 중입니다. 첫째, 표는" },
-  { id: "m9", authorType: "user", author: "user", ts: at(8), text: "@agy 위 표를 세 줄로 요약해 줘." },
+  { id: "m9", authorType: "user", author: "user", ts: at(8), text: `@agy 위 표를 세 줄로 요약해 줘.\n\n[붙여넣은 글 1]\n${Array.from({ length: 40 }, (_, index) => `${index + 1}행\t접힌 채로 보여야 하는 긴 붙여넣기 글입니다.`).join("\n")}` },
 ];
 
 // 내장 기억 방식이 켜진 프로젝트(기억하기 단추와 기억 탭이 보인다).
