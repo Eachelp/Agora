@@ -65,11 +65,16 @@ function renderInlineTokens(container, tokens) {
 }
 
 // LaTeX 수식을 렌더링합니다. KaTeX 스크립트를 불러오지 못한 예외적인 상황(오프라인 파일
-// 손상 등)에서도 채팅 자체는 계속 동작해야 하므로 조용히 건너뜁니다. 본문에 자연스럽게 쓰이는
-// "$100"류 표기와 충돌하지 않도록 $...$ 한 글자짜리 구분자는 지원하지 않습니다.
+// 손상 등)에서도 채팅 자체는 계속 동작해야 하므로 조용히 건너뜁니다. $...$는 본문의 "$100"류
+// 표기와 가려내야 해서 KaTeX 구분자로 넘기지 않고, chat-markdown.js가 수식으로 읽은 것만 \(...\)로 바꿔 둡니다.
 function renderMathIfAvailable(container) {
   if (typeof window.renderMathInElement !== "function") return;
   try {
+    const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      const node = walker.currentNode;
+      if (node.data.includes("$") && !node.parentElement?.closest("pre, code")) node.data = chatMarkdown.dollarMathToParens(node.data);
+    }
     window.renderMathInElement(container, {
       delimiters: [
         { left: "$$", right: "$$", display: true },
@@ -303,7 +308,7 @@ function stripMarkdown(text) {
   out = out.replace(/```[^\n]*\n([\s\S]*?)```/g, (_, code) => keep(code));
   out = out.replace(/`([^`]+)`/g, (_, code) => keep(code));
   // 한 줄 수식도 그대로 둔다(^*가 기울임 기호로 오인되면 식이 틀려진다. chat-markdown.js의 수식 규칙과 같다).
-  out = out.replace(/\$\$[^\n]+?\$\$|\\\([^\n]+?\\\)|\\\[[^\n]+?\\\]/g, keep);
+  out = out.replace(chatMarkdown.INLINE_MATH, (math) => keep(math));
   // 이미지 → 대체 텍스트, 링크 → 표시 텍스트만.
   out = out.replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1");
   out = out.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1");

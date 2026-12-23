@@ -88,14 +88,21 @@
   // (예: .../기업용 인성검사(BFI)_20260812.xlsx)
   const INLINE_PATTERN =
     /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(\[[^\]\n]*\]\((?:https?|file):\/\/(?:[^\s<>"'`\[\]()]|\([^\s()]*\))+\))|((?:https?|file):\/\/(?:[^\s<>"'`\[\]()]|\([^\s()]*\))+)|(@[\p{L}\p{N}_-]+)/gu;
+  // $…$ 한 줄 수식. 금액·셸 변수와 헷갈리지 않게 여는 $ 뒤와 닫는 $ 앞은 공백이 아니고, 바깥쪽에 영문·숫자·$가 붙지 않아야 합니다
+  // ("$100 and $200", "$HOME/$USER", "$rev와 $foo"는 글로 남고, "$x$는"처럼 한글 조사가 붙는 것은 수식입니다).
+  const DOLLAR_MATH = /(?<![A-Za-z0-9_\\$])\$(?![\s$])((?:\\[^\n]|[^$\\\n`])+?)(?<!\s)\$(?![A-Za-z0-9_$])/g;
+  // 화면과 서식 없는 복사(stripMarkdown)가 함께 쓰는 한 줄 수식 규칙입니다.
+  const INLINE_MATH = new RegExp(`\\$\\$[^\\n]+?\\$\\$|\\\\\\([^\\n]+?\\\\\\)|\\\\\\[[^\\n]+?\\\\\\]|${DOLLAR_MATH.source}`, "g");
+  // 여러 줄 수식의 여는 줄과 닫는 표시.
+  const MATH_BLOCK_OPEN = /^\s*(?:\$\$(?!.*\$\$)|\\\[(?!.*\\\]))/;
   // 사용자가 쓴 글(tokenizeMentions)은 위 패턴만 씁니다. 에이전트 답은 *기울임*·~~취소선~~을 더해 읽습니다.
   // 기울임은 서식 없이 복사(stripMarkdown)와 같은 낱말 경계 규칙입니다: 2*3*4, a*b*c, x * y * z 의 *는 서식이 아니고
   // _밑줄_은 파일 이름·식별자(my_var_name)와 구별되지 않아 읽지 않습니다.
   // 취소선은 안쪽 가장자리가 공백이면 서식이 아닙니다(한국어 늘임표 "좋아요~~ 그럼~~").
-  // 한 줄 안의 수식(renderMathInElement 구분자와 같은 $$·\(·\[)은 마지막 대안이 통째로 삼킵니다. 안의 ^*(켤레)를 기울임으로
+  // 한 줄 안의 수식(INLINE_MATH)은 마지막 대안이 통째로 삼킵니다. 안의 ^*(켤레)를 기울임으로
   // 읽어 <em>이 글 노드를 가르면 KaTeX가 구분자를 찾지 못합니다. 삼킨 구간은 토큰으로 만들지 않고 글 조각에 그대로 남깁니다.
   const FORMAT_PATTERN = new RegExp(
-    `${INLINE_PATTERN.source}|(?<![\\p{L}\\p{N}*])\\*(?=\\S)([^*\\n]+?)(?<=\\S)\\*(?![\\p{L}\\p{N}*])|~~(?=\\S)([^~\\n]+?)(?<=\\S)~~|(\\$\\$[^\\n]+?\\$\\$|\\\\\\([^\\n]+?\\\\\\)|\\\\\\[[^\\n]+?\\\\\\])`,
+    `${INLINE_PATTERN.source}|(?<![\\p{L}\\p{N}*])\\*(?=\\S)([^*\\n]+?)(?<=\\S)\\*(?![\\p{L}\\p{N}*])|~~(?=\\S)([^~\\n]+?)(?<=\\S)~~|(${INLINE_MATH.source})`,
     "gu"
   );
 
@@ -183,6 +190,21 @@
     return tokens;
   }
 
+  // KaTeX(auto-render)는 $…$를 이 규칙 없이 짝지으므로, 화면은 수식으로 읽은 것만 \(…\)로 바꿔 넘깁니다.
+  function dollarMathToParens(text) {
+    return String(text || "").replace(DOLLAR_MATH, "\\($1\\)");
+  }
+
+  // 여러 줄 수식($$ 또는 \[ 로 열어 뒤의 줄에서 닫는 것)이 끝나는 줄 번호. 빈 줄이나 글 끝까지 안 닫히면 -1(보통 글)입니다.
+  function mathBlockEnd(lines, start) {
+    if (!MATH_BLOCK_OPEN.test(lines[start])) return -1;
+    const closing = lines[start].trim().startsWith("$$") ? "$$" : "\\]";
+    for (let index = start + 1; index < lines.length && lines[index].trim(); index += 1) {
+      if (lines[index].includes(closing)) return lines[index].trimEnd().endsWith(closing) ? index : -1;
+    }
+    return -1;
+  }
+
   function tokenizeBlocks(text, depth = 0) {
     const lines = String(text || "").split(/\r?\n/);
     const blocks = [];
@@ -210,6 +232,15 @@
         }
         index += 1; // 닫는 펜스(또는 EOF) 건너뛰기
         blocks.push({ type: "fence", lang: info.trim().split(/\s+/)[0], code: codeLines.join("\n") });
+        continue;
+      }
+
+      // 여러 줄 수식은 글 토큰 하나로 둡니다. 줄마다 나누면 <br>이 글 노드를 갈라 KaTeX가 구분자를 찾지 못합니다.
+      const mathEnd = mathBlockEnd(lines, index);
+      if (mathEnd > 0) {
+        flushParagraph();
+        blocks.push({ type: "paragraph", lines: [[{ type: "text", text: lines.slice(index, mathEnd + 1).join("\n") }]] });
+        index = mathEnd + 1;
         continue;
       }
 
@@ -311,7 +342,7 @@
   }
 
   // depth는 하위 목록을 읽는 재귀만 넘긴다. 밖에서는 글만 받는다.
-  const api = { maskCode, tokenizeBlocks: (text) => tokenizeBlocks(text), tokenizeInline, tokenizeMentions };
+  const api = { maskCode, tokenizeBlocks: (text) => tokenizeBlocks(text), tokenizeInline, tokenizeMentions, dollarMathToParens, INLINE_MATH };
   if (typeof module !== "undefined" && module.exports) {
     module.exports = api;
   } else {

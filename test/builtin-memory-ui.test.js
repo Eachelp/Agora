@@ -34,6 +34,7 @@ function load(globals) {
   popover.rootMark = true;
   const notices = [];
   const context = {
+    chatMarkdown: require("../src/chat-markdown"),
     document: makeUiDocument(),
     popover,
     notices,

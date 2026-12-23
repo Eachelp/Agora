@@ -247,6 +247,33 @@ test("한 줄 안의 수식($$…$$, \\(…\\), \\[…\\])은 안의 *를 기울
   assert.deepEqual(tokenizeInline("$$ 한 번만 *기울임*").map((token) => token.type), ["text", "italic"]);
 });
 
+test("$…$ 수식은 금액·셸 변수·스킬 이름과 가려 읽는다", () => {
+  const { dollarMathToParens } = require("../src/chat-markdown");
+  for (const [text, expected] of [
+    ["최소화 ($-\\text{Var}_{i \\in G}(x_i)$) 또는", "최소화 (\\(-\\text{Var}_{i \\in G}(x_i)\\)) 또는"],
+    ["$x$는 $R^2=14.4\\%$, $n$", "\\(x\\)는 \\(R^2=14.4\\%\\), \\(n\\)"],
+    ["$a^*$와 $b^*$", "\\(a^*\\)와 \\(b^*\\)"],
+  ]) {
+    assert.equal(dollarMathToParens(text), expected);
+    assert.deepEqual(tokenizeInline(text), [{ type: "text", text }], "서식이 수식을 가르지 않는다");
+  }
+  for (const text of ["$100 and $200", "$100~$200", "$5, 그리고 $10", "$HOME/$USER", "$rev와 $foo를", "US$5$", "$$x$$", "$ x $", "\\$5와 6$"]) {
+    assert.equal(dollarMathToParens(text), text, text);
+  }
+});
+
+test("여러 줄 수식은 글 토큰 하나로 남고, 닫히지 않으면 보통 글이다", () => {
+  for (const math of ["$$\nx^*\n+ y^*\n$$", "\\[\nx\n\\]", "$$ x\n= 1 $$"]) {
+    assert.deepEqual(tokenizeBlocks(`앞\n${math}\n뒤`), [
+      { type: "paragraph", lines: [[{ type: "text", text: "앞" }]] },
+      { type: "paragraph", lines: [[{ type: "text", text: math }]] },
+      { type: "paragraph", lines: [[{ type: "text", text: "뒤" }]] },
+    ]);
+  }
+  assert.equal(tokenizeBlocks("$$\n- 항목\n\n글")[1].type, "list");
+  assert.equal(tokenizeBlocks("```\n$$\nx\n$$\n```")[0].type, "fence");
+});
+
 test("사용자가 쓴 글에서는 기울임·취소선을 해석하지 않고 멘션만 고른다", () => {
   const { tokenizeMentions } = require("../src/chat-markdown");
   const tokens = tokenizeMentions("*@claude* 와 ~~쓴 글~~");
