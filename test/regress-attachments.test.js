@@ -24,11 +24,12 @@ function rec(id) {
   };
 }
 
-function startApp(root, dialogPaths = []) {
+const CLI_SESSION = "6b33e44c-41a4-4692-a633-2f52c6b99a41";
+function startApp(root, dialogPaths = [], options = {}) {
   const handlers = new Map();
   const runs = [];
   const gates = [];
-  const records = [rec("claude"), rec("codex")];
+  const records = [rec("claude"), rec("codex"), rec("agy")];
   const feature = createChatFeature({
     electron: {
       ipcMain: { handle: (c, h) => handlers.set(c, h), on() {} },
@@ -36,6 +37,7 @@ function startApp(root, dialogPaths = []) {
       BrowserWindow: class {}, shell: {},
     },
     storeRoot: root,
+    ...options,
     capabilities: {
       defs: records.map((r) => ({ id: r.id })),
       getRecord: (id) => records.find((r) => r.id === id) || null,
@@ -43,7 +45,9 @@ function startApp(root, dialogPaths = []) {
     },
     harnessAdapter: {
       runTurn: ({ invocation }) => {
-        runs.push({ prompt: invocation.prompt });
+        runs.push({ prompt: invocation.prompt, argv: invocation.argv });
+        // Claude의 시작 줄: 이어받기를 켠 시험에서 세션 id를 알려 준다.
+        invocation.parseLine(JSON.stringify({ type: "system", subtype: "init", session_id: CLI_SESSION }));
         let release;
         const gate = new Promise((r) => { release = r; });
         gates.push(release);
@@ -307,4 +311,74 @@ test("붙여 넣은 그림을 쓰다 예외가 나도 임시 폴더를 지우고
   assert.deepEqual([result.attachments.length, result.pendingAttachments.length], [1, 1]);
   assert.equal(warnings.length, 1);
   assert.match(warnings[0], /임시 폴더를 지우지 못했습니다/);
+});
+
+// 대화 기록에는 첨부의 이름만 남는다. 매번 새로 시작하는 AGY나 그 파일을 받은 적 없는 참가자는 다음 메시지에서 경로를 알아야 다시 연다.
+async function readRoomWithImage(t, options) {
+  const root = mkRoot(t);
+  const workspace = path.join(root, "ws");
+  fs.mkdirSync(workspace);
+  const image = path.join(root, "그림.png");
+  fs.writeFileSync(image, pngBytes(7));
+  const app = startApp(root, [workspace], options);
+  t.after(() => app.quit());
+  const { session } = await app.invoke("chat:projects:create", { name: "첨부" });
+  const sessionId = session.meta.id;
+  await app.invoke("chat:projects:workspace:choose", { projectId: session.meta.projectId });
+  await app.invoke("chat:permission:set", { sessionId, mode: "workspace-read" });
+  const { id } = (await app.invoke("chat:attachments:add-dropped", { sessionId, paths: [image] })).attachments[0];
+  const dir = path.join(root, "sessions", sessionId, "attachments");
+  const say = async (text, attachmentIds = []) => {
+    const index = app.runs.length;
+    await app.invoke("chat:send", { sessionId, text, attachmentIds });
+    await waitFor(() => app.runs.length > index);
+    app.gates[index]();
+    await tick(60);
+    const { prompt, argv } = app.runs[index];
+    return { prompt, argv, opensDir: argv.some((arg, at) => arg === "--add-dir" && argv[at + 1] === dir) };
+  };
+  return { app, root, sessionId, say, id, copy: path.join(dir, `${id}.png`) };
+}
+const EARLIER = /앞선 메시지에 첨부된 파일/;
+
+test("AGY는 첨부한 이미지를 경로로 받고, 다음 메시지에서도 그 경로와 폴더를 다시 받는다", async (t) => {
+  const { root, sessionId, say, id, copy } = await readRoomWithImage(t);
+  const first = await say("@agy 이 그림 봐 줘", [id]);
+  assert.ok(first.prompt.includes(`첨부 파일 "그림.png" 경로: ${copy}`), first.prompt.slice(-400));
+  assert.doesNotMatch(first.prompt, EARLIER, "이번 첨부를 지난 첨부로 또 적지 않는다");
+  assert.equal(first.opensDir, true);
+
+  const next = await say("@agy 아까 그 그림에서 색만 다시 말해 줘");
+  assert.match(next.prompt, EARLIER);
+  assert.ok(next.prompt.includes(copy));
+  assert.equal(next.opensDir, true);
+  // 이 파일을 받은 적 없는 참가자도 같은 안내를 받는다.
+  const other = await say("@claude 너도 그 그림 봐 줘");
+  assert.ok(other.prompt.includes(copy));
+  assert.equal(other.opensDir, true);
+
+  const messages = new ChatStore({ root }).init().readMessages(sessionId);
+  const answers = messages.filter((message) => message.authorType === "agent");
+  assert.deepEqual(answers.map((message) => (message.deliveries || []).map((entry) => entry.method)), [["path"], [], []], "전달 표시는 그 차례의 첨부만 말한다");
+});
+
+test("지난 첨부의 사본이 없거나 대화 전용 방이면 경로를 적지 않는다", async (t) => {
+  const { app, sessionId, say, id, copy } = await readRoomWithImage(t);
+  await say("@claude 이 그림 봐 줘", [id]);
+  await app.invoke("chat:permission:set", { sessionId, mode: "chat" });
+  for (const name of ["claude", "codex"]) assert.doesNotMatch((await say(`@${name} 다시`)).prompt, EARLIER);
+  await app.invoke("chat:permission:set", { sessionId, mode: "workspace-read" });
+  fs.rmSync(copy);
+  const gone = await say("@claude 또 다시");
+  assert.doesNotMatch(gone.prompt, EARLIER);
+  assert.equal(gone.opensDir, false);
+});
+
+test("이어받은 Claude 차례도 지난 첨부의 경로와 폴더를 받고, 첨부가 이어받기를 끊지 않는다", async (t) => {
+  const { say, id, copy } = await readRoomWithImage(t, { cliSessionsOn: () => true });
+  await say("@claude 이 그림 봐 줘", [id]);
+  const next = await say("@claude 색만 다시");
+  assert.equal(next.argv[next.argv.indexOf("--resume") + 1], CLI_SESSION);
+  assert.ok(next.prompt.includes(copy));
+  assert.equal(next.opensDir, true);
 });

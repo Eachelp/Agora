@@ -37,7 +37,7 @@ function agyRecord() {
     modelOptions,
     efforts: ["default", "low", "medium", "high"],
     allowCustomModel: false,
-    supportsImages: "unsupported",
+    supportsImages: "workspace-read-required",
     permissions: require("../src/providers/agy").definition.permissions,
     guiInstalled: false,
     authStatus: "authenticated",

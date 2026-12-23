@@ -265,7 +265,7 @@ const definition = Object.freeze({
   efforts: Object.freeze(["default", "low", "medium", "high"]),
   allowCustomModel: false,
   modelsProbeArgs: Object.freeze(["models"]),
-  supportsImages: "unsupported",
+  supportsImages: "workspace-read-required",
   // 적용 방식은 agy 1.5.21에서 실제로 확인한 만큼만 적는다(아래 agyArgv의 기록). 이 표는 CLI 모드 것이다(API 모드는
   // gemini-api.js의 PERMISSIONS).
   // - chat: 부르지 않는다(agy-policy.js). 방은 참가자에서 빼고(chat-agents.js) 실행 인자 조립은 거절한다(chat-argv.js).
@@ -417,10 +417,10 @@ function agyArgv({ permissionMode, workspace, model, effort, attachmentsDir, has
   return argv;
 }
 
-// 첨부 하나를 어떻게 넘길지. 이미지 전달 플래그가 없어 이미지는 넘기지 못한다. 파일은 경로로 넘긴다(agy는 --add-dir가 있는
-// 읽기·쓰기 방에서만 부른다).
-function agyAttachmentMethod({ kind }) {
-  return kind === "image" ? "unsupported" : "path";
+// 첨부 하나를 어떻게 넘길지. 이미지도 파일도 첨부 사본 폴더를 --add-dir로 열어 경로로 넘긴다(agy는 읽기·쓰기 방에서만 부른다).
+// 이미지 전용 플래그는 없지만 agy가 파일 읽기 도구로 이미지를 연다(agy 1.6.2로 실제 확인, 2026-12-23).
+function agyAttachmentMethod() {
+  return "path";
 }
 
 // 화면의 (모델, 노력)을 CLI가 아는 변형 id와 --effort 값으로 바꾼다.

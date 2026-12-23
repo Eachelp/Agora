@@ -317,13 +317,18 @@ class ResponseTurnMethods {
     return (userQuestionTool) => buildAgentPrompt(this.turnPromptArgs(turn, context, memoryBlock, userQuestionTool));
   }
 
+  // 이 차례가 보는 대화.
+  turnMessages(context) {
+    return context.discussionSummaryMessages || this.promptMessages(context.promptLimit, context.independent, context.turnRootId);
+  }
+
   // buildAgentPrompt에 넘길 값. CLI 세션 이어받기 계획(chat/cli-sessions.js)도 같은 값을 쓴다.
   turnPromptArgs(turn, context, memoryBlock, userQuestionTool) {
     const { agent, permissionMode, mentionDepth, orchestrationRole, leadReadOnly, leadCanCallSelf, rememberable } = turn;
     return {
       agent,
       agents: this.enabledAgents(),
-      messages: context.discussionSummaryMessages || this.promptMessages(context.promptLimit, context.independent, context.turnRootId),
+      messages: this.turnMessages(context),
       maxMessages: this.maxPromptMessages,
       permissionMode,
       projectContext: this.meta.projectContext,
@@ -420,11 +425,18 @@ class ResponseTurnMethods {
   // CLI 실행 요청. 승인 재시도면 승인한 범위(approvedGrant)만큼 더 연다.
   turnRunRequest(turn, context, { runId, runPrompt, emitEvent, approvedRetry, approvedGrant, questionHandle, retryOf = null, cliSession = null }) {
     const { agent, permissionMode } = turn;
+    const attachments = context.attachments || [];
+    // 앞선 메시지의 첨부. 이번 차례의 첨부와 섞지 않는다(전달 여부 표시는 이번 첨부만 말한다).
+    const current = new Set(attachments.map((attachment) => attachment.id));
+    const earlierAttachments = this.turnMessages(context)
+      .flatMap((message) => message.attachments || [])
+      .filter((attachment) => !current.has(attachment.id));
     return {
       agent,
       prompt: runPrompt,
       runId,
-      attachments: context.attachments || [],
+      attachments,
+      ...(earlierAttachments.length > 0 ? { earlierAttachments } : {}),
       emitEvent,
       permissionMode,
       // 자동 승인은 workspace-write에서만 실제 argv에 반영된다(IPC 경계가 다시 막는다).

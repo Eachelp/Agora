@@ -144,6 +144,7 @@ function buildAgentInvocation(input = {}) {
     attachments = [],
     chatCwd,
     attachmentsDir = null,
+    earlierAttachments = false, // 앞선 메시지의 첨부 경로도 프롬프트에 적는가. 그러면 이번 첨부가 없어도 사본 폴더를 연다
     outputFile = null,
     autoApprove = false,
     extraDirs = [],
@@ -211,7 +212,7 @@ function buildAgentInvocation(input = {}) {
   const imagePaths = attachments
     .filter((attachment, index) => deliveries[index].method === "native-image")
     .map((attachment) => attachment.path);
-  const hasPathDeliveries = deliveries.some((delivery) => delivery.method === "path");
+  const hasPathDeliveries = earlierAttachments || deliveries.some((delivery) => delivery.method === "path");
 
   const cwd = permissionMode === "chat" ? chatCwd : workspace;
   if (!invocation) {

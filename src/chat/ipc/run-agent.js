@@ -15,7 +15,7 @@ const {
 } = require("../chat-argv");
 const { createLineParser } = require("../chat-events");
 const { withResumeFallback } = require("../cli-sessions");
-const { attachmentContextLines } = require("./attachments");
+const { attachmentContextLines, earlierAttachmentLines } = require("./attachments");
 const { createRunLogWriter, persistInvocationMetrics } = require("./run-logs");
 const { runGeminiTurn } = require("../gemini-api-turn");
 const { resolvedEffort, resolvedModel } = require("../chat-agents");
@@ -44,6 +44,8 @@ function createRunAgent(ctx) {
       prompt,
       runId,
       attachments,
+      // 이 차례가 보는 앞선 메시지들의 첨부(방이 있을 때만 싣는다). 파일을 읽을 수 있는 권한에서 경로만 알려 준다.
+      earlierAttachments = [],
       emitEvent,
       permissionMode: requestedPermission,
       autoApprove = false,
@@ -118,6 +120,10 @@ function createRunAgent(ctx) {
       // (모델, 노력) 쌍으로 옮겨 오지만, 프로젝트 역할(기록 담당 등)이 싣는 저장값은 그대로 들어온다. 이때 노력이
       // 다른 모델 기준값이면 '--model 변형 --effort 다른 단계'가 함께 나가므로, 변형 id가 담은 노력을 따른다.
       const variant = resolveEffortVariant(record.modelOptions, agent.model);
+      // 대화 전용 방은 파일을 읽는 도구가 없어(Codex는 쓰지 말라고 안내한다) 지난 첨부의 경로를 적지 않는다.
+      const earlierLines = permissionMode === "chat"
+        ? []
+        : earlierAttachmentLines({ earlier: earlierAttachments, attachmentsDir });
       const invocation = buildAgentInvocation({
         provider: record,
         permissionMode,
@@ -127,6 +133,7 @@ function createRunAgent(ctx) {
         attachments: enriched,
         chatCwd: ctx.store.runtimeChatDir(),
         attachmentsDir,
+        earlierAttachments: earlierLines.length > 0,
         outputFile,
         autoApprove: effectiveAutoApprove,
         // 승인 카드에서 허락한 폴더. 쓰기 권한에서만 연다(argv가 다시 막는다).
@@ -142,11 +149,11 @@ function createRunAgent(ctx) {
       }
 
       let fullPrompt = prompt;
-      const extraLines = attachmentContextLines({
+      const extraLines = [...earlierLines, ...attachmentContextLines({
         attachments: enriched,
         deliveries: invocation.deliveries,
         attachmentsDir,
-      });
+      })];
       if (extraLines.length > 0) fullPrompt = `${prompt}\n${extraLines.join("\n")}`;
       // 원본 출력은 필요할 때만 파일로 흘려보냅니다. 메모리에 전체를 들고 있지 않으므로
       // 아주 긴 실행에서도 진단 정보를 잃지 않습니다.

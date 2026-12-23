@@ -281,7 +281,7 @@ test("agy workspace 모드 매핑: read는 읽기 전용 설정(--settings), wri
   assert.ok(!write.argv.some((arg) => /dangerously/.test(arg)));
 });
 
-test("agy 첨부 전달: 이미지는 항상 불가, 파일은 경로(agy는 읽기·쓰기 방에서만 부른다)", () => {
+test("agy 첨부 전달: 이미지도 파일도 경로(agy는 읽기·쓰기 방에서만 부른다)", () => {
   const image = { id: "a1", name: "shot.png", mime: "image/png", size: 100, path: "C:\\p\\a1.png", kind: "image" };
   const doc = { id: "a2", name: "big.bin", mime: "application/octet-stream", size: 500000, path: "C:\\p\\a2.bin", kind: "binary" };
 
@@ -291,11 +291,26 @@ test("agy 첨부 전달: 이미지는 항상 불가, 파일은 경로(agy는 읽
     attachmentsDir: ATTACH_DIR,
     attachments: [image, doc],
   });
-  assert.deepEqual(ws.deliveries.map((d) => d.method), ["unsupported", "path"]);
+  assert.deepEqual(ws.deliveries.map((d) => d.method), ["path", "path"]);
   const addDirs = ws.argv
     .map((arg, index) => (arg === "--add-dir" ? ws.argv[index + 1] : null))
     .filter(Boolean);
   assert.ok(addDirs.includes(ATTACH_DIR));
+});
+
+test("앞선 메시지의 첨부 경로를 적는 차례는 이번 첨부가 없어도 사본 폴더를 연다(대화 전용은 열지 않는다)", () => {
+  const opens = (id, permissionMode, earlierAttachments) => {
+    const { argv, deliveries } = build(id, { permissionMode, workspace: WORKSPACE, attachmentsDir: ATTACH_DIR, earlierAttachments });
+    assert.deepEqual(deliveries, [], "전달 표시는 이번 첨부만 말한다");
+    return argv.some((arg, index) => arg === "--add-dir" && argv[index + 1] === ATTACH_DIR);
+  };
+  for (const id of ["agy", "claude"]) {
+    for (const mode of ["workspace-read", "workspace-write"]) {
+      assert.equal(opens(id, mode, true), true, `${id} ${mode}`);
+      assert.equal(opens(id, mode, false), false, `${id} ${mode}`);
+    }
+  }
+  assert.equal(opens("claude", "chat", true), false);
 });
 
 test("첨부 전달 방식: codex 이미지 native, claude chat 모드 이미지는 unsupported", () => {

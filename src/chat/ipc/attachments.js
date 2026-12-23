@@ -76,6 +76,28 @@ function attachmentContextLines({ attachments, deliveries, attachmentsDir }) {
   return lines;
 }
 
+// 앞선 메시지에 붙었던 파일의 경로 안내. 대화 기록에는 이름만 남아, 새로 시작한 실행은 지난 첨부를 다시 열 수 없다.
+// 많으면 최근 것만 적고, 사본이 없어진 파일은 뺀다. 이번 차례에 넘기는 파일은 방이 이미 뺐다(response-turn.js turnRunRequest).
+const MAX_EARLIER_ATTACHMENTS = 10;
+function earlierAttachmentLines({ earlier, attachmentsDir }) {
+  const byFile = new Map();
+  for (const attachment of earlier) {
+    if (!attachment.fileName) continue;
+    // 같은 파일을 다시 붙였으면 나중 자리로 옮긴다.
+    byFile.delete(attachment.fileName);
+    byFile.set(attachment.fileName, attachment);
+  }
+  const files = [...byFile.values()]
+    .map(({ name, fileName }) => ({ name, path: path.join(attachmentsDir, fileName) }))
+    .filter((file) => fs.existsSync(file.path))
+    .slice(-MAX_EARLIER_ATTACHMENTS);
+  if (files.length === 0) return [];
+  return [
+    "앞선 메시지에 첨부된 파일입니다. 이번 답에 필요할 때만 읽기 도구로 여세요.",
+    ...files.map((file) => `- "${file.name}" 경로: ${file.path}`),
+  ];
+}
+
 function createAttachmentHelpers(ctx) {
   function pendingFor(sessionId) {
     if (!ctx.pendingAttachments.has(sessionId)) {
@@ -233,4 +255,4 @@ function createAttachmentHelpers(ctx) {
   return { pendingFor, findAttachmentRecord, isAttachmentCopyInUse, importPaths, importPastedImages };
 }
 
-module.exports = { createAttachmentHelpers, publicAttachment, attachmentContextLines };
+module.exports = { createAttachmentHelpers, publicAttachment, attachmentContextLines, earlierAttachmentLines };
